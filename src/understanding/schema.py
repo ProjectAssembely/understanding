@@ -1,0 +1,143 @@
+"""The analysis schema shared by every language adapter, the rules, the LLM layer and the viewer.
+
+Everything the tool claims about a repo lands in one ``Analysis`` and is written as
+``analysis.json``. Language-specific syntax never appears here: adapters translate their
+parse trees into these types. Every edge, effect and finding carries ``Evidence`` that points
+at a file and line; anything without evidence does not belong in the analysis.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from enum import StrEnum
+from typing import Any
+
+SCHEMA_VERSION = "0"
+
+
+class NodeKind(StrEnum):
+    REPO = "repo"
+    PACKAGE = "package"
+    MODULE = "module"
+    CLASS = "class"
+    FUNCTION = "function"
+    EXTERNAL = "external"  # something outside the repo: a library, host, file path, env var
+
+
+class EdgeKind(StrEnum):
+    DEFINES = "defines"
+    IMPORTS = "imports"
+    CALLS = "calls"
+    READS = "reads"
+    WRITES = "writes"
+    NETWORK = "network"
+
+
+class Confidence(StrEnum):
+    EXACT = "exact"  # resolved directly from a name or import
+    LIKELY = "likely"  # e.g. a method call on an instance of a known class
+    UNKNOWN = "unknown"  # dynamic: getattr, callbacks, plugin loading
+
+
+class EffectCategory(StrEnum):
+    FS = "fs"
+    NETWORK = "network"
+    PROCESS = "process"
+    ENV = "env"
+    INSTALL_HOOK = "install_hook"
+    AUTORUN = "autorun"
+    OBFUSCATION = "obfuscation"
+
+
+class Severity(StrEnum):
+    INFO = "info"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+@dataclass(frozen=True)
+class Evidence:
+    path: str
+    line: int
+    snippet: str  # at most 3 lines of source
+    commit_sha: str
+
+    def __post_init__(self) -> None:
+        if self.line < 1:
+            raise ValueError("line numbers start at 1")
+        if self.snippet.count("\n") > 2:
+            raise ValueError("snippet must be at most 3 lines")
+
+
+@dataclass(frozen=True)
+class Node:
+    id: str
+    kind: NodeKind
+    name: str
+    path: str | None = None
+    line_start: int | None = None
+    line_end: int | None = None
+    parent: str | None = None
+    language: str | None = None
+
+
+@dataclass(frozen=True)
+class Edge:
+    source: str
+    target: str
+    kind: EdgeKind
+    confidence: Confidence
+    evidence: Evidence
+
+
+@dataclass(frozen=True)
+class Effect:
+    node: str
+    category: EffectCategory
+    detail: str
+    evidence: Evidence
+
+
+@dataclass(frozen=True)
+class Finding:
+    rule_id: str
+    severity: Severity
+    message: str
+    evidence: tuple[Evidence, ...]
+
+    def __post_init__(self) -> None:
+        if not self.evidence:
+            raise ValueError(f"finding {self.rule_id!r} has no evidence")
+
+
+@dataclass
+class Analysis:
+    repo: str  # "owner/name" or an archive name
+    commit_sha: str
+    nodes: list[Node] = field(default_factory=list)
+    edges: list[Edge] = field(default_factory=list)
+    effects: list[Effect] = field(default_factory=list)
+    findings: list[Finding] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)  # files that failed to fetch or parse
+    schema_version: str = SCHEMA_VERSION
+
+    def check(self) -> None:
+        """Raise ValueError if an edge, effect or parent points at a node that does not exist."""
+        ids = {n.id for n in self.nodes}
+        if len(ids) != len(self.nodes):
+            raise ValueError("duplicate node ids")
+        for n in self.nodes:
+            if n.parent is not None and n.parent not in ids:
+                raise ValueError(f"node {n.id!r} has unknown parent {n.parent!r}")
+        for e in self.edges:
+            for end in (e.source, e.target):
+                if end not in ids:
+                    raise ValueError(f"edge points at unknown node {end!r}")
+        for f in self.effects:
+            if f.node not in ids:
+                raise ValueError(f"effect points at unknown node {f.node!r}")
+
+    def to_dict(self) -> dict[str, Any]:
+        self.check()
+        return asdict(self)
