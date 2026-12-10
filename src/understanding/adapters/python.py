@@ -73,6 +73,8 @@ class ModuleInfo:
     defs: dict[str, str] = field(default_factory=dict)  # top-level name -> node id
     # name -> ("module", dotted) | ("symbol", dotted_module, attr)
     bindings: dict[str, tuple] = field(default_factory=dict)
+    aliases: dict[str, str] = field(default_factory=dict)  # name = other.callable at top level
+    rebound: set[str] = field(default_factory=set)  # names imported more than one way
 
 
 class PythonAdapter:
@@ -119,6 +121,8 @@ class _Project:
         for mod in self.modules.values():
             _Imports(self, mod).visit(mod.tree)
         for mod in self.modules.values():
+            self._collect_aliases(mod)
+        for mod in self.modules.values():
             _AttrTypes(self, mod).visit(mod.tree)
         for mod in self.modules.values():
             _Calls(self, mod).visit(mod.tree)
@@ -126,6 +130,20 @@ class _Project:
         self.result.nodes = list(self.nodes.values())
         self.result.edges = list(self.edges.values())
         return self.result
+
+    def _collect_aliases(self, mod: ModuleInfo) -> None:
+        """Top-level ``name = some.callable`` makes ``name()`` a call to that callable."""
+        for stmt in mod.tree.body:
+            if (
+                isinstance(stmt, ast.Assign)
+                and len(stmt.targets) == 1
+                and isinstance(stmt.targets[0], ast.Name)
+                and isinstance(stmt.value, ast.Name | ast.Attribute)
+                and stmt.targets[0].id not in mod.defs
+            ):
+                target = _NameResolver(self, mod, {}).resolve(stmt.value)
+                if target:
+                    mod.aliases[stmt.targets[0].id] = target[0]
 
     def _add_module_node(self, mod: ModuleInfo) -> None:
         parts = mod.name.split(".")
@@ -187,26 +205,72 @@ class _Project:
             return None
         if attr in mod.defs:
             return mod.defs[attr]
+        if attr in mod.aliases:
+            return mod.aliases[attr]
         b = mod.bindings.get(attr)
-        if b and b[0] == "symbol" and b[1] in self.modules:
-            return self.lookup_symbol(b[1], b[2], depth + 1)
-        if b and b[0] == "module" and b[1] in self.modules:
-            return b[1]
+        if b and b[0] == "symbol":
+            if b[1] in self.modules:
+                return self.lookup_symbol(b[1], b[2], depth + 1)
+            if not self.is_internal_name(b[1]):
+                return self.add_external(f"{b[1]}.{b[2]}")
+        if b and b[0] == "module":
+            return b[1] if b[1] in self.modules else self.add_external(b[1])
         return None
 
-    def find_method(self, class_id: str, name: str, seen: frozenset = frozenset()) -> str | None:
+    def is_internal_name(self, dotted: str) -> bool:
+        return dotted.split(".")[0] in {m.split(".")[0] for m in self.modules}
+
+    def is_conditional(self, module: str, name: str) -> bool:
+        """True when a name is both defined and imported, e.g. a try/except ImportError fallback."""
+        mod = self.modules.get(module)
+        if mod is None:
+            return False
+        if name in mod.rebound:
+            return True
+        b = mod.bindings.get(name)
+        if name in mod.defs and b is not None:
+            return True
+        # re-exported from another internal module that binds it conditionally
+        if b and b[0] == "symbol" and b[1] in self.modules and b[1] != module:
+            return self.is_conditional(b[1], b[2])
+        return False
+
+    def find_method(
+        self, class_id: str, name: str, seen: frozenset = frozenset(), allow_external: bool = True
+    ) -> str | None:
         cls = self.classes.get(class_id)
         if cls is None or class_id in seen:
             return None
         if name in cls.methods:
             return cls.methods[name]
         mod = self.modules[cls.module]
+        external_base = None
         for base in cls.bases:
-            target = _NameResolver(self, mod, {}).resolve(base)
+            target = _NameResolver(self, mod, {}).resolve(_unsubscript(base))
             if target and target[0] in self.classes:
                 found = self.find_method(target[0], name, seen | {class_id})
                 if found:
                     return found
+            elif target and target[0].startswith("ext:") and external_base is None:
+                external_base = target[0]
+        if external_base and not seen and allow_external and not name.startswith("__"):
+            return self.add_external(f"{external_base[4:]}.{name}")
+        return None
+
+    def find_super_method(self, class_id: str, name: str) -> str | None:
+        """``super().name`` inside ``class_id``: look in the bases, not the class itself."""
+        cls = self.classes.get(class_id)
+        if cls is None:
+            return None
+        mod = self.modules[cls.module]
+        for base in cls.bases:
+            target = _NameResolver(self, mod, {}).resolve(_unsubscript(base))
+            if target and target[0] in self.classes:
+                found = self.find_method(target[0], name)
+                if found:
+                    return found
+            elif target and target[0].startswith("ext:"):
+                return self.add_external(f"{target[0][4:]}.{name}")
         return None
 
 
@@ -261,6 +325,12 @@ class _Imports(ast.NodeVisitor):
     def __init__(self, proj: _Project, mod: ModuleInfo) -> None:
         self.proj, self.mod = proj, mod
 
+    def _bind(self, local: str, value: tuple) -> None:
+        old = self.mod.bindings.get(local)
+        if old is not None and old != value:
+            self.mod.rebound.add(local)
+        self.mod.bindings[local] = value
+
     def _edge(self, dotted: str, node: ast.AST) -> None:
         ev = self.proj.evidence(self.mod, node)
         if dotted in self.proj.modules:
@@ -278,10 +348,10 @@ class _Imports(ast.NodeVisitor):
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
             if alias.asname:
-                self.mod.bindings[alias.asname] = ("module", alias.name)
+                self._bind(alias.asname, ("module", alias.name))
             else:
                 top = alias.name.split(".")[0]
-                self.mod.bindings[top] = ("module", top)
+                self._bind(top, ("module", top))
             self._edge(alias.name, node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
@@ -297,10 +367,10 @@ class _Imports(ast.NodeVisitor):
             local = alias.asname or alias.name
             sub = f"{base}.{alias.name}"
             if sub in self.proj.modules:
-                self.mod.bindings[local] = ("module", sub)
+                self._bind(local, ("module", sub))
                 self._edge(sub, node)
             else:
-                self.mod.bindings[local] = ("symbol", base, alias.name)
+                self._bind(local, ("symbol", base, alias.name))
                 self._edge(base, node)
 
 
@@ -312,41 +382,48 @@ class _NameResolver:
         self.local_defs: dict[str, str] = {}
         self.cls: ClassInfo | None = None
 
-    def resolve(self, expr: ast.expr) -> tuple[str, Confidence] | None:
+    def resolve(self, expr: ast.expr, called: bool = True) -> tuple[str, Confidence] | None:
+        """``called`` is False for the inner parts of a dotted name (``a.b`` in ``a.b.c()``)."""
         if isinstance(expr, ast.Name):
             return self._name(expr.id)
         if isinstance(expr, ast.Attribute):
-            return self._attribute(expr)
+            return self._attribute(expr, called)
         return None
 
     def _name(self, name: str) -> tuple[str, Confidence] | None:
         if name in self.local_defs:
             return self.local_defs[name], Confidence.EXACT
         if name in self.mod.defs:
-            return self.mod.defs[name], Confidence.EXACT
+            conf = (
+                Confidence.LIKELY
+                if self.proj.is_conditional(self.mod.name, name)
+                else Confidence.EXACT
+            )
+            return self.mod.defs[name], conf
+        if name in self.mod.aliases:
+            return self.mod.aliases[name], Confidence.EXACT
         b = self.mod.bindings.get(name)
         if b is None:
             return None
         if b[0] == "module":
+            conf = Confidence.LIKELY if name in self.mod.rebound else Confidence.EXACT
             if b[1] in self.proj.modules:
-                return b[1], Confidence.EXACT
-            return self.proj.add_external(b[1]), Confidence.EXACT
+                return b[1], conf
+            return self.proj.add_external(b[1]), conf
         _, module, attr = b
         found = self.proj.lookup_symbol(module, attr)
         if found:
-            return found, Confidence.EXACT
-        if module in self.proj.modules or module.split(".")[0] in self._internal_tops():
+            conf = Confidence.LIKELY if self.proj.is_conditional(module, attr) else Confidence.EXACT
+            return found, conf
+        if self.proj.is_internal_name(module):
             return None  # internal but not found: don't invent an external
         return self.proj.add_external(f"{module}.{attr}"), Confidence.EXACT
 
-    def _internal_tops(self) -> set[str]:
-        return {m.split(".")[0] for m in self.proj.modules}
-
-    def _attribute(self, expr: ast.Attribute) -> tuple[str, Confidence] | None:
+    def _attribute(self, expr: ast.Attribute, called: bool = True) -> tuple[str, Confidence] | None:
         value, attr = expr.value, expr.attr
-        # self.meth / cls.meth
+        # self.meth / cls.meth (an unknown attribute is only assumed inherited when it is called)
         if isinstance(value, ast.Name) and value.id in ("self", "cls") and self.cls:
-            m = self.proj.find_method(self.cls.id, attr)
+            m = self.proj.find_method(self.cls.id, attr, allow_external=called)
             return (m, Confidence.LIKELY) if m else None
         # self.x.meth where self.x has a known type
         if (
@@ -357,6 +434,15 @@ class _NameResolver:
             and value.attr in self.cls.attr_types
         ):
             return self._method_of(self.cls.attr_types[value.attr], attr)
+        # super().meth()
+        if (
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Name)
+            and value.func.id == "super"
+            and self.cls
+        ):
+            m = self.proj.find_super_method(self.cls.id, attr)
+            return (m, Confidence.LIKELY) if m else None
         # SomeClass(...).meth()
         if isinstance(value, ast.Call):
             t = self.resolve(value.func)
@@ -366,7 +452,7 @@ class _NameResolver:
         # local variable with a known type
         if isinstance(value, ast.Name) and value.id in self.local_types:
             return self._method_of(self.local_types[value.id], attr)
-        base = self.resolve(value)
+        base = self.resolve(value, called=False)
         if base is None:
             return None
         target, conf = base
@@ -377,6 +463,13 @@ class _NameResolver:
             m = self.proj.find_method(target, attr)
             return (m, conf) if m else None
         if target.startswith("ext:"):
+            if any(part.startswith("__") for part in target[4:].split(".")):
+                return None  # e.g. __version__.split(): a value, not an API
+            if (
+                isinstance(value, ast.Name)
+                and self.mod.bindings.get(value.id, ("",))[0] == "symbol"
+            ):
+                conf = Confidence.LIKELY  # attribute of an imported object, not of a module
             return self.proj.add_external(f"{target[4:]}.{attr}"), conf
         return None
 
@@ -387,11 +480,26 @@ class _NameResolver:
         return (m, Confidence.LIKELY) if m else None
 
 
+def _unsubscript(expr: ast.expr) -> ast.expr:
+    """``Base[str, int]`` -> ``Base``: generic bases still name their class."""
+    while isinstance(expr, ast.Subscript):
+        expr = expr.value
+    return expr
+
+
+_NOT_TYPES = ("ext:typing.", "ext:typing_extensions.")
+
+
 def _is_type(proj: _Project, target: str) -> bool:
     if target in proj.classes:
         return True
-    # an external name starting with a capital letter is treated as a class
-    return target.startswith("ext:") and target.rsplit(".", 1)[-1][:1].isupper()
+    # an external name starting with a capital letter is treated as a class,
+    # except typing helpers like Any and Optional, which say nothing about methods
+    return (
+        target.startswith("ext:")
+        and not target.startswith(_NOT_TYPES)
+        and target.rsplit(".", 1)[-1][:1].isupper()
+    )
 
 
 class _Scoped(ast.NodeVisitor):
