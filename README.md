@@ -62,3 +62,14 @@ No scanner can prove a repo is safe (runtime-fetched payloads, future dependency
 ## Warning to self
 
 "Accurate descriptions of arbitrary codebases" is a problem large companies are also chasing. Keep v1 small and correct.
+
+## Usage (early)
+
+```sh
+pip install -e ".[dev]"
+understanding fetch owner/repo            # list what would be analyzed
+understanding analyze owner/repo          # write analysis.json for a GitHub repo
+understanding analyze --local path/to/dir # or for a folder on this machine
+```
+
+Set `GITHUB_TOKEN` to raise GitHub's rate limit. Nothing from the analyzed repo is installed or run.
