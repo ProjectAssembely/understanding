@@ -70,6 +70,22 @@ pip install -e ".[dev]"
 understanding fetch owner/repo            # list what would be analyzed
 understanding analyze owner/repo          # write analysis.json for a GitHub repo
 understanding analyze --local path/to/dir # or for a folder on this machine
+understanding analyze owner/repo --open   # also write analysis.html and open the map
+understanding view analysis.json          # rebuild the map from an existing analysis
+```
+
+The map is one self-contained HTML file: no server, works offline, safe to share.
+
+![psf/requests at package level](docs/img/requests-overview.png)
+![Session.send selected, with what it calls and what calls it](docs/img/requests-send.png)
+
+### Working on the viewer
+
+```sh
+cd viewer && npm install
+npm run dev     # live-reloading viewer; drop an analysis.json on the page
+npm test        # model tests
+npm run build   # rebuilds src/understanding/viewer_dist/index.html (commit the result)
 ```
 
 Set `GITHUB_TOKEN` to raise GitHub's rate limit. Nothing from the analyzed repo is installed or run.
