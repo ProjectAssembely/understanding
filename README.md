@@ -1,0 +1,64 @@
+# Understanding
+
+An agent that reads a software project and turns it into a visual map you can actually understand: what goes in, what comes out, how the pieces connect, and what a change would affect.
+
+## The idea
+
+Most code is understood by reading blocks of logic line by line. Understanding gives a higher-level view instead: an abstracted map of the system with accurate, precise descriptions of each part. You can feed it a proposed change and see what that change touches.
+
+The bet behind it is that the next phase of computer science moves toward a more abstract, visual layer that is easier to understand than raw logic.
+
+## Starting scope
+
+- Input: a GitHub repository.
+- One language first (Python or JavaScript), then expand.
+- Small repos first. Accuracy on small projects beats vague coverage of large ones.
+
+## What the map shows
+
+1. **Structure:** files, modules, functions, classes, and how they call each other.
+2. **Inputs and outputs:** entry points, CLI args, HTTP routes, files read and written, environment variables.
+3. **External effects:** network calls, filesystem access, shell or process execution, install hooks, editor auto-run config.
+4. **Change impact:** select or describe a change and highlight everything downstream of it.
+
+## Security view (folded-in feature)
+
+Repo malware scanning was considered as a separate project and folded in here instead. The external-effects layer of the map doubles as a security report. Example: "this postinstall script downloads a file from a 3-day-old domain and runs it, and this module reads ~/.ssh and sends it over the network."
+
+Things the security view should flag:
+- Install hooks: `package.json` preinstall/install/postinstall scripts, `setup.py`
+- Auto-run config: `.vscode/tasks.json`, git hooks, `Makefile`, `.github/workflows`
+- Obfuscation: long base64/hex blobs, `eval`, `exec`, `Function()`, `atob`, download-and-run (`curl ... | sh`, `powershell -enc`)
+- Odd network targets: hardcoded IPs, Discord/Telegram webhooks, paste sites, URL shorteners
+- Reads of sensitive files: `~/.ssh`, browser profiles, crypto wallets, `.env`
+- Committed binaries or large minified files in a source-only project
+- Hidden or bidirectional Unicode, code pushed off-screen with whitespace
+- Dependency risk: typosquatted or very low-download packages, odd git-URL pins
+- Account signals: new account, inflated stars, single giant commit
+
+It should read the repo through the GitHub API without cloning or running anything.
+
+## Landscape (as of Dec 2026)
+
+Existing "paste a URL, get a grade" scanners: codescan.dev, friskit.dev, SafeWeave, Flagrix (CLI, MCP server, browser extension), ghsafe, clonesafe, Insect, repo-tester, Repomancer, OpenSafe. Socket.dev covers dependencies only. Almost all are new, small, and static-only.
+
+Where the gap is:
+- **Explaining, not grading.** Nobody visually shows what a repo does. That's this project's edge.
+- **Trust.** No tool owns this space yet.
+- **Dynamic analysis.** Running installs in a disposable sandbox and watching behavior is rare and hard.
+- **Prompt-injection resistance.** Any LLM layer needs deterministic checks underneath, since repos can contain text aimed at fooling AI scanners.
+
+No scanner can prove a repo is safe (runtime-fetched payloads, future dependency updates, logic bombs). The tool should say so honestly.
+
+## Plan
+
+1. Parse one language into a call/dependency graph (tree-sitter or the language's own AST tools).
+2. Detect external effects with deterministic rules.
+3. Render an interactive graph in the browser.
+4. Add LLM-written plain-language summaries per node, grounded in the parsed facts.
+5. Add change-impact highlighting.
+6. Test against known-malicious and known-good repos, compare with existing scanners, and find what they miss.
+
+## Warning to self
+
+"Accurate descriptions of arbitrary codebases" is a problem large companies are also chasing. Keep v1 small and correct.
