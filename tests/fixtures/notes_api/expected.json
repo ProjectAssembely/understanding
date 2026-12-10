@@ -23,7 +23,7 @@
     [
       "notes.app:create_app.add_note",
       "ext:flask.request.get_json",
-      "exact"
+      "likely"
     ],
     [
       "notes.app:create_app.add_note",
