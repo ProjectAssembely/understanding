@@ -23,3 +23,22 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest
+
+  viewer:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: viewer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: viewer/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      - run: npx vitest run
+      - run: npx vite build
+      - name: Built viewer is committed and up to date
+        run: git diff --exit-code -- ../src/understanding/viewer_dist

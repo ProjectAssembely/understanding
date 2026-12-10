@@ -39,7 +39,9 @@ def analyze(snapshot: Snapshot, adapters: tuple[LanguageAdapter, ...] = ADAPTERS
 def snapshot_from_dir(root: Path, limits: Limits = Limits()) -> Snapshot:  # noqa: B008
     """Read a local folder (read-only) into a Snapshot with the same limits as GitHub ingest."""
     root = root.resolve()
-    snap = Snapshot(repo=root.name, commit_sha="local")
+    # "myproject/src" is better named after the project than after "src"
+    name = root.parent.name if root.name in ("src", "lib") and root.parent.name else root.name
+    snap = Snapshot(repo=name, commit_sha="local")
     total = 0
     for path in sorted(root.rglob("*")):
         rel = path.relative_to(root).as_posix()
