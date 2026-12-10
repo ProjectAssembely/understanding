@@ -12,5 +12,5 @@ def test_version(capsys):
 
 
 def test_unimplemented_command_exits_nonzero(capsys):
-    assert main(["fetch", "octocat/hello-world"]) == 2
+    assert main(["analyze", "octocat/hello-world"]) == 2
     assert "not implemented" in capsys.readouterr().err
