@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import pytest
 
 from understanding import __version__
@@ -11,6 +14,11 @@ def test_version(capsys):
     assert __version__ in capsys.readouterr().out
 
 
-def test_unimplemented_command_exits_nonzero(capsys):
-    assert main(["analyze", "octocat/hello-world"]) == 2
-    assert "not implemented" in capsys.readouterr().err
+def test_analyze_local_folder(tmp_path, capsys):
+    out = tmp_path / "analysis.json"
+    fixture = Path(__file__).parent / "fixtures" / "todo_cli"
+    assert main(["analyze", "--local", str(fixture), "-o", str(out)]) == 0
+    data = json.loads(out.read_text())
+    assert data["schema_version"] == "0"
+    assert any(n["id"] == "todo.cli:main" for n in data["nodes"])
+    assert "exact" in capsys.readouterr().out

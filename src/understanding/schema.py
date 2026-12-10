@@ -111,6 +111,15 @@ class Finding:
             raise ValueError(f"finding {self.rule_id!r} has no evidence")
 
 
+@dataclass(frozen=True)
+class UnresolvedCall:
+    """A call site whose target static analysis cannot name (getattr, callbacks, plugin loading)."""
+
+    source: str
+    expression: str
+    evidence: Evidence
+
+
 @dataclass
 class Analysis:
     repo: str  # "owner/name" or an archive name
@@ -119,6 +128,7 @@ class Analysis:
     edges: list[Edge] = field(default_factory=list)
     effects: list[Effect] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
+    unresolved: list[UnresolvedCall] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)  # files that failed to fetch or parse
     schema_version: str = SCHEMA_VERSION
 
@@ -134,6 +144,9 @@ class Analysis:
             for end in (e.source, e.target):
                 if end not in ids:
                     raise ValueError(f"edge points at unknown node {end!r}")
+        for u in self.unresolved:
+            if u.source not in ids:
+                raise ValueError(f"unresolved call points at unknown node {u.source!r}")
         for f in self.effects:
             if f.node not in ids:
                 raise ValueError(f"effect points at unknown node {f.node!r}")
