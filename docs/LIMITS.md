@@ -16,7 +16,7 @@ lines:
 
 ```python
 def mystery():
-    if some_program_finishes():   # any program at all
+    if some_program_finishes():  # any program at all
         handler = save_file
     else:
         handler = send_to_server
