@@ -11,6 +11,7 @@ import { highlight } from "./highlight";
 import { ask, isLive, NeedKey } from "./live";
 import { THEMES, type ThemeName } from "./theme";
 import { impactOf, rangesText } from "./impact";
+import { TracePanel } from "./TracePanel";
 import type { Evidence, Explanation, GEdge, GNode } from "./types";
 
 interface Props {
@@ -20,6 +21,9 @@ interface Props {
   theme: ThemeName;
   onSelect: (s: Selection, fly?: boolean) => void;
   showImpact?: boolean;
+  showTrace?: boolean;
+  traceStep?: number | null;
+  onTraceStep?: (i: number | null) => void;
 }
 
 const KIND_WORD: Record<string, string> = { main: "script", cli: "command", http: "web route" };
@@ -920,7 +924,7 @@ export function ExplanationCard({ e: given, id, lead = true }: { e: Explanation;
   );
 }
 
-export function Details({ index, map, selection, theme, onSelect, showImpact }: Props) {
+export function Details({ index, map, selection, theme, onSelect, showImpact, showTrace, traceStep = null, onTraceStep }: Props) {
   const T = THEMES[theme];
   const [breakdown, setBreakdown] = useState<string | null>(null);
   const [askAt, setAskAt] = useState(0);
@@ -1164,6 +1168,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact }: 
     <NamesContext.Provider value={names}>
     <aside className="details">
       {header}
+      {showTrace && onTraceStep && <TracePanel index={index} map={map} step={traceStep} onStep={onTraceStep} onGo={go} full={!selection} />}
       {!selection && showImpact && <ImpactPanel index={index} onGo={go} />}
       {selection?.kind === "node" && <ImpactNote index={index} id={selection.id} onGo={go} />}
       {summary && (

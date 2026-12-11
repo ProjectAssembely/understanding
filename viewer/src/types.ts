@@ -45,6 +45,7 @@ export interface Analysis {
   effects: Effect[];
   findings: Finding[];
   entry_points?: EntryPoint[];
+  trace?: Trace;
   /** Packages the repo depends on, read from its manifests. */
   dependencies?: { ecosystem: string; name: string; spec: string; path: string; line: number; dev: boolean }[];
   unresolved: Unresolved[];
@@ -93,6 +94,35 @@ export interface EntryPoint {
   kind: string;
   detail: string;
   evidence: Evidence;
+}
+
+/** One recorded call into the repo's own code. */
+export interface TraceCall {
+  /** The map node it ran in, when the analysis has it. */
+  node: string | null;
+  file: string;
+  name: string;
+  /** Index of the call that made this one. */
+  parent: number | null;
+  /** Start, after the program started, and duration, both in microseconds. */
+  t: number;
+  dt: number | null;
+  args: string;
+  result?: string;
+  yielded?: string;
+  error?: string;
+  /** Still running when the program stopped. */
+  open?: boolean;
+}
+
+/** A recorded run, from `understanding record`. */
+export interface Trace {
+  command: string[];
+  outcome: string;
+  duration_us: number;
+  dropped: number;
+  unnamed: number;
+  calls: TraceCall[];
 }
 
 /** What a diff changes and what depends on it, from `understanding impact`. */
