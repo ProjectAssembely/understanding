@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NamesContext, Rich } from "./Rich";
+import { findingsIn } from "./findings";
 import type { CityMap } from "./city";
 import type { Selection } from "./CityScene";
 import type { Index } from "./model";
@@ -27,6 +28,78 @@ function Where({ ev }: { ev: Evidence }) {
       </span>
       <code>{ev.snippet}</code>
     </div>
+  );
+}
+
+const EFFECT_LABEL: Record<string, string> = {
+  network: "Network",
+  fs: "Files",
+  process: "Programs",
+  env: "Settings",
+  code: "Runs code",
+  input: "Input",
+};
+
+/** What the analyzer flagged here: security in red, likely bugs in orange, worst first. */
+function Findings({ index, id, onGo }: { index: Index; id: string; onGo: (id: string) => void }) {
+  const list = findingsIn(index, id);
+  const [all, setAll] = useState(false);
+  useEffect(() => setAll(false), [id]);
+  if (!list.length) return null;
+  const sec = list.filter((f) => f.kind === "security").length;
+  const shown = all ? list : list.slice(0, 6);
+  return (
+    <section className="findings">
+      <h3>
+        Findings <span className="count">{sec ? `${sec} security` : ""}{sec && list.length - sec ? " · " : ""}{list.length - sec ? `${list.length - sec} bug` : ""}</span>
+      </h3>
+      <ul>
+        {shown.map((f, i) => (
+          <li key={i} className={`finding ${f.kind} sev-${f.severity}`}>
+            <span className="f-icon" aria-hidden>{f.kind === "security" ? "!" : "✱"}</span>
+            <div className="f-body">
+              <div className="f-msg">
+                {f.message} <span className={`sev ${f.severity}`}>{f.severity}</span>
+              </div>
+              {f.node && f.node !== id && (
+                <button className="link small" onClick={() => onGo(f.node!)}>{index.byId.get(f.node)?.name ?? f.node}</button>
+              )}
+              {f.evidence[0] && <Where ev={f.evidence[0]} />}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {list.length > shown.length && (
+        <button className="link small" onClick={() => setAll(true)}>show all {list.length}</button>
+      )}
+    </section>
+  );
+}
+
+/** What this code does to the world outside it, read from the code: network, files, programs. */
+function Effects({ index, id }: { index: Index; id: string }) {
+  const list = (index.analysis.effects ?? []).filter((e) => e.node === id);
+  if (!list.length) return null;
+  const groups = new Map<string, typeof list>();
+  for (const e of list) groups.set(e.category, [...(groups.get(e.category) ?? []), e]);
+  return (
+    <section className="effects">
+      <h3>
+        What it touches <span className="count">{list.length}</span>
+      </h3>
+      <ul>
+        {[...groups].map(([cat, es]) => (
+          <li key={cat}>
+            <span className={`fx-tag fx-${cat}`}>{EFFECT_LABEL[cat] ?? cat}</span>
+            <span className="fx-list">
+              {[...new Set(es.map((e) => e.detail))].slice(0, 4).map((d) => (
+                <span key={d} className="fx-item" title={es.find((e) => e.detail === d)?.evidence.snippet}>{d}</span>
+              ))}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -938,6 +1011,8 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
         </div>
       )}
       <Explained index={index} id={explainId} askAt={askAt} />
+      {selection?.kind !== "road" && <Findings index={index} id={selection?.kind === "node" ? selection.id : selection?.kind === "district" ? selection.id : "repo"} onGo={go} />}
+      {selection?.kind === "node" && <Effects index={index} id={selection.id} />}
       {body}
       <KeyBar index={index} map={map} selection={selection} theme={theme} />
       {breakdown && index.byId.get(breakdown) && (
