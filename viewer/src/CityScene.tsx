@@ -364,8 +364,11 @@ function skyVisitor(night: boolean) {
 }
 
 /** The sun, by day only: a soft yellow disc with a calm, friendly face (closed, smiling eyes
- *  and rosy cheeks) and gentle rays that turn very slowly behind it. Far off and still, like
- *  the title: it only shows when you look up. Two planes: the rays, then the face over them. */
+ *  and rosy cheeks) and gentle rays that turn very slowly behind it. It is a rare visitor: now and then it fades into the top right of the view, stays a while and
+ *  goes. Two planes: the rays, then the face over them. */
+/** Where the sun sits on screen, as a share of the half-width and half-height from the centre:
+ *  the very top right of the map's view (the right panel covers the far right). */
+const SUN_AT = [0.62, 0.8] as const;
 function skySun() {
   const S = 512;
   const mk = (draw: (g: CanvasRenderingContext2D) => void) => {
@@ -434,7 +437,7 @@ function skySun() {
     g.stroke();
   });
   const plane = (map: THREE.Texture, order: number) => {
-    const mat = new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false });
+    const mat = new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0, depthTest: true, depthWrite: false, fog: false });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
     mesh.frustumCulled = false;
     mesh.renderOrder = order;
@@ -594,7 +597,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const daySun = theme === "dark" ? null : skySun();
     if (daySun) scene.add(daySun);
     let sunSpin = 0;
-    let sunYaw: number | null = null;
+    // "#sun" in the address brings it straight away, for checking how it looks
+    let sunIn = location.hash.includes("sun") ? 0.1 : 40 + Math.random() * 140;
+    let sunShow = 0;
+    let sunFade = 0;
     // very rarely something crosses the far sky: a bird by day, a ship by night. Never when the
     // person has asked their system for less motion.
     const visitor = skyVisitor(theme === "dark");
@@ -1724,31 +1730,39 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         (skyWord.material as THREE.MeshBasicMaterial).opacity = (skyWord.userData.full as number) * k * clear;
 
         if (daySun) {
-          // fixed in the sky (it never follows the camera round), higher than the title and off
-          // to one side, so the two never meet; like the title it fades in as you look up and
-          // stays clear of the map
-          const SD = span * 7;
-          // set once, up and to the right of where the view starts, then left there
-          if (sunYaw === null) sunYaw = yaw - 0.34;
-          const sEl = THREE.MathUtils.degToRad(sphere ? 10 : 11);
-          const sYaw = sphere ? yaw - 0.34 : sunYaw;
-          daySun.position.set(
-            camera.position.x + SD * Math.cos(sEl) * Math.sin(sYaw),
-            camera.position.y + SD * Math.sin(sEl),
-            camera.position.z + SD * Math.cos(sEl) * Math.cos(sYaw),
-          );
-          const size = SD * 0.1;
-          daySun.scale.set(size, size, 1);
-          daySun.lookAt(camera.position);
-          if (!calm) sunSpin += dt * 0.02; // a full turn of the rays takes about five minutes
-          const rayMesh = daySun.userData.rays as THREE.Mesh;
-          rayMesh.rotation.z = sunSpin;
-          const sunLow = skyTmp2.copy(daySun.position).addScaledVector(camUp, -size * 0.25).project(camera);
-          const behind = sunLow.z > 1;
-          const sunClear = behind ? 0 : THREE.MathUtils.smoothstep(sunLow.y, floor, floor + 0.12);
-          const o = 0.92 * k * sunClear;
-          ((daySun.userData.face as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = o;
-          (rayMesh.material as THREE.MeshBasicMaterial).opacity = o * 0.85;
+          // the sun only visits now and then: it fades into the very top right of the view,
+          // stays a while and fades out again, and is gone for several minutes in between
+          sunIn -= dt;
+          if (sunIn <= 0) {
+            sunShow = sunShow > 0 ? -1 : 1; // -1: fading out
+            sunIn = sunShow > 0 ? 45 + Math.random() * 30 : 0;
+            if (sunShow < 0) {
+              sunShow = 0;
+              sunIn = 300 + Math.random() * 420; // back in 5 to 12 minutes
+            }
+          }
+          sunFade = THREE.MathUtils.clamp(sunFade + (sunShow > 0 ? dt : -dt) / 6, 0, 1);
+          daySun.visible = sunFade > 0;
+          if (daySun.visible) {
+            // pinned to the screen: a fixed spot near the top right corner, far behind everything
+            const SD = span * 7;
+            const fovY = THREE.MathUtils.degToRad(camera.fov / 2);
+            const hy = Math.tan(fovY) * SD;
+            const hx = hy * camera.aspect;
+            const right = skyTmp.set(1, 0, 0).applyQuaternion(camera.quaternion);
+            const upv = skyTmp2.set(0, 1, 0).applyQuaternion(camera.quaternion);
+            camera.getWorldDirection(daySun.position);
+            daySun.position.multiplyScalar(SD).add(camera.position).addScaledVector(right, hx * SUN_AT[0]).addScaledVector(upv, hy * SUN_AT[1]);
+            const size = hy * 0.32;
+            daySun.scale.set(size, size, 1);
+            daySun.quaternion.copy(camera.quaternion);
+            if (!calm) sunSpin += dt * 0.02; // a full turn of the rays takes about five minutes
+            const rayMesh = daySun.userData.rays as THREE.Mesh;
+            rayMesh.rotation.z = sunSpin;
+            const e = sunFade * sunFade * (3 - 2 * sunFade);
+            ((daySun.userData.face as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.9 * e;
+            (rayMesh.material as THREE.MeshBasicMaterial).opacity = 0.75 * e;
+          }
         }
 
         // the visitor: across about 50 degrees of sky in 30 to 40 seconds, just above the
