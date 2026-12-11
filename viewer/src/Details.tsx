@@ -538,34 +538,34 @@ function UsedBy({ index, map, node, onGo }: { index: Index; map: CityMap; node: 
 // what it does step by step, what comes out and what else it touches, then what to watch for.
 const SECTIONS: Record<string, [string, string][]> = {
   function: [
-    ["purpose", "What it's for"],
+    ["purpose", "Why"],
     ["where_it_fits", "Where it fits"],
-    ["inputs", "What goes in"],
-    ["steps", "What it does, step by step"],
-    ["outputs", "What comes out"],
-    ["side_effects", "What else it changes"],
+    ["inputs", "In"],
+    ["steps", "Steps"],
+    ["outputs", "Out"],
+    ["side_effects", "Side effects"],
     ["watch_for", "Watch for"],
   ],
   class: [
-    ["purpose", "What it's for"],
+    ["purpose", "Why"],
     ["where_it_fits", "Where it fits"],
     ["responsibilities", "Its jobs"],
     ["how_to_use", "How it's used"],
     ["watch_for", "Watch for"],
   ],
   module: [
-    ["purpose", "What it's for"],
+    ["purpose", "Why"],
     ["where_it_fits", "Where it fits"],
     ["main_parts", "Main parts"],
-    ["flow", "How things move through it"],
-    ["start_here", "Start reading here"],
+    ["flow", "Flow"],
+    ["start_here", "Start here"],
   ],
   system: [
-    ["purpose", "What it's for"],
+    ["purpose", "Why"],
     ["entry_points", "Where it starts"],
     ["architecture", "How it's built"],
-    ["main_flow", "What happens in a typical use"],
-    ["reading_order", "Read in this order"],
+    ["main_flow", "Typical use"],
+    ["reading_order", "Reading order"],
   ],
 };
 
@@ -597,7 +597,7 @@ export function Explained({ index, id, askAt }: { index: Index; id: string | nul
     if (!e && id && isLive) go();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askAt]);
-  if (e) return <ExplanationCard e={e} />;
+  if (e) return <ExplanationCard e={e} id={id ?? undefined} />;
   if (!id) return null;
   if (state === "key") return <KeyBox onDone={go} />;
   if (state === "busy") return <p className="muted ex-wait">Writing an explanation…</p>;
@@ -610,37 +610,80 @@ export function Explained({ index, id, askAt }: { index: Index; id: string | nul
   ) : null;
 }
 
-export function ExplanationCard({ e }: { e: Explanation }) {
-  const rows = SECTIONS[e.level] ?? SECTIONS.function;
+const EMPTY = /^\s*(none|nothing|nothing unusual|n\/a|no side effects)\.?\s*$/i;
+const filled = (v: unknown) =>
+  Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim() && !EMPTY.test(x)) : typeof v === "string" && v.trim() && !EMPTY.test(v) ? v : null;
+
+type More = { summary: string; context: string; example: string };
+
+/** An explanation kept short: one line, then a chip for each part that has something to say.
+ *  Click a chip to open that part; "More context" asks the model to go deeper. */
+export function ExplanationCard({ e, id, lead = true }: { e: Explanation; id?: string; lead?: boolean }) {
+  const rows = (SECTIONS[e.level] ?? SECTIONS.function)
+    .map(([k, label]) => [k, label, filled(e[k])] as const)
+    .filter(([, , v]) => v && (!Array.isArray(v) || v.length));
+  const [open, setOpen] = useState<string | null>(null);
+  const [more, setMore] = useState<More | null>(null);
+  const [state, setState] = useState("");
+  useEffect(() => {
+    setOpen(null);
+    setMore(null);
+    setState("");
+  }, [id, e]);
+  const getMore = () => {
+    if (!id) return;
+    setOpen("more");
+    if (more) return;
+    setState("busy");
+    ask({ what: "more", id })
+      .then(({ result }) => (setMore(result as unknown as More), setState("")))
+      .catch((err) => setState(String(err.message ?? err)));
+  };
+  const shown = rows.find(([k]) => k === open);
   return (
     <section className="explained">
       <div className="ex-head">
         <span>Explained</span>
         <span className="tcount">{e.model}</span>
       </div>
-      <p className="ex-lead"><Rich text={e.summary} /></p>
-      <details className="ex-more">
-        <summary>Read more</summary>
-      {rows.map(([k, label]) => {
-        const v = e[k];
-        if (!v || (Array.isArray(v) && v.length === 0)) return null;
-        return (
-          <div key={k} className="ex-row">
-            <div className="ex-label">{label}</div>
-            {Array.isArray(v) ? (
-              k === "steps" || k === "reading_order" ? (
-                <ol>{v.map((x, i) => <li key={i}><Rich text={x} /></li>)}</ol>
-              ) : (
-                <ul className="ex-list">{v.map((x, i) => <li key={i}><Rich text={x} /></li>)}</ul>
-              )
+      {lead && <p className="ex-lead"><Rich text={e.summary} /></p>}
+      <div className="ex-chips">
+        {rows.map(([k, label]) => (
+          <button key={k} className={`ex-chip${open === k ? " on" : ""}`} onClick={() => setOpen(open === k ? null : k)}>
+            {label}
+          </button>
+        ))}
+        {isLive && id && (
+          <button className={`ex-chip more${open === "more" ? " on" : ""}`} onClick={() => (open === "more" ? setOpen(null) : getMore())}>
+            More context
+          </button>
+        )}
+      </div>
+      {shown && (
+        <div className="ex-open">
+          {Array.isArray(shown[2]) ? (
+            shown[0] === "steps" || shown[0] === "reading_order" ? (
+              <ol>{shown[2].map((x, i) => <li key={i}><Rich text={x} /></li>)}</ol>
             ) : (
-              <p><Rich text={v} /></p>
-            )}
-          </div>
-        );
-      })}
-      </details>
-      <p className="ex-foot">Written by an AI model from the analyzer's facts and the code. Check it against the code.</p>
+              <ul className="ex-list">{shown[2].map((x, i) => <li key={i}><Rich text={x} /></li>)}</ul>
+            )
+          ) : (
+            <p><Rich text={shown[2] as string} /></p>
+          )}
+        </div>
+      )}
+      {open === "more" && (
+        <div className="ex-open">
+          {state === "busy" && <p className="muted">Looking wider…</p>}
+          {state && state !== "busy" && <p className="error small">{state}</p>}
+          {more && (
+            <>
+              <p><Rich text={more.context} /></p>
+              {filled(more.example) && <p className="ex-example"><Rich text={more.example} /></p>}
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }

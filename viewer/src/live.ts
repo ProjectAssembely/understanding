@@ -52,7 +52,8 @@ export type Ask =
   | { what: "node"; id: string }
   | { what: "lines"; id: string }
   | { what: "token"; id: string; line: number; token: string }
-  | { what: "range"; id: string; line: number; end: number };
+  | { what: "range"; id: string; line: number; end: number }
+  | { what: "more"; id: string };
 
 const memo = new Map<string, Promise<{ result: Record<string, unknown>; cached: boolean }>>();
 export function ask(a: Ask) {

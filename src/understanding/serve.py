@@ -104,8 +104,8 @@ class Helper:
         line = int(req.get("line") or 0)
         token = str(req.get("token") or "")
         end = int(req.get("end") or 0)
-        if what not in ("node", "lines", "token", "range"):
-            raise ex.ExplainError("ask for node, lines, range or token")
+        if what not in ("node", "lines", "token", "range", "more"):
+            raise ex.ExplainError("ask for node, lines, range, more or token")
         key = f"{what}|{nid}|{line}|{token}" + (f"|{end}" if what == "range" else "")
         if what == "node" and nid in (self.data.get("explanations") or {}):
             return {"result": self.data["explanations"][nid], "cached": True}
@@ -119,6 +119,8 @@ class Helper:
                 result = ex.explain_one(self.data, provider, nid)
             elif what == "lines":
                 result = ex.explain_lines(self.data, provider, nid)
+            elif what == "more":
+                result = ex.explain_more(self.data, provider, nid)
             elif what == "range":
                 result = ex.explain_range(self.data, provider, nid, line, end)
             else:

@@ -150,3 +150,13 @@ def test_range_explains_lines_together_and_caches(running):
     n = len(fake.calls)
     assert json.loads(call(base, "/api/explain", req, t)[1])["cached"] is True
     assert len(fake.calls) == n
+
+
+def test_more_context_on_request(running):
+    helper, base, fake, keys, path = running
+    t = helper.token
+    call(base, "/api/key", {"key": "sk-ant-test123"}, t)
+    code, body = call(base, "/api/explain", {"what": "more", "id": "todo.cli:main"}, t)
+    out = json.loads(body)
+    assert code == 200 and set(out["result"]) >= {"summary", "context", "example"}
+    assert "asked for more context" in fake.calls[-1][2]
