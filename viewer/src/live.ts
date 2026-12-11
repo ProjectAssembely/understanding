@@ -51,7 +51,8 @@ export const sendKey = (key: string) => call<Status>("/api/key", { key });
 export type Ask =
   | { what: "node"; id: string }
   | { what: "lines"; id: string }
-  | { what: "token"; id: string; line: number; token: string };
+  | { what: "token"; id: string; line: number; token: string }
+  | { what: "range"; id: string; line: number; end: number };
 
 const memo = new Map<string, Promise<{ result: Record<string, unknown>; cached: boolean }>>();
 export function ask(a: Ask) {

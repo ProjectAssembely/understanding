@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { NamesContext, Rich } from "./Rich";
 import type { CityMap } from "./city";
 import type { Selection } from "./CityScene";
 import type { Index } from "./model";
@@ -568,43 +569,43 @@ const SECTIONS: Record<string, [string, string][]> = {
   ],
 };
 
-export function Explained({ index, id }: { index: Index; id: string | null }) {
+/** The written explanation of the selected part, shown in the side panel once there is one.
+ *  It has no button of its own: the Explain button at the top asks for it (`ask` goes up by
+ *  one each press). */
+export function Explained({ index, id, askAt }: { index: Index; id: string | null; askAt: number }) {
   const all = index.analysis.explanations;
   const [fetched, setFetched] = useState<Record<string, Explanation>>({});
   const [state, setState] = useState<"idle" | "busy" | "key" | string>("idle");
+  const handled = useRef(askAt);
   useEffect(() => setState("idle"), [id]);
   const e: Explanation | undefined = id ? (all?.[id] ?? fetched[id]) : undefined;
+  const go = () => {
+    if (!id) return;
+    setState("busy");
+    ask({ what: "node", id })
+      .then(({ result }) => {
+        const ex = result as unknown as Explanation;
+        (index.analysis.explanations ??= {})[id] = ex;
+        setFetched((f) => ({ ...f, [id]: ex }));
+        setState("idle");
+      })
+      .catch((err) => setState(err instanceof NeedKey ? "key" : String(err.message ?? err)));
+  };
+  useEffect(() => {
+    if (askAt === handled.current) return;
+    handled.current = askAt;
+    if (!e && id && isLive) go();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askAt]);
   if (e) return <ExplanationCard e={e} />;
   if (!id) return null;
-  if (isLive && index.byId.has(id)) {
-    const go = () => {
-      setState("busy");
-      ask({ what: "node", id })
-        .then(({ result }) => {
-          const ex = result as unknown as Explanation;
-          (index.analysis.explanations ??= {})[id] = ex;
-          setFetched((f) => ({ ...f, [id]: ex }));
-          setState("idle");
-        })
-        .catch((err) => setState(err instanceof NeedKey ? "key" : String(err.message ?? err)));
-    };
-    return (
-      <section className="explained">
-        {state === "key" ? (
-          <KeyBox onDone={go} />
-        ) : (
-          <button className="primary" disabled={state === "busy"} onClick={go}>
-            {state === "busy" ? "Explaining…" : "✦ Explain this with AI"}
-          </button>
-        )}
-        {state !== "idle" && state !== "busy" && state !== "key" && <p className="error small">{state}</p>}
-      </section>
-    );
-  }
-  return id === "repo" && Object.keys(all ?? {}).length === 0 ? (
+  if (state === "key") return <KeyBox onDone={go} />;
+  if (state === "busy") return <p className="muted ex-wait">Writing an explanation…</p>;
+  if (state !== "idle") return <p className="error small">{state}</p>;
+  return id === "repo" && !isLive && Object.keys(all ?? {}).length === 0 ? (
     <p className="muted small hint">
       For plain-language explanations of every part, run <code>understanding serve analysis.json</code>{" "}
-      (live, with your own API key) or <code>understanding explain analysis.json</code>.
+      (live, with your own API key or plan) or <code>understanding explain analysis.json</code>.
     </p>
   ) : null;
 }
@@ -617,7 +618,9 @@ export function ExplanationCard({ e }: { e: Explanation }) {
         <span>Explained</span>
         <span className="tcount">{e.model}</span>
       </div>
-      <p className="ex-lead">{e.summary}</p>
+      <p className="ex-lead"><Rich text={e.summary} /></p>
+      <details className="ex-more">
+        <summary>Read more</summary>
       {rows.map(([k, label]) => {
         const v = e[k];
         if (!v || (Array.isArray(v) && v.length === 0)) return null;
@@ -626,16 +629,17 @@ export function ExplanationCard({ e }: { e: Explanation }) {
             <div className="ex-label">{label}</div>
             {Array.isArray(v) ? (
               k === "steps" || k === "reading_order" ? (
-                <ol>{v.map((x, i) => <li key={i}>{x}</li>)}</ol>
+                <ol>{v.map((x, i) => <li key={i}><Rich text={x} /></li>)}</ol>
               ) : (
-                <ul className="ex-list">{v.map((x, i) => <li key={i}>{x}</li>)}</ul>
+                <ul className="ex-list">{v.map((x, i) => <li key={i}><Rich text={x} /></li>)}</ul>
               )
             ) : (
-              <p>{v}</p>
+              <p><Rich text={v} /></p>
             )}
           </div>
         );
       })}
+      </details>
       <p className="ex-foot">Written by an AI model from the analyzer's facts and the code. Check it against the code.</p>
     </section>
   );
@@ -644,7 +648,28 @@ export function ExplanationCard({ e }: { e: Explanation }) {
 export function Details({ index, map, selection, theme, onSelect }: Props) {
   const T = THEMES[theme];
   const [breakdown, setBreakdown] = useState<string | null>(null);
+  const [askAt, setAskAt] = useState(0);
+  const names = useMemo(
+    () => new Set(index.analysis.nodes.filter((n) => n.kind === "class").map((n) => n.name)),
+    [index],
+  );
   const go = (id: string) => onSelect({ kind: "node", id }, true);
+  /** The one Explain button: a function or class opens the breakdown window, where the model
+   *  does its work; anything else is explained in this panel. */
+  const explainButton = (id: string, kind: string) => {
+    const opens = kind === "function" || kind === "class";
+    const has = !!index.analysis.explanations?.[id];
+    if (!opens && (has || !isLive || !(index.byId.has(id) || id === "repo"))) return null;
+    return (
+      <button
+        className="explain-btn"
+        onClick={() => (opens ? setBreakdown(id) : setAskAt((n) => n + 1))}
+        title={opens ? "Open the breakdown: the whole thing, then any line or word" : "Explain this in plain words"}
+      >
+        <span className="engraved">Explain</span>
+      </button>
+    );
+  };
   const goDistrict = (id: string) => onSelect({ kind: "district", id }, true);
 
   // calls between cities and between districts, counted once
@@ -737,11 +762,7 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
           </div>
           <div className="title-row">
             <h2>{node.name}</h2>
-            {(node.kind === "function" || node.kind === "class") && (
-              <button className="explain-btn" onClick={() => setBreakdown(node.id)} title="Explain this, down to each line and word">
-                <span className="engraved">Explain</span>
-              </button>
-            )}
+            {explainButton(node.id, node.kind)}
           </div>
           <p className="muted">
             <span className={`kind ${node.kind}`}>{node.kind}</span>
@@ -804,7 +825,10 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
     const calls = a.edges.filter((e) => e.kind === "calls");
     header = (
       <>
-        <h2>{a.repo}</h2>
+        <div className="title-row">
+          <h2>{a.repo}</h2>
+          {explainButton("repo", "repo")}
+        </div>
         <p className="muted mono">commit {a.commit_sha.slice(0, 12)}</p>
         <p className="summary">{describeSystem(index, map)}</p>
         <ul className="stats">
@@ -861,6 +885,7 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
         : "";
   const explainId = selection?.kind === "road" ? null : selection ? selection.id : "repo";
   return (
+    <NamesContext.Provider value={names}>
     <aside className="details">
       {header}
       {summary && (
@@ -869,12 +894,13 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
           {summary}
         </div>
       )}
-      <Explained index={index} id={explainId} />
+      <Explained index={index} id={explainId} askAt={askAt} />
       {body}
       <KeyBar index={index} map={map} selection={selection} theme={theme} />
       {breakdown && index.byId.get(breakdown) && (
         <Breakdown index={index} node={index.byId.get(breakdown)!} onClose={() => setBreakdown(null)} />
       )}
     </aside>
+    </NamesContext.Provider>
   );
 }
