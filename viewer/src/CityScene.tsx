@@ -451,10 +451,9 @@ function skySun() {
   return group;
 }
 
-/** The name in the sky: one soft, rounded word, very faint, only seen when you look up. The
- *  person's own Qurova is used when installed; the page bundles Comfortaa Bold (OFL), the
- *  closest open look. Drawn again once the font has loaded. */
-const SKY_FONT = '700 160px "Qurova", "Qurova Bold", "Comfortaa", "Nunito Variable", sans-serif';
+/** The name in the sky: one crisp, squared word, very faint, only seen when you look up. Set in
+ *  Michroma (OFL), a sharp, wide geometric face. Drawn again once the font has loaded. */
+const SKY_FONT = '400 150px "Michroma", "Nunito Variable", sans-serif';
 function skyTitle(word: string, color: string, opacity: number) {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d")!;
@@ -468,7 +467,7 @@ function skyTitle(word: string, color: string, opacity: number) {
     ctx.textBaseline = "middle";
     // a soft glow first, so the letters melt into the sky instead of sitting on it
     ctx.shadowColor = color;
-    ctx.shadowBlur = 28;
+    ctx.shadowBlur = 6; // only a touch of glow, so the edges stay sharp
     ctx.fillStyle = color;
     ctx.fillText(word, w / 2, 124);
   };
