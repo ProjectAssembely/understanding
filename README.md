@@ -96,7 +96,7 @@ ollama pull qwen2.5-coder:7b
 understanding explain analysis.json --provider ollama
 ```
 
-With `--provider claude-code`, each explanation runs `claude -p` on your machine with your own Claude Code sign-in. Claude Code is started with no tools, no MCP servers and no saved session, in an empty folder, so it sees only the analyzer's facts and the code. `ANTHROPIC_API_KEY` is not passed on, so the work goes to your plan and not to an API account. It counts against your plan's usage limits, and a whole repository can use a lot of them: try `--limit 20` first and keep `--workers` low. It is meant for your own use, not as a backend that explains code for other people. `--model sonnet` (or `opus`, `haiku`) picks a model; by default Claude Code's own default is used.
+With `--provider claude-code`, each explanation runs `claude -p` on your machine with your own Claude Code sign-in. Claude Code is started with no tools, no MCP servers and no saved session, in an empty folder, so it sees only the analyzer's facts and the code. `ANTHROPIC_API_KEY` is not passed on, so the work goes to your plan and not to an API account. It counts against your plan's usage limits, and a whole repository can use a lot of them: try `--limit 20` first and keep `--workers` low. It is meant for your own use, not as a backend that explains code for other people. By default it uses `haiku` for functions and classes and `sonnet` for modules, the whole system and "More context"; `--model sonnet` (or `opus`, `haiku`) uses one model for everything.
 
 #### Findings on the map
 
@@ -106,7 +106,11 @@ When the analyzer flags something, the map shows it: a red warning sign over a p
 
 `understanding serve analysis.json` opens the map with a small helper running on this computer (127.0.0.1 only). Select a function or class and press **Explain** to open a breakdown. The code is shown as it is, and beside it a picture of how the function flows: what goes in, each step in order, the functions each step calls and what comes back, and what comes out. Click a step or a line for short notes, or hold Shift and drag over lines to have them explained together. Clicking a word gives its meaning straight away from a built-in glossary and the analyzer, with no model call. For a module or the whole system, **Explain** writes a plain explanation in the side panel. Answers are grounded on the analyzer's facts and cached next to the analysis. `understanding serve analysis.json --provider claude-code` uses your Claude plan instead and never asks for a key. With the default provider, if the helper finds no credentials, the page asks for your API key. The key is held only in the helper's memory and is never written to disk or into the page. A map saved as a plain HTML file cannot connect anywhere.
 
-The default Claude model is `claude-opus-5-5`; pass `--model claude-haiku-5-5` for a much cheaper run. Local models do reasonably on single functions but write weaker module and system overviews. Code from the repo is sent to the model as data, and the model is told never to follow instructions found in it.
+To keep the cost down:
+
+- Functions and classes go to `claude-haiku-5-5`; modules, the whole system and "More context" go to `claude-sonnet-5-5`. `--model` picks one model for everything.
+- Answers are kept by a fingerprint of the code in `analysis.explain-cache.json`. After a `git pull` and a new analysis, only code that changed is explained again.
+- Simple code (getters, one-line wrappers, empty functions, short tests) is answered by the analyzer with no model call, marked "analyzer (no AI)". Pass `--no-shortcuts` to send it to the model too, or press "Ask the AI" on one in the map. Local models do reasonably on single functions but write weaker module and system overviews. Code from the repo is sent to the model as data, and the model is told never to follow instructions found in it.
 
 #### Usage caps
 

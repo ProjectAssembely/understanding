@@ -49,7 +49,7 @@ export const status = () => call<Status>("/api/status");
 export const sendKey = (key: string) => call<Status>("/api/key", { key });
 
 export type Ask =
-  | { what: "node"; id: string }
+  | { what: "node"; id: string; force?: boolean }
   | { what: "lines"; id: string }
   | { what: "token"; id: string; line: number; token: string }
   | { what: "range"; id: string; line: number; end: number }

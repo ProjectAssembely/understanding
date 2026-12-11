@@ -15,19 +15,28 @@ never to follow instructions found in it.
 
 from __future__ import annotations
 
+import ast
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import textwrap
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
-DEFAULT_MODEL = "claude-opus-5-5"
+# Haiku writes the everyday explanations (functions, classes, lines, words); Sonnet the ones
+# that need a wider view (modules, packages, the whole system, and "more context").
+DEFAULT_MODEL = "claude-haiku-5-5"
+DEEP_MODEL = "claude-sonnet-5-5"
+CC_MODEL, CC_DEEP_MODEL = "haiku", "sonnet"  # the same split through Claude Code
+DEEP_LEVELS = ("module", "system", "deep")
+NO_AI = "analyzer (no AI)"
 OLLAMA_MODEL = "qwen2.5-coder:7b"
 PROVIDERS = ["claude", "claude-code", "ollama"]
 # models that take server-side refusal fallbacks (Haiku has none)
@@ -215,6 +224,33 @@ class Facts:
             or "test" in parts
             or path.rsplit("/", 1)[-1].startswith("test_")
         )
+
+    def source(self, nid: str) -> str:
+        """The exact source text of a node (a function or class body, or a whole file)."""
+        n = self.by_id[nid]
+        text = (self.data.get("sources") or {}).get(n.get("path") or "") or ""
+        if n["kind"] in ("module",) or not n.get("line_start"):
+            return text
+        lines = text.splitlines()
+        return "\n".join(lines[n["line_start"] - 1 : n.get("line_end") or len(lines)])
+
+    def digest(self, nid: str) -> str:
+        """A fingerprint of a node's code. It changes only when that code (or, for a package or
+        the whole system, any code inside it) changes, so a re-analysis after `git pull` keeps
+        every explanation whose code is the same."""
+        memo = self.__dict__.setdefault("_digests", {})
+        if nid in memo:
+            return memo[nid]
+        n = self.by_id[nid]
+        h = hashlib.sha256(f"{n['kind']}|{nid}|".encode())
+        if n["kind"] in ("function", "method", "class", "module"):
+            h.update(self.source(nid).encode())
+        else:
+            for c in sorted(self.children.get(nid, [])):
+                if self.by_id[c]["kind"] in ("module", "package"):
+                    h.update(f"{c}={self.digest(c)};".encode())
+        memo[nid] = h.hexdigest()[:20]
+        return memo[nid]
 
     def code(self, nid: str, max_lines: int = MAX_CODE_LINES) -> str:
         n = self.by_id[nid]
@@ -406,7 +442,9 @@ class ClaudeProvider(Provider):
 
     name = "claude"
 
-    def __init__(self, model: str = DEFAULT_MODEL, client: Any = None) -> None:
+    def __init__(
+        self, model: str = DEFAULT_MODEL, client: Any = None, deep_model: str | None = None
+    ) -> None:
         if client is None:
             try:
                 import anthropic
@@ -424,10 +462,12 @@ class ClaudeProvider(Provider):
                 ) from e
         self.client = client
         self.model = model
+        self.deep_model = deep_model or model
 
     def complete(self, system: str, cached: str, prompt: str, schema: dict, level: str) -> dict:
+        model = self.deep_model if level in DEEP_LEVELS else self.model
         kwargs: dict[str, Any] = {
-            "model": self.model,
+            "model": model,
             "max_tokens": 8000,
             "system": [
                 {"type": "text", "text": system},
@@ -440,7 +480,7 @@ class ClaudeProvider(Provider):
             },
         }
         try:
-            if self.model.startswith(_FALLBACK_MODELS):
+            if model.startswith(_FALLBACK_MODELS):
                 resp = self.client.beta.messages.create(
                     betas=[_FALLBACK_BETA], fallbacks="default", **kwargs
                 )
@@ -464,7 +504,7 @@ class ClaudeProvider(Provider):
         if text is None:
             raise ExplainError("no text in the answer")
         out = _parse(text)
-        out["model"] = getattr(resp, "model", None) or self.model
+        out["model"] = getattr(resp, "model", None) or model
         out["_tokens"] = _usage_tokens(getattr(resp, "usage", None))
         return out
 
@@ -534,7 +574,13 @@ class ClaudeCodeProvider(Provider):
 
     name = "claude-code"
 
-    def __init__(self, model: str | None = None, exe: str | None = None, timeout: float = 600):
+    def __init__(
+        self,
+        model: str | None = None,
+        exe: str | None = None,
+        timeout: float = 600,
+        deep_model: str | None = None,
+    ):
         found = exe or shutil.which("claude")
         if not found:
             raise StopExplaining(
@@ -543,14 +589,16 @@ class ClaudeCodeProvider(Provider):
             )
         self.exe = found
         self.model = model
+        self.deep_model = deep_model or model
         self.timeout = timeout
 
-    def command(self, system: str, schema: dict) -> list[str]:
+    def command(self, system: str, schema: dict, level: str = "function") -> list[str]:
         cmd = [self.exe, "-p", "--output-format", "json", "--json-schema", json.dumps(schema)]
         cmd += ["--system-prompt", system, "--tools", "", "--strict-mcp-config"]
         cmd += ["--no-session-persistence"]
-        if self.model:
-            cmd += ["--model", self.model]
+        model = self.deep_model if level in DEEP_LEVELS else self.model
+        if model:
+            cmd += ["--model", model]
         return cmd
 
     def complete(self, system: str, cached: str, prompt: str, schema: dict, level: str) -> dict:
@@ -560,7 +608,7 @@ class ClaudeCodeProvider(Provider):
         with tempfile.TemporaryDirectory(prefix="understanding-cc-") as cwd:
             try:
                 run = subprocess.run(  # noqa: S603 - fixed argv, no shell
-                    self.command(system, schema),
+                    self.command(system, schema, level),
                     input=stdin,
                     capture_output=True,
                     text=True,
@@ -661,6 +709,32 @@ def plan(
     return [x for x in out if x]
 
 
+def prefill(
+    data: dict, layers: list[list[str]], memo: dict[str, dict], shortcuts: bool = True
+) -> dict[str, int]:
+    """Answer what needs no model, and take it out of ``layers``.
+
+    Code whose fingerprint is in ``memo`` (unchanged since it was explained) reuses that
+    answer; simple code gets the analyzer's ready answer when ``shortcuts`` is on."""
+    f = Facts(data)
+    done: dict[str, dict] = data.setdefault("explanations", {})
+    counts = {"reused": 0, "no_ai": 0}
+    for layer in layers:
+        keep = []
+        for nid in layer:
+            key = f"node|{f.digest(nid)}"
+            if key in memo:
+                done[nid] = memo[key]
+                counts["reused"] += 1
+            elif shortcuts and (quick := shortcut(f, nid)):
+                done[nid] = quick
+                counts["no_ai"] += 1
+            else:
+                keep.append(nid)
+        layer[:] = keep
+    return counts
+
+
 def explain(
     data: dict,
     provider: Provider,
@@ -668,13 +742,27 @@ def explain(
     workers: int = 4,
     progress: Callable[[str], None] = lambda s: None,
     save: Callable[[dict], None] = lambda d: None,
+    memo: dict[str, dict] | None = None,
+    shortcuts: bool = True,
+    reuse: bool = True,
 ) -> dict[str, int]:
-    """Fill ``data["explanations"]`` in place. Returns counts of written and failed nodes."""
+    """Fill ``data["explanations"]`` in place. Returns counts of written and failed nodes.
+
+    ``memo`` maps a node's code fingerprint to an earlier explanation: code that has not
+    changed since is reused (unless ``reuse`` is off), and new answers are added to it. Simple
+    code gets a ready answer from the analyzer (``shortcuts``) instead of a model call."""
     f = Facts(data)
     done: dict[str, dict] = data.setdefault("explanations", {})
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
-    counts = {"written": 0, "failed": 0}
-    for layer in layers if layers is not None else plan(data):
+    memo = memo if memo is not None else {}
+    layers = layers if layers is not None else plan(data)
+    free = prefill(data, layers, memo if reuse else {}, shortcuts)
+    counts = {"written": 0, "failed": 0, **free}
+    if counts["reused"] or counts["no_ai"]:
+        save(data)
+    for layer in layers:
+        if not layer:
+            continue
         level = _level(f.by_id[layer[0]]["kind"]) or "function"
 
         def one(nid: str, level: str = level) -> tuple[str, dict | None, str]:
@@ -706,6 +794,7 @@ def explain(
                         continue
                     result["level"] = level
                     done[nid] = result
+                    memo[f"node|{f.digest(nid)}"] = result
                     counts["written"] += 1
             progress(f"  {level}: {counts['written']} written, {counts['failed']} skipped so far")
             save(data)
@@ -793,14 +882,107 @@ def token_prompt(f: Facts, nid: str, line: int, token: str) -> str:
     )
 
 
-def explain_one(data: dict, provider: Provider, nid: str) -> dict:
-    """The layered explanation of one node, written now if the analysis has none."""
+def _first_sentence(doc: str | None) -> str:
+    if not doc:
+        return ""
+    s = " ".join(doc.strip().split())
+    m = re.match(r"(.+?[.!?])(\s|$)", s)
+    return (m.group(1) if m else s)[:160]
+
+
+def shortcut(f: Facts, nid: str) -> dict | None:
+    """A ready answer for code too simple to need a model: a getter, a one-line wrapper, an
+    empty function or a short test. Built from the code and the analyzer's facts only."""
+    n = f.by_id[nid]
+    if n["kind"] not in ("function", "method"):
+        return None
+    try:
+        tree = ast.parse(textwrap.dedent(f.source(nid)))
+    except SyntaxError:
+        return None
+    funcs = (ast.FunctionDef, ast.AsyncFunctionDef)
+    fn = next((x for x in tree.body if isinstance(x, funcs)), None)
+    plain = ("property", "staticmethod", "classmethod")
+    if fn is None:
+        return None
+    if any(not (isinstance(d, ast.Name) and d.id in plain) for d in fn.decorator_list):
+        return None
+    body = list(fn.body)
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+        body = body[1:]  # the docstring
+    doc = _first_sentence(n.get("doc"))
+    callers = list(dict.fromkeys(f.calls_in.get(nid, [])))
+    names = ", ".join("`" + f.by_id[c]["name"] + "`" for c in callers[:3])
+    where = f"Used by {names}." if callers else ""
+    text = textwrap.dedent(f.source(nid))
+    seg = lambda node: ast.get_source_segment(text, node) or ""  # noqa: E731
+    summary = ""
+    if f.is_test(nid):
+        if len(body) > 6:
+            return None
+        checks = [s for s in body if isinstance(s, ast.Assert)]
+        summary = doc or (
+            f"A test: checks that `{seg(checks[0].test)[:60]}`."
+            if len(checks) == 1
+            else f"A short test with {len(checks)} checks."
+            if checks
+            else "A short test."
+        )
+    elif (
+        not body
+        or all(isinstance(s, ast.Pass) for s in body)
+        or (
+            len(body) == 1
+            and isinstance(body[0], ast.Expr)
+            and isinstance(body[0].value, ast.Constant)
+        )
+    ):
+        summary = doc or "Does nothing: a placeholder that other code can fill in or override."
+    elif len(body) == 1 and isinstance(body[0], ast.Return):
+        val = body[0].value
+        expr = seg(val)[:60] if val is not None else ""
+        if val is None:
+            summary = doc or "Returns nothing."
+        elif isinstance(val, (ast.Attribute, ast.Name, ast.Constant)):
+            summary = doc or f"Gives back `{expr}`."
+        elif isinstance(val, ast.Call) and len(expr) <= 60:
+            summary = doc or f"Hands the work to `{seg(val.func)}` and returns its result."
+        else:
+            return None
+    elif (
+        len(body) == 1
+        and isinstance(body[0], (ast.Assign, ast.AnnAssign))
+        and len(seg(body[0])) <= 60
+    ):
+        summary = doc or f"Sets `{seg(body[0]).split('=')[0].strip()}`."
+    else:
+        return None
+    return {
+        "summary": summary,
+        "purpose": "",
+        "where_it_fits": where,
+        "inputs": "",
+        "steps": [],
+        "outputs": "",
+        "side_effects": "",
+        "watch_for": "",
+        "model": NO_AI,
+        "level": "function",
+    }
+
+
+def explain_one(data: dict, provider: Provider, nid: str, force: bool = False) -> dict:
+    """The layered explanation of one node, written now if the analysis has none. Simple code
+    gets a ready answer with no model call, unless ``force`` asks for the model anyway."""
     done = data.setdefault("explanations", {})
-    if nid in done:
+    if nid in done and not (force and done[nid].get("model") == NO_AI):
         return done[nid]
     f = Facts(data)
     if nid not in f.by_id:
         raise ExplainError(f"unknown node {nid!r}")
+    if not force and (quick := shortcut(f, nid)):
+        done[nid] = quick
+        return quick
     level = _level(f.by_id[nid]["kind"]) or "function"
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
     out = provider.complete(
@@ -884,8 +1066,8 @@ def explain_more(data: dict, provider: Provider, nid: str) -> dict:
         parts.append(f"<docstring>\n{n['doc']}\n</docstring>")
     parts.append(f"<code>\n{f.code(nid)}\n</code>")
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
-    level = _level(n["kind"]) or "function"
-    out = provider.complete(SYSTEM_PROMPT, cached, "\n\n".join(parts), MORE_SCHEMA, level)
+    # wider context is worth the stronger model
+    out = provider.complete(SYSTEM_PROMPT, cached, "\n\n".join(parts), MORE_SCHEMA, "deep")
     out.pop("_tokens", None)
     return out
 

@@ -51,27 +51,34 @@ class Helper:
         self.path = analysis_path
         self.cache_path = analysis_path.with_suffix(".explain-cache.json")
         self.kind = provider
-        defaults = {"claude": ex.DEFAULT_MODEL, "ollama": ex.OLLAMA_MODEL}
-        self.model: str | None = model or defaults.get(provider)
+        defaults = {
+            "claude": (ex.DEFAULT_MODEL, ex.DEEP_MODEL),
+            "ollama": (ex.OLLAMA_MODEL, ex.OLLAMA_MODEL),
+            "claude-code": (ex.CC_MODEL, ex.CC_DEEP_MODEL),
+        }[provider]
+        # one model when the user names it; otherwise a light one, and a stronger one for
+        # modules, the whole system and "more context"
+        self.model: str = model or defaults[0]
+        self.deep_model: str = model or defaults[1]
+        self.facts = ex.Facts(data)
         self.token = secrets.token_hex(16)
         self.lock = threading.Lock()
         self.budget = budget or Budget(path=None)  # tests and embedders: no daily file
         self._make_claude = make_claude or self._claude
         self.provider: ex.Provider | None = None
         if provider == "ollama":
-            self.provider = ex.OllamaProvider(self.model or ex.OLLAMA_MODEL, ollama_host)
+            self.provider = ex.OllamaProvider(self.model, ollama_host)
         elif provider == "claude-code":
             # raises StopExplaining when Claude Code is not installed
-            self.provider = ex.ClaudeCodeProvider(self.model)
+            self.provider = ex.ClaudeCodeProvider(self.model, deep_model=self.deep_model)
         elif has_claude_credentials():
-            self.provider = self._make_claude(self.model or ex.DEFAULT_MODEL, None)
+            self.provider = self._make_claude(self.model, None)
         try:
             self.cache: dict[str, Any] = json.loads(self.cache_path.read_text("utf-8"))
         except (OSError, ValueError):
             self.cache = {}
 
-    @staticmethod
-    def _claude(model: str, key: str | None) -> ex.Provider:
+    def _claude(self, model: str, key: str | None) -> ex.Provider:
         try:
             import anthropic
         except ImportError as e:
@@ -79,15 +86,20 @@ class Helper:
                 "the helper needs the anthropic package: pip install 'understanding[ai]'"
             ) from e
         client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
-        return ex.ClaudeProvider(model, client=client)
+        return ex.ClaudeProvider(model, client=client, deep_model=self.deep_model)
 
     def status(self) -> dict:
         return {
             "connected": self.provider is not None,
             "provider": self.kind,
-            "model": (self.model or "Claude Code default") if self.provider else None,
+            "model": self._model_names() if self.provider else None,
             "usage": self.budget.snapshot(),
         }
+
+    def _model_names(self) -> str:
+        if self.model == self.deep_model:
+            return self.model
+        return f"{self.model}, {self.deep_model} for wider views"
 
     def set_key(self, key: str) -> dict:
         key = key.strip()
@@ -95,7 +107,7 @@ class Helper:
             raise ex.ExplainError("this helper needs no key: it does not use the Anthropic API")
         if not key.startswith("sk-ant-") or len(key) > 300 or not key.isprintable():
             raise ex.ExplainError("that does not look like an Anthropic API key (sk-ant-...)")
-        self.provider = self._make_claude(self.model or ex.DEFAULT_MODEL, key)
+        self.provider = self._make_claude(self.model, key)
         return self.status()
 
     def explain(self, req: dict) -> dict:
@@ -104,19 +116,34 @@ class Helper:
         line = int(req.get("line") or 0)
         token = str(req.get("token") or "")
         end = int(req.get("end") or 0)
+        force = bool(req.get("force"))
         if what not in ("node", "lines", "token", "range", "more"):
             raise ex.ExplainError("ask for node, lines, range, more or token")
-        key = f"{what}|{nid}|{line}|{token}" + (f"|{end}" if what == "range" else "")
-        if what == "node" and nid in (self.data.get("explanations") or {}):
-            return {"result": self.data["explanations"][nid], "cached": True}
-        if key in self.cache:
+        if nid not in self.facts.by_id:
+            raise ex.ExplainError(f"unknown node {nid!r}")
+        # keyed on the code's fingerprint (and where it starts, for answers that name lines),
+        # so a re-analysis keeps answers for unchanged code and drops them for changed code
+        digest = self.facts.digest(nid)
+        if what == "node":
+            key = f"node|{digest}"
+        else:
+            at = self.facts.by_id[nid].get("line_start") or 0
+            key = f"{what}|{digest}@{at}|{line}|{token}" + (f"|{end}" if what == "range" else "")
+        done = self.data.setdefault("explanations", {})
+        if what == "node" and not force:
+            if nid in done:
+                return {"result": done[nid], "cached": True}
+            if key in self.cache:
+                done[nid] = self.cache[key]
+                return {"result": done[nid], "cached": True}
+        elif key in self.cache:
             return {"result": self.cache[key], "cached": True}
         if self.provider is None:
             raise NeedKey()
         provider = Budgeted(self.provider, self.budget)
         try:
             if what == "node":
-                result = ex.explain_one(self.data, provider, nid)
+                result = ex.explain_one(self.data, provider, nid, force=force)
             elif what == "lines":
                 result = ex.explain_lines(self.data, provider, nid)
             elif what == "more":
@@ -134,7 +161,7 @@ class Helper:
         with self.lock:
             if what == "node":
                 self.path.write_text(json.dumps(self.data, indent=1), encoding="utf-8")
-            else:
+            if what != "node" or result.get("model") != ex.NO_AI:
                 self.cache[key] = result
                 self.cache_path.write_text(json.dumps(self.cache, indent=1), encoding="utf-8")
         return {"result": result, "cached": False, "usage": self.budget.snapshot()}

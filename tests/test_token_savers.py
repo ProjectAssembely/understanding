@@ -1,0 +1,106 @@
+"""Spending fewer tokens: unchanged code is reused, simple code needs no model, and only the
+wider views use the stronger model."""
+
+import copy
+import json
+from types import SimpleNamespace
+
+from test_explain import FIXTURE, FakeMessages, FakeProvider, _claude_reply
+
+from understanding import explain as ex
+from understanding.analyze import analyze, snapshot_from_dir
+from understanding.serve import Helper
+
+
+def fresh():
+    return analyze(snapshot_from_dir(FIXTURE)).to_dict()
+
+
+def test_fingerprint_changes_only_with_the_code():
+    a, b = fresh(), fresh()
+    fa, fb = ex.Facts(a), ex.Facts(b)
+    nid = "todo.store:default_path"
+    assert fa.digest(nid) == fb.digest(nid)
+    assert fa.digest("todo.cli:main") != fa.digest(nid)
+    path = a["nodes"][[n["id"] for n in a["nodes"]].index(nid)]["path"]
+    b["sources"][path] = b["sources"][path].replace("~/.todo.json", "~/.other.json")
+    fb = ex.Facts(b)
+    assert fb.digest(nid) != fa.digest(nid)
+    # the module and the whole repo change with it; another module does not
+    assert fb.digest("todo.store") != fa.digest("todo.store")
+    assert fb.digest("todo.cli") == fa.digest("todo.cli")
+
+
+def test_simple_code_is_answered_without_a_model():
+    f = ex.Facts(fresh())
+    quick = ex.shortcut(f, "todo.store:default_path")
+    assert quick["model"] == ex.NO_AI
+    assert "os.path.expanduser" in quick["summary"]
+    assert ex.shortcut(f, "todo.cli:main") is None  # real logic goes to the model
+
+
+def test_a_second_run_reuses_unchanged_code():
+    memo: dict = {}
+    first = FakeProvider()
+    counts = ex.explain(fresh(), first, memo=memo)
+    assert counts["written"] == len(first.calls) > 0
+    assert counts["no_ai"] > 0
+    again = FakeProvider()
+    counts = ex.explain(fresh(), again, memo=copy.deepcopy(memo))
+    assert again.calls == []
+    assert counts["reused"] == len(first.calls)
+
+
+def test_shortcuts_can_be_turned_off():
+    with_ai = FakeProvider()
+    ex.explain(fresh(), with_ai, shortcuts=False)
+    without = FakeProvider()
+    ex.explain(fresh(), without)
+    assert len(with_ai.calls) > len(without.calls)
+
+
+def test_force_asks_the_model_about_simple_code():
+    data, fake = fresh(), FakeProvider()
+    nid = "todo.store:default_path"
+    assert ex.explain_one(data, fake, nid)["model"] == ex.NO_AI
+    assert fake.calls == []
+    out = ex.explain_one(data, fake, nid, force=True)
+    assert out["model"] == "fake" and len(fake.calls) == 1
+
+
+def test_wider_views_use_the_deeper_model():
+    msgs = FakeMessages(_claude_reply(json.dumps({"summary": "s"})))
+    client = SimpleNamespace(messages=msgs, beta=SimpleNamespace(messages=msgs))
+    p = ex.ClaudeProvider(ex.DEFAULT_MODEL, client=client, deep_model=ex.DEEP_MODEL)
+    p.complete("s", "o", "p", ex.SCHEMAS["function"], "function")
+    assert msgs.kwargs["model"] == "claude-haiku-5-5"
+    assert "fallbacks" not in msgs.kwargs
+    for level in ("module", "system", "deep"):
+        p.complete("s", "o", "p", ex.SCHEMAS["module"], level)
+        assert msgs.kwargs["model"] == "claude-sonnet-5-5"
+        assert msgs.kwargs["fallbacks"] == "default"
+
+
+def test_more_context_uses_the_deeper_model():
+    data, fake = fresh(), FakeProvider()
+    ex.explain_more(data, fake, "todo.cli:main")
+    assert fake.calls[-1][3] == "deep"
+
+
+def test_helper_cache_survives_a_reanalysis(tmp_path):
+    data = fresh()
+    path = tmp_path / "analysis.json"
+    path.write_text(json.dumps(data))
+    fake = FakeProvider()
+    h = Helper(data, path, make_claude=lambda model, key: fake)
+    h.provider = fake
+    h.explain({"what": "node", "id": "todo.cli:main"})
+    h.explain({"what": "more", "id": "todo.cli:main"})
+    assert len(fake.calls) == 2
+    # a new analysis of the same code has no explanations, but the helper's cache does
+    again = fresh()
+    h2 = Helper(again, path, make_claude=lambda model, key: fake)
+    h2.provider = fake
+    assert h2.explain({"what": "node", "id": "todo.cli:main"})["cached"]
+    assert h2.explain({"what": "more", "id": "todo.cli:main"})["cached"]
+    assert len(fake.calls) == 2
