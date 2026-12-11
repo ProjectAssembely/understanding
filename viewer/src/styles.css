@@ -785,3 +785,13 @@ html[data-theme="light"] .details {
   background: var(--panel); color: var(--text);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.8);
 }
+/* the neighbour map in the side panel: the same picture as the hover card, with clickable boxes */
+.details .neighbours { margin: 6px 0 10px; }
+.details .neighbours > summary { cursor: pointer; list-style: none; }
+.details .neighbours .mm-body { margin-top: 4px; font: 12px/1.3 Nunito, system-ui, sans-serif; }
+.details .neighbours svg text { font: 11px Nunito, system-ui, sans-serif; fill: currentColor; }
+.details .neighbours svg .mm-self { font-weight: 700; fill: #2b241c; }
+.details .neighbours svg .mm-more { opacity: 0.6; font-style: italic; }
+.details .neighbours .mm-foot { margin-top: 2px; font-size: 11px; opacity: 0.75; }
+.details .neighbours .mm-link { cursor: pointer; }
+.details .neighbours .mm-link:hover rect { fill-opacity: 0.32; }

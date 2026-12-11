@@ -215,11 +215,9 @@ export function App({ analysis }: { analysis: Analysis }) {
                 </ul>
               )}
             </div>
-            {tray.length > 0 && (
-              <button className={`tray-btn${trayOpen ? " on" : ""}`} onClick={() => setTrayOpen(!trayOpen)} title="Things saved for later, and the work list for an agent">
-                Saved <span className="tcount">{tray.length}</span>
-              </button>
-            )}
+            <button className={`tray-btn${trayOpen ? " on" : ""}`} onClick={() => setTrayOpen(!trayOpen)} title="Things saved for later, and the work list for an agent. Pick a place and press Save to add one.">
+              Saved{tray.length > 0 && <span className="tcount">{tray.length}</span>}
+            </button>
             <select className="level" value={level} onChange={(e) => setLevel(e.target.value as Level)} aria-label="How much you know about code" title={LEVELS.find((l) => l.id === level)?.hint}>
               {LEVELS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
             </select>
