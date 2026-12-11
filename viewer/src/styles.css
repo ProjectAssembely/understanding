@@ -380,3 +380,18 @@ html[data-theme="light"] {
 .key-pop .legend li.shapes, .key-pop .legend li:last-child { display: block; }
 html[data-theme="light"] { --panel-solid: #d2b384; }
 :root, [data-theme="dark"] { --panel-solid: #57473a; }
+
+/* ------------------------------------------------------------------------------------------ */
+/* type: a vintage serif for names and headings, art deco capitals for districts and section
+   titles, Nunito for reading. Madiosa and Palindrome are used where they're installed. */
+:root {
+  --font-display: "Madiosa", "Fraunces Variable", Georgia, serif;
+  --font-deco: "Palindrome", "Federo", "Fraunces Variable", serif;
+}
+.details h2, .brand, .loader h1, .bd-head h2 { font-family: var(--font-display); font-weight: 700; letter-spacing: 0.01em; }
+.details h2 { font-size: 23px; }
+.lbl.city { font-family: var(--font-display); font-weight: 650; letter-spacing: 0.015em; }
+.lbl.district { font-family: var(--font-deco); font-weight: 400; letter-spacing: 0.09em; font-size: 16px; }
+.details h3, .facts-label, .key-title, .nav-head > span, .ex-head, .system > summary { font-family: var(--font-deco); letter-spacing: 0.08em; }
+.explain-btn .engraved { font-family: var(--font-display); font-size: 16px; letter-spacing: 0.03em; }
+.nav-open-label, .layers .layer { font-family: var(--font-display); font-weight: 600; }

@@ -3,14 +3,25 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
 import nunito from "@fontsource-variable/nunito/files/nunito-latin-wght-normal.woff2?url";
+import fraunces from "@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2?url";
+import federo from "@fontsource/federo/files/federo-latin-400-normal.woff2?url";
 
-// a soft, rounded face, bundled so the map looks the same offline
-try {
-  const face = new FontFace("Nunito Variable", `url("${nunito}") format("woff2")`, { weight: "200 1000" });
-  document.fonts.add(face);
-  face.load().catch(() => undefined);
-} catch {
-  /* old browsers keep the system font */
+// Bundled so the map looks the same offline. All three are under the SIL Open Font License:
+// Nunito for reading, Fraunces (a vintage serif) for names and headings, Federo (art deco
+// capitals) for district signs. styles.css asks for Madiosa and Palindrome first, so a machine
+// with those installed shows them; they can't be shipped with the page.
+for (const [family, url, weight] of [
+  ["Nunito Variable", nunito, "200 1000"],
+  ["Fraunces Variable", fraunces, "100 900"],
+  ["Federo", federo, "400"],
+] as const) {
+  try {
+    const face = new FontFace(family, `url("${url}") format("woff2")`, { weight });
+    document.fonts.add(face);
+    face.load().catch(() => undefined);
+  } catch {
+    /* old browsers keep the system font */
+  }
 }
 import type { Analysis } from "./types";
 
