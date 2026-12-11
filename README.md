@@ -88,6 +88,21 @@ understanding registry analysis.json --open      # or check an analysis you alre
 
 `--registry` asks pypi.org and registry.npmjs.org (and the OSV malware list) about each package, sending only package names. It flags known malicious packages and ones npm has taken down for malware (high), look-alikes first published in the last 30 days (high), names that aren't published at all, which anyone could claim (medium), look-alikes with three releases or fewer (medium), and new packages and npm install scripts (low). On the 38 held-out npm malware samples the code rules missed, it caught 8 more (most were already taken down by npm), and it flagged none of 55 popular repos.
 
+### Watch a call
+
+`understanding record` runs a Python program from the repo and records every call into the repo's own code: the order, who called whom, the arguments, what came back or what was raised, and how long each took. On the map, the places the run went through keep their colour, tinted indigo by how much of the time they took; **Run** in the panel plays it one call at a time, drawing each hop, and lists where the time went, the errors that passed through and anything still running when it stopped (where a program hangs).
+
+```sh
+understanding record analysis.json --entry list                    # the entry points the analysis found
+understanding record analysis.json --entry 1 --open                # run one of them
+understanding record analysis.json --timeout 30 -- -m mypkg serve  # or any command, stopped after 30 s
+understanding record analysis.json -- scripts/build.py --fast      # a script with its arguments
+```
+
+![A recorded run of the analyzer: the places it went through tinted by time, the call playing now named, and the player in the panel](docs/img/watch.jpg)
+
+**This runs the repo's code**, with your permissions. Only record code you trust, or record inside a throwaway sandbox. Python only for now; a web route is recorded by recording the server and sending it requests.
+
 ### Accuracy of the map
 
 On a hand-labelled benchmark of 180 call sites across six real repos (requests, flask, click, httpx, starlette, httpie), the Python adapter named the right function every time it named one, and named 95.6% of the calls a reader could name. The JavaScript and TypeScript adapter, on 90 hand-labelled call sites in express, axios and ky, was also never wrong and named 91.3%. See [docs/ACCURACY.md](docs/ACCURACY.md). When the analyzer can't prove where a call goes, it leaves the call unnamed rather than guess.
@@ -147,10 +162,12 @@ Done:
 - A false-alarm test on 300 popular Python repos, and the rules tuned on it.
 - JavaScript and TypeScript, through the same language-neutral adapter, with npm rules and a hand-labelled benchmark.
 - Change impact: a diff, git range or pull request lit up on the map with everything that depends on it.
+- Dependency checks: look-alike names, and PyPI, npm and OSV lookups with `--registry`.
+- Watch a call: a recorded run played back on the map hop by hop (Python).
 
 Next:
 
-1. **Watch a call.** Run an entry point inside a disposable VM, record each call with its arguments, results and timings, and replay it on the map hop by hop, to see where data changes, where it slows and where it fails.
+1. **A sandbox for recordings.** Record untrusted code inside a disposable container with no network, so watching a call never runs it on your own machine.
 
 Ideas for later:
 

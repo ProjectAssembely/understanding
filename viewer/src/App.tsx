@@ -73,6 +73,9 @@ export function App({ analysis }: { analysis: Analysis }) {
   // a saved change impact shows as soon as the map opens
   const changedCount = analysis.impact?.changed.length ?? 0;
   const [showImpact, setShowImpact] = useState(() => !!analysis.impact);
+  // a saved recording shows too, unless a change impact is showing
+  const [showTrace, setShowTrace] = useState(() => !!analysis.trace && !analysis.impact);
+  const [traceStep, setTraceStep] = useState<number | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
   const [fly, setFly] = useState<{ to: string; n: number } | null>(null);
   const [query, setQuery] = useState("");
@@ -132,6 +135,8 @@ export function App({ analysis }: { analysis: Analysis }) {
           libraries={showExternal}
           showFindings={showFindings}
           showImpact={showImpact}
+          showTrace={showTrace}
+          traceStep={showTrace ? traceStep : null}
           insets={{ left: navOpen ? NAV_W : 0, right: DETAILS_W }}
         />
         <aside className={`nav${navOpen ? "" : " closed"}`} aria-hidden={!navOpen}>
@@ -206,11 +211,30 @@ export function App({ analysis }: { analysis: Analysis }) {
                 aria-pressed={showImpact}
                 onClick={() => {
                   setShowImpact(!showImpact);
-                  if (!showImpact) select(null, false);
+                  if (!showImpact) {
+                    setShowTrace(false);
+                    select(null, false);
+                  }
                 }}
                 title="Show what the change touches: changed code glows, and what depends on it glows paler the further away it is"
               >
                 Changes <span className="tcount">{changedCount}</span>
+              </button>
+            )}
+            {analysis.trace && (
+              <button
+                className={`layer trace${showTrace ? " on" : ""}`}
+                aria-pressed={showTrace}
+                onClick={() => {
+                  setShowTrace(!showTrace);
+                  if (!showTrace) {
+                    setShowImpact(false);
+                    select(null, false);
+                  }
+                }}
+                title="Show a recorded run: where its time went, and play it one call at a time"
+              >
+                Run <span className="tcount">{analysis.trace.calls.length}</span>
               </button>
             )}
             {findingCount > 0 && (
@@ -225,7 +249,7 @@ export function App({ analysis }: { analysis: Analysis }) {
             )}
           </div>
         </div>
-        <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} />
+        <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} showTrace={showTrace} traceStep={traceStep} onTraceStep={setTraceStep} />
       </main>
     </div>
   );

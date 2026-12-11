@@ -108,6 +108,28 @@ def build_parser() -> argparse.ArgumentParser:
     reg.add_argument("--html", metavar="FILE", help="also write the interactive map to FILE")
     reg.add_argument("--open", action="store_true", help="open the map in a browser")
 
+    rec = sub.add_parser(
+        "record",
+        help="Watch a call: run the program and record every call into the repo's own code.",
+        description=(
+            "Run a Python program from the repo and record each call into its own code: the "
+            "order, who called whom, arguments, results, errors and timings. The recording is "
+            "saved into the analysis and plays back on the map. THIS RUNS THE REPO'S CODE: only "
+            "record code you trust, or inside a disposable sandbox."
+        ),
+        usage="understanding record [analysis] [options] -- (script.py | -m module) [args ...]",
+    )
+    rec.add_argument("analysis", nargs="?", default="analysis.json")
+    rec.add_argument("--repo", default=".", help="the local clone to run in (default: here)")
+    rec.add_argument(
+        "--entry", metavar="N", help="run one of the analysis's entry points ('list' to see them)"
+    )
+    rec.add_argument("--timeout", type=float, default=0, help="stop after this many seconds")
+    rec.add_argument("--python", help="the Python to run it with (default: this one)")
+    rec.add_argument("--html", metavar="FILE", help="also write the interactive map to FILE")
+    rec.add_argument("--open", action="store_true", help="open the map in a browser")
+    rec.add_argument("--clear", action="store_true", help="remove a saved recording and stop")
+
     view = sub.add_parser("view", help="Turn an analysis.json into the interactive map.")
     view.add_argument("analysis", nargs="?", default="analysis.json")
     view.add_argument("-o", "--output", default=None, help="HTML file (default: next to the JSON)")
@@ -453,8 +475,55 @@ def _impact(args: argparse.Namespace) -> int:
     return 0
 
 
+def _record(args: argparse.Namespace, target: list[str]) -> int:
+    from understanding import watch
+
+    path = Path(args.analysis)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"error: cannot read {path}: {e}", file=sys.stderr)
+        return 1
+    if args.clear:
+        data.pop("trace", None)
+        path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        print(f"  recording removed from {path}")
+        return 0
+    if args.entry == "list":
+        print("\n".join(watch.describe_entries(data)) or "  the analysis found no entry points")
+        return 0
+    try:
+        if args.entry:
+            target = watch.entry_target(data, args.entry) + target
+        if not target:
+            print("error: say what to run after --, or pick --entry", file=sys.stderr)
+            return 2
+        repo = Path(args.repo).resolve()
+        print(f"  running {' '.join(target)} in {repo} (this runs the repo's code)")
+        raw = watch.run(repo, target, timeout=args.timeout, python=args.python)
+    except (ValueError, RuntimeError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    trace = watch.attach(data, raw)
+    data["trace"] = trace
+    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    print("\n".join(watch.summary(trace)))
+    if trace["unnamed"]:
+        print(f"  {trace['unnamed']} calls are in files the analysis does not have")
+    if args.html or args.open:
+        _write_html(data, Path(args.html) if args.html else path.with_suffix(".html"), args.open)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    target: list[str] = []
+    if argv and argv[0] == "record" and "--" in argv:
+        cut = argv.index("--")
+        argv, target = argv[:cut], argv[cut + 1 :]
     args = build_parser().parse_args(argv)
+    if args.command == "record":
+        return _record(args, target)
     if args.command == "fetch":
         return _fetch(args.repo)
     if args.command == "view":

@@ -32,6 +32,7 @@ export interface Theme {
   in: string; // calls arriving at the selection
   self: string; // the selection itself
   change: string; // code a diff changed (impact view); what depends on it is a paler tint
+  run: string; // a recorded run (watch a call): where time went, and the call playing now
   labelInk: string;
   /** Dark mode's space-station look: a starry sky, plated decks and lit trenches. */
   station?: boolean;
@@ -64,6 +65,7 @@ export const THEMES: Record<ThemeName, Theme> = {
     in: "#8a4b2a",
     self: "#c98b2b",
     change: "#2f8f7f",
+    run: "#5a62b8",
     labelInk: "#2e2418",
   },
   // a space station at night: dark steel decks with plating seams, trenches between the
@@ -90,6 +92,7 @@ export const THEMES: Record<ThemeName, Theme> = {
     in: "#ffb37a",
     self: "#ffd27a",
     change: "#5fe3c6",
+    run: "#a3a9ff",
     labelInk: "#e8eef6",
     station: true,
     trenchLight: "#5fb6ec",

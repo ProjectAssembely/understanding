@@ -2,13 +2,15 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { FINDING_COLOR, markers } from "./findings";
 import { impactView } from "./impact";
+import { traceView } from "./trace";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { TessellateModifier } from "three/examples/jsm/modifiers/TessellateModifier.js";
-import { CELL, callPath, type City, type CityMap, type Pt, type Road } from "./city";
+import { CELL, callPath, simplify, type City, type CityMap, type Pt, type Road } from "./city";
 import type { Index } from "./model";
+import type { GEdge } from "./types";
 import { THEMES, type Shape, type ThemeName } from "./theme";
 
 export type Selection =
@@ -32,6 +34,9 @@ interface Props {
   showFindings: boolean;
   /** With nothing selected, light up what a diff changed and what depends on it. */
   showImpact: boolean;
+  /** Show a recorded run: where time went, and the call at `traceStep` playing. */
+  showTrace: boolean;
+  traceStep: number | null;
   /** Width of the panels over the left and right edges, so the view centres between them. */
   insets: { left: number; right: number };
 }
@@ -406,11 +411,13 @@ interface Lab {
   sign: boolean;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect, theme, shape, libraries, showFindings, showImpact, insets }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape, libraries, showFindings, showImpact, showTrace, traceStep, insets }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
     setImpact: (on: boolean) => void;
+    setTrace: (on: boolean) => void;
+    setTraceStep: (i: number | null) => void;
     fly: (to: string) => void;
     resize: () => void;
   } | null>(null);
@@ -420,6 +427,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   selectionRef.current = selection;
   const impactRef = useRef(showImpact);
   impactRef.current = showImpact;
+  const traceRef = useRef(showTrace);
+  traceRef.current = showTrace;
+  const stepRef = useRef(traceStep);
+  stepRef.current = traceStep;
   const insetsRef = useRef(insets);
   insetsRef.current = insets;
 
@@ -1053,9 +1064,86 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       }
     };
 
+    // ---- watch a call: places the run went through keep their colour, tinted by how much of
+    // the time they took; the call playing now glows and the hop that reached it is drawn
+    const tv = traceView(index.analysis.trace, map);
+    const RUN = new THREE.Color(T.run);
+    const trail = new THREE.Group();
+    scene.add(trail);
+    const placeBuildings = (place: string) =>
+      map.buildingById.has(place) ? [place] : (map.cityById.get(place)?.buildings.map((b) => b.id) ?? []);
+    const traceLabelled = new Set<string>();
+    const showTraceView = (glass: (keep: Set<string>) => void) => {
+      if (!tv) return;
+      setRoads(() => false);
+      const keep = new Set<string>();
+      for (const place of tv.runs.keys()) placeBuildings(place).forEach((b) => keep.add(b));
+      glass(keep);
+      for (const [place, k] of tv.heat) {
+        for (const id of placeBuildings(place)) {
+          for (const { mat, ground } of buildingParts.get(id) ?? []) {
+            if (ground) continue;
+            mat.color.lerp(RUN, 0.12 + 0.6 * k);
+            mat.emissive.copy(RUN).multiplyScalar(0.08 + 0.4 * k);
+          }
+        }
+      }
+      // name the places that took the most time
+      traceLabelled.clear();
+      [...tv.heat].filter(([p]) => map.buildingById.has(p)).sort((a, b) => b[1] - a[1]).slice(0, 8)
+        .forEach(([p], i) => {
+          showBuildingLab(p, "self", 8 - i);
+          traceLabelled.add(p);
+        });
+    };
+    let lit: { mat: THREE.MeshLambertMaterial; emissive: THREE.Color }[] = [];
+    let litLabel: string | null = null;
+    const placeXZ = (place: string): Pt | null => {
+      const b = map.buildingById.get(place);
+      if (b) return [b.x, b.z];
+      const c = map.cityById.get(place);
+      return c ? [c.x + c.w / 2, c.z + c.d / 2] : null;
+    };
+    const showStep = (i: number | null) => {
+      clearGroup(trail);
+      for (const { mat, emissive } of lit) mat.emissive.copy(emissive);
+      lit = [];
+      if (litLabel && !traceLabelled.has(litLabel)) {
+        const l = buildingLabs.get(litLabel);
+        if (l) l.on = false;
+      }
+      litLabel = null;
+      const step = tv && traceRef.current && i != null ? tv.steps[i] : null;
+      if (!step) return;
+      for (const id of placeBuildings(step.place)) {
+        for (const { mat, ground } of buildingParts.get(id) ?? []) {
+          if (ground) continue;
+          lit.push({ mat, emissive: mat.emissive.clone() });
+          mat.emissive.copy(RUN).multiplyScalar(1.1);
+        }
+      }
+      if (map.buildingById.has(step.place)) {
+        showBuildingLab(step.place, "self", 2000);
+        litLabel = step.place;
+      }
+      if (step.from && step.from !== step.place) {
+        const calls = index.analysis.trace!.calls;
+        let p = calls[step.call].parent;
+        while (p != null && !calls[p].node) p = calls[p].parent;
+        const from = p != null ? calls[p].node : null;
+        const node = calls[step.call].node;
+        const road = from && node ? callPath(map, { source: from, target: node, kind: "calls" } as GEdge) : null;
+        const a = placeXZ(step.from);
+        const b = placeXZ(step.place);
+        const pts = road && road.length > 1 ? road : a && b ? simplify([a, [a[0], b[1]], b]) : null;
+        if (pts && pts.length > 1) flow(pts, RUN, 3.5, trail);
+      }
+    };
+
     let currentSelection: Selection = null;
     const setSelection = (s: Selection) => {
       currentSelection = s;
+      lit = []; // every building is about to be reset
       clearGroup(highlight);
       for (const l of buildingLabs.values()) l.on = false;
       for (const parts of buildingParts.values()) {
@@ -1082,6 +1170,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       if (!s) {
         setRoads(null);
         if (impactRef.current && iv) showImpactView(glass);
+        else if (traceRef.current && tv) showTraceView(glass);
+        showStep(stepRef.current);
         return;
       }
       const maxRoad = Math.max(1, ...map.roads.map((r) => r.edges.length));
@@ -1270,6 +1360,14 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         impactRef.current = on;
         setSelection(currentSelection);
       },
+      setTrace: (on: boolean) => {
+        traceRef.current = on;
+        setSelection(currentSelection);
+      },
+      setTraceStep: (i: number | null) => {
+        stepRef.current = i;
+        showStep(i);
+      },
       fly: flyTo,
       resize: () => resize(),
     };
@@ -1453,6 +1551,14 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   useEffect(() => {
     api.current?.setImpact(showImpact);
   }, [showImpact]);
+
+  useEffect(() => {
+    api.current?.setTrace(showTrace);
+  }, [showTrace]);
+
+  useEffect(() => {
+    api.current?.setTraceStep(traceStep);
+  }, [traceStep]);
 
   useEffect(() => {
     api.current?.resize();
