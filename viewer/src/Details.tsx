@@ -91,15 +91,29 @@ export function Details({ index, selected, edge, onGo }: Props) {
         <h2>{a.repo}</h2>
         <p className="muted mono">commit {a.commit_sha.slice(0, 12)}</p>
         <ul className="stats">
-          <li>{a.nodes.filter((n) => n.kind === "module" || n.kind === "package").length} modules</li>
+          <li>
+            {plural(a.nodes.filter((n) => n.kind === "module").length, "module")} and{" "}
+            {plural(a.nodes.filter((n) => n.kind === "package").length, "package")}
+          </li>
           <li>{a.nodes.filter((n) => n.kind === "class").length} classes</li>
           <li>{a.nodes.filter((n) => n.kind === "function").length} functions</li>
           <li>
             {calls.filter((e) => e.confidence === "exact").length} exact and{" "}
             {calls.filter((e) => e.confidence === "likely").length} likely calls
           </li>
-          <li>{a.unresolved.length} calls the analyzer could not name</li>
+          <li>{a.unresolved.length} calls left unnamed</li>
         </ul>
+        <details className="explain">
+          <summary>Why are some calls unnamed?</summary>
+          <p>
+            The analyzer reads the code without running it, and it only draws a road when it can
+            prove which function a call reaches. It leaves a call unnamed rather than guess. Most
+            are methods on values whose type is not written down, such as{" "}
+            <code>text.split()</code> or <code>response.json()</code>; the rest are calls through a
+            variable, a parameter, <code>getattr</code>, or a dict of handlers. Click a building to
+            see its own unnamed calls with the source line.
+          </p>
+        </details>
         <p className="help">
           Each module is a city and each function is a building; taller buildings take part in
           more calls. Roads carry calls between cities, one lane per pair, and all calls to
@@ -190,4 +204,8 @@ export function Details({ index, selected, edge, onGo }: Props) {
       )}
     </aside>
   );
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
 }

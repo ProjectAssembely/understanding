@@ -17,6 +17,7 @@ export const CELL = 2; // one building plot
 export const FOOT = 1.3; // building footprint inside a plot
 export const LANE = 0.32; // distance between neighbouring lanes
 const CITY_PAD = 1.2;
+export const CITY_NAME = 2.2; // strip along a city's north edge where its name is painted
 const MIN_STREET = 3;
 const CLASS_PAD = 0.5;
 
@@ -52,8 +53,21 @@ export interface City {
   w: number;
   d: number;
   color: string;
+  district: string;
+  label: string; // name inside its district: "requests.compat" -> "compat"
   buildings: Building[];
   blocks: Block[];
+}
+
+export interface District {
+  id: string; // top-level package name, or "scripts" for loose top-level modules
+  name: string;
+  color: string;
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  labelZ: number; // centre line of the strip north of the district where its name is painted
 }
 
 export interface Street {
@@ -79,6 +93,7 @@ export interface Road {
 }
 
 export interface CityMap {
+  districts: District[];
   cities: City[];
   streets: Street[];
   roads: Road[];
@@ -190,6 +205,8 @@ function buildCity(index: Index, node: GNode, external: boolean): City {
     w: 0,
     d: 0,
     color: "#ccc",
+    district: "",
+    label: node.name,
     buildings: [],
     blocks: [],
   };
@@ -247,14 +264,14 @@ function buildCity(index: Index, node: GNode, external: boolean): City {
   // shift everything inside the padding; positions so far are relative to the city corner
   for (const b of city.buildings) {
     b.x += CITY_PAD;
-    b.z += CITY_PAD;
+    b.z += CITY_NAME;
   }
   for (const b of city.blocks) {
     b.x += CITY_PAD;
-    b.z += CITY_PAD;
+    b.z += CITY_NAME;
   }
   city.w = Math.max(size.w * CELL, CELL * 1.5) + 2 * CITY_PAD;
-  city.d = Math.max(size.d * CELL, CELL * 1.5) + 2 * CITY_PAD;
+  city.d = Math.max(size.d * CELL, CELL * 1.5) + CITY_NAME + CITY_PAD;
   return city;
 }
 
@@ -278,17 +295,63 @@ const PALETTE = [
   "#b07aa1", "#ff9da7", "#9c755f", "#2f8f9d", "#8cd17d", "#d37295",
 ];
 
+/** Step through darker and lighter versions of a hue so neighbouring cities differ. */
+function shade(hex: string, i: number): string {
+  const steps = [0, -0.18, 0.16, -0.32, 0.3, -0.1, 0.08];
+  const k = steps[i % steps.length];
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) =>
+    Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k),
+  );
+  return `#${ch.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
 // ---------------------------------------------------------------------------------------------
 // the whole map
 
 export function buildCityMap(index: Index, opts: CityOptions): CityMap {
   const { cityOf, buildingOf } = membership(index);
 
-  const internal = index.analysis.nodes
+  // A module with nothing in it and no calls in or out is left off the map.
+  const busy = new Set<string>();
+  for (const e of index.analysis.edges) {
+    if (!opts.edgeKinds.has(e.kind)) continue;
+    const a = cityOf.get(e.source);
+    const b = cityOf.get(e.target);
+    if (a && b && a !== b) busy.add(a).add(b);
+  }
+  const all = index.analysis.nodes
     .filter((n) => isCityKind(n))
-    .sort((a, b) => (a.id < b.id ? -1 : 1))
-    .map((n) => buildCity(index, n, false));
-  internal.forEach((c, i) => (c.color = PALETTE[i % PALETTE.length]));
+    .map((n) => buildCity(index, n, false))
+    .filter((c) => c.buildings.length > 0 || busy.has(c.id));
+
+  // districts: one per top-level package; loose top-level modules share "scripts"
+  const districtOf = (c: City) => {
+    const top = c.id.split(".")[0];
+    const node = index.byId.get(c.id)!;
+    return c.id.includes(".") || node.kind === "package" ? top : "scripts";
+  };
+  const byDistrict = new Map<string, City[]>();
+  for (const c of all) {
+    c.district = districtOf(c);
+    c.label = c.id === c.district ? `${c.id} (package)` : c.id.startsWith(`${c.district}.`) ? c.id.slice(c.district.length + 1) : c.id;
+    byDistrict.set(c.district, [...(byDistrict.get(c.district) ?? []), c]);
+  }
+  const districtIds = [...byDistrict.keys()].sort(
+    (a, b) => byDistrict.get(b)!.length - byDistrict.get(a)!.length || (a < b ? -1 : 1),
+  );
+  const internal: City[] = [];
+  let cityCount = 0;
+  districtIds.forEach((d) => {
+    const list = byDistrict.get(d)!.sort((a, b) => (a.id < b.id ? -1 : 1));
+    list.forEach((c) => {
+      // Every city gets its own colour, and its roads leave in that colour, so one road can
+      // be followed back to where it starts. The district's plate and name show the grouping.
+      const k = cityCount++;
+      c.color = shade(PALETTE[k % PALETTE.length], Math.floor(k / PALETTE.length));
+      internal.push(c);
+    });
+  });
 
   const externals = opts.showExternal
     ? index.analysis.nodes
@@ -296,18 +359,29 @@ export function buildCityMap(index: Index, opts: CityOptions): CityMap {
         .sort((a, b) => (a.id < b.id ? -1 : 1))
         .map((n) => {
           const c = buildCity(index, n, true);
-          c.color = "#9aa5b1";
+          c.color = "#7b8794";
+          c.district = "outside";
+          c.label = n.name;
           return c;
         })
     : [];
 
   const cityById = new Map([...internal, ...externals].map((c) => [c.id, c]));
 
-  // grid of internal cities: row-major, roughly square
-  const cols = Math.max(1, Math.ceil(Math.sqrt(internal.length)));
-  const rows = Math.max(1, Math.ceil(internal.length / cols));
+  // grid: shared columns; every district starts on a fresh row
+  const cols = Math.max(1, Math.ceil(Math.sqrt(internal.length * 1.2)));
   const cell = new Map<string, { r: number; c: number }>();
-  internal.forEach((c, i) => cell.set(c.id, { r: Math.floor(i / cols), c: i % cols }));
+  const districtRows = new Map<string, [number, number]>(); // first row, last row
+  let row = 0;
+  for (const d of districtIds) {
+    const list = byDistrict.get(d)!;
+    list.forEach((c, i) => cell.set(c.id, { r: row + Math.floor(i / cols), c: i % cols }));
+    const last = row + Math.ceil(list.length / cols) - 1;
+    districtRows.set(d, [row, last]);
+    row = last + 1;
+  }
+  const rows = Math.max(1, row);
+  const firstRowOf = new Set([...districtRows.values()].map(([f]) => f));
   const colW = Array.from({ length: cols }, () => 0);
   const rowD = Array.from({ length: rows }, () => 0);
   for (const c of internal) {
@@ -355,6 +429,8 @@ export function buildCityMap(index: Index, opts: CityOptions): CityMap {
     v: number | null;
     h2: number | null;
     ext: boolean;
+    outN: boolean; // leaves from the north edge
+    inN: boolean; // arrives at the north edge
   }
   const grouped = new Map<string, Road>();
   for (const e of index.analysis.edges) {
@@ -377,37 +453,49 @@ export function buildCityMap(index: Index, opts: CityOptions): CityMap {
   }
   const roads = [...grouped.values()].sort((x, y) => (x.id < y.id ? -1 : 1));
 
+  // A road leaves its city on the side facing its destination: north if the target is in a
+  // row above, south otherwise, and enters the target on the side facing back. Outside
+  // libraries are reached through the south street and the highway.
   const plans: Plan[] = roads.map((road) => {
     const A = cell.get(road.source)!;
     const tgt = cityById.get(road.target)!;
-    const h1 = A.r + 1;
     if (tgt.external) {
+      const h1 = A.r + 1;
       const e = extCell.get(tgt.id)!.r + 1;
       hLanes[h1].push(road.id);
       vLanes[cols].push(road.id);
       eLanes[e].push(road.id);
-      return { road, a: road.source, b: road.target, h1, v: cols, h2: e, ext: true };
+      return { road, a: road.source, b: road.target, h1, v: cols, h2: e, ext: true, outN: false, inN: false };
     }
     const B = cell.get(road.target)!;
-    const h2 = B.r + 1;
+    const up = B.r < A.r;
+    const down = B.r > A.r;
+    const h1 = up ? A.r : A.r + 1;
+    const h2 = up ? B.r + 1 : down ? B.r : B.r + 1;
     hLanes[h1].push(road.id);
-    if (h1 === h2) return { road, a: road.source, b: road.target, h1, v: null, h2: null, ext: false };
-    const v = A.c <= B.c ? B.c : B.c + 1;
-    vLanes[v].push(road.id);
+    const plan = { road, a: road.source, b: road.target, h1, v: null as number | null, h2: null as number | null, ext: false, outN: up, inN: down };
+    if (h1 === h2) return plan;
+    plan.v = A.c <= B.c ? B.c : B.c + 1;
+    plan.h2 = h2;
+    vLanes[plan.v].push(road.id);
     hLanes[h2].push(road.id);
-    return { road, a: road.source, b: road.target, h1, v, h2, ext: false };
+    return plan;
   });
 
   // ---- 2. geometry: street widths from lane counts, then city positions ---------------------
   const width = (lanes: number, highway = false) =>
     Math.max(highway ? MIN_STREET * 1.5 : MIN_STREET, lanes * LANE + 1.5);
-  const hW = hLanes.map((l) => width(l.length));
+  const DISTRICT_LABEL = 4;
+  const hW = hLanes.map((l, r) => width(l.length) + (firstRowOf.has(r) ? DISTRICT_LABEL : 0));
   const vW = vLanes.map((l, i) => width(l.length, i === cols && externals.length > 0));
 
-  const hAt: number[] = [];
+  const hAt: number[] = []; // centre of the street's driving part
+  const hTop: number[] = []; // north edge of the whole street (label strip included)
   let z = 0;
   for (let r = 0; r <= rows; r++) {
-    hAt.push(z + hW[r] / 2);
+    hTop.push(z);
+    const label = firstRowOf.has(r) ? DISTRICT_LABEL : 0;
+    hAt.push(z + label + (hW[r] - label) / 2);
     z += hW[r] + (r < rows ? rowD[r] : 0);
   }
   const gridDepth = z;
@@ -423,9 +511,20 @@ export function buildCityMap(index: Index, opts: CityOptions): CityMap {
     const { r, c: col } = cell.get(c.id)!;
     // centre the city in its grid cell
     const cx = vAt[col] + vW[col] / 2 + (colW[col] - c.w) / 2;
-    const cz = hAt[r] + hW[r] / 2 + (rowD[r] - c.d) / 2;
+    const cz = hTop[r] + hW[r] + (rowD[r] - c.d) / 2;
     moveCity(c, cx, cz);
   }
+
+  const districts: District[] = districtIds.map((d, i) => {
+    const [r0, r1] = districtRows.get(d)!;
+    const z0 = hTop[r0] + hW[r0] - 0.6;
+    const z1 = hTop[r1 + 1] + 0.6;
+    return {
+      id: d, name: d === "scripts" ? "top-level scripts" : d, color: PALETTE[i % PALETTE.length],
+      x: vAt[0] - vW[0] / 2 + 0.6, z: z0, w: gridWidth - 1.2 - vW[cols], d: z1 - z0,
+      labelZ: hTop[r0] + DISTRICT_LABEL / 2 + 0.3,
+    };
+  });
 
   // outside district east of the highway: rows separated by outside streets e0..e{extRows}
   const eW = eLanes.map((l) => width(l.length));
@@ -451,7 +550,8 @@ export function buildCityMap(index: Index, opts: CityOptions): CityMap {
 
   const streets: Street[] = [
     ...hLanes.map((lanes, r) => ({
-      id: `h${r}`, axis: "h" as const, at: hAt[r], from: 0, to: gridWidth, width: hW[r], lanes, highway: false,
+      id: `h${r}`, axis: "h" as const, at: hAt[r], from: 0, to: gridWidth,
+      width: hW[r] - (firstRowOf.has(r) ? DISTRICT_LABEL : 0), lanes, highway: false,
     })),
     ...vLanes.map((lanes, c) => ({
       id: `v${c}`, axis: "v" as const, at: vAt[c], from: 0,
@@ -471,46 +571,43 @@ export function buildCityMap(index: Index, opts: CityOptions): CityMap {
     const i = lanes.indexOf(id);
     return (i - (lanes.length - 1) / 2) * LANE;
   };
-  // gates: points along a city's south edge where its roads leave or arrive
-  const gates = new Map<string, string[]>();
+  // gates: points along a city's north or south edge where its roads leave or arrive
+  const gates = new Map<string, string[]>(); // `${city}|N` or `${city}|S` -> keys
+  const gateKey = (p: Plan, end: "out" | "in") => `${p.road.id}|${end}`;
+  const sideOf = (p: Plan, end: "out" | "in") => (end === "out" ? (p.outN ? "N" : "S") : p.inN ? "N" : "S");
   for (const p of plans) {
-    for (const end of [p.a, p.b]) {
-      const list = gates.get(end) ?? [];
-      list.push(`${p.road.id}|${end === p.a ? "out" : "in"}`);
-      gates.set(end, list);
+    for (const end of ["out", "in"] as const) {
+      const k = `${end === "out" ? p.a : p.b}|${sideOf(p, end)}`;
+      gates.set(k, [...(gates.get(k) ?? []), gateKey(p, end)]);
     }
   }
-  const gateX = (city: string, roadId: string, dir: "out" | "in") => {
-    const c = cityById.get(city)!;
-    const list = gates.get(city)!;
-    const i = list.indexOf(`${roadId}|${dir}`);
-    const inner = c.w - 2 * CITY_PAD;
-    return c.x + CITY_PAD + ((i + 0.5) / list.length) * inner;
+  const gate = (p: Plan, end: "out" | "in"): Pt => {
+    const city = cityById.get(end === "out" ? p.a : p.b)!;
+    const side = sideOf(p, end);
+    const list = gates.get(`${city.id}|${side}`)!;
+    const i = list.indexOf(gateKey(p, end));
+    const inner = city.w - 2 * CITY_PAD;
+    // north and south gates sit at different fractions so that two cities facing each other
+    // across a street never put a gate at the same x
+    const f = side === "N" ? 0.68 : 0.32;
+    return [city.x + CITY_PAD + ((i + f) / list.length) * inner, side === "N" ? city.z : city.z + city.d];
   };
 
   for (const p of plans) {
-    const A = cityById.get(p.a)!;
-    const B = cityById.get(p.b)!;
-    const gx = gateX(p.a, p.road.id, "out");
+    const g1 = gate(p, "out");
+    const g2 = gate(p, "in");
     const z1 = hAt[p.h1] + laneOffset(hLanes[p.h1], p.road.id);
-    const pts: Pt[] = [
-      [gx, A.z + A.d],
-      [gx, z1],
-    ];
+    const pts: Pt[] = [g1, [g1[0], z1]];
     if (p.ext) {
       const xv = vAt[p.v!] + laneOffset(vLanes[p.v!], p.road.id);
       const z2 = eAt[p.h2!] + laneOffset(eLanes[p.h2!], p.road.id);
-      const gx2 = gateX(p.b, p.road.id, "in");
-      pts.push([xv, z1], [xv, z2], [gx2, z2], [gx2, B.z + B.d]);
+      pts.push([xv, z1], [xv, z2], [g2[0], z2], g2);
+    } else if (p.v === null) {
+      pts.push([g2[0], z1], g2);
     } else {
-      const gx2 = gateX(p.b, p.road.id, "in");
-      if (p.v === null) {
-        pts.push([gx2, z1], [gx2, B.z + B.d]);
-      } else {
-        const xv = vAt[p.v] + laneOffset(vLanes[p.v], p.road.id);
-        const z2 = hAt[p.h2!] + laneOffset(hLanes[p.h2!], p.road.id);
-        pts.push([xv, z1], [xv, z2], [gx2, z2], [gx2, B.z + B.d]);
-      }
+      const xv = vAt[p.v] + laneOffset(vLanes[p.v], p.road.id);
+      const z2 = hAt[p.h2!] + laneOffset(hLanes[p.h2!], p.road.id);
+      pts.push([xv, z1], [xv, z2], [g2[0], z2], g2);
     }
     p.road.points = simplify(pts);
   }
@@ -519,6 +616,7 @@ export function buildCityMap(index: Index, opts: CityOptions): CityMap {
   for (const c of cityById.values()) for (const b of c.buildings) buildingById.set(b.id, b);
 
   return {
+    districts,
     cities: [...internal, ...externals],
     streets,
     roads,
@@ -571,13 +669,13 @@ export function callPath(map: CityMap, e: GEdge): Pt[] | null {
   const pts: Pt[] = [];
   const A = map.cityById.get(sc)!;
   const B = map.cityById.get(tc)!;
-  const southA = A.z + A.d - 0.4;
-  if (sb) pts.push([sb.x, sb.z], [sb.x, southA], [road.points[0][0], southA]);
-  pts.push(...road.points);
+  const start = road.points[0];
   const end = road.points[road.points.length - 1];
-  if (tb) {
-    const southB = B.z + B.d - 0.4;
-    pts.push([end[0], southB], [tb.x, southB], [tb.x, tb.z]);
-  }
+  // run just inside the edge the road uses, then straight to the building
+  const inA = start[1] <= A.z + 1e-6 ? A.z + 0.4 : A.z + A.d - 0.4;
+  const inB = end[1] <= B.z + 1e-6 ? B.z + 0.4 : B.z + B.d - 0.4;
+  if (sb) pts.push([sb.x, sb.z], [sb.x, inA], [start[0], inA]);
+  pts.push(...road.points);
+  if (tb) pts.push([end[0], inB], [tb.x, inB], [tb.x, tb.z]);
   return simplify(pts);
 }
