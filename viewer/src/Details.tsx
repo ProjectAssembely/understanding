@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NamesContext, Rich } from "./Rich";
-import { findingsIn } from "./findings";
+import { CATEGORY_NAME, categoryOf, findingsIn } from "./findings";
 import type { CityMap } from "./city";
 import type { Selection } from "./CityScene";
 import type { Index } from "./model";
@@ -238,23 +238,26 @@ const EFFECT_LABEL: Record<string, string> = {
   input: "Input",
 };
 
-/** What the analyzer flagged here: security in red, likely bugs in orange, worst first. */
+/** What the analyzer flagged here: malicious in red, likely bugs in orange, logic errors in
+ *  yellow, worst first. */
 function Findings({ index, id, onGo }: { index: Index; id: string; onGo: (id: string) => void }) {
   const list = findingsIn(index, id);
   const [all, setAll] = useState(false);
   useEffect(() => setAll(false), [id]);
   if (!list.length) return null;
-  const sec = list.filter((f) => f.kind === "security").length;
+  const counts = { malicious: 0, bug: 0, logic: 0 };
+  for (const f of list) counts[categoryOf(f)]++;
+  const tally = (["malicious", "bug", "logic"] as const).filter((k) => counts[k]).map((k) => `${counts[k]} ${CATEGORY_NAME[k]}`).join(" · ");
   const shown = all ? list : list.slice(0, 6);
   return (
     <section className="findings">
       <h3>
-        Findings <span className="count">{sec ? `${sec} security` : ""}{sec && list.length - sec ? " · " : ""}{list.length - sec ? `${list.length - sec} bug` : ""}</span>
+        Findings <span className="count">{tally}</span>
       </h3>
       <ul>
         {shown.map((f, i) => (
-          <li key={i} className={`finding ${f.kind} sev-${f.severity}`}>
-            <span className="f-icon" aria-hidden>{f.kind === "security" ? "!" : "✱"}</span>
+          <li key={i} className={`finding ${categoryOf(f)} sev-${f.severity}`}>
+            <span className="f-icon" aria-hidden>{f.kind === "security" ? "!" : categoryOf(f) === "logic" ? "?" : "✱"}</span>
             <div className="f-body">
               <div className="f-msg">
                 {f.message} <span className={`sev ${f.severity}`}>{f.severity}</span>

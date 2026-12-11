@@ -4,20 +4,31 @@ import { ancestors, type Index } from "./model";
 import type { Finding, Severity } from "./types";
 
 export const RANK: Record<Severity, number> = { low: 1, medium: 2, high: 3 };
+/** What a finding is, for its colour: malicious (red), a bug that can break or hide errors
+ *  (orange), or a logic error, where the code runs but does the wrong thing (yellow). The
+ *  analyzer marks findings security or bug; logic errors are the bug rules about wrong logic. */
+export type Category = "malicious" | "bug" | "logic";
+const LOGIC_RULES = new Set(["BUG-ASSERT-TUPLE", "BUG-IS-LITERAL", "BUG-DUPLICATE-KEY", "BUG-UNREACHABLE", "BUG-REDEFINED"]);
+export function categoryOf(f: Finding): Category {
+  if (f.kind === "security") return "malicious";
+  return LOGIC_RULES.has(f.rule_id) ? "logic" : "bug";
+}
+export const CATEGORY_RANK: Record<Category, number> = { malicious: 3, bug: 2, logic: 1 };
+export const CATEGORY_NAME: Record<Category, string> = { malicious: "malicious", bug: "bug", logic: "logic error" };
 /** Brighter than anything else on the map, so a finding never blends with a road or district. */
-export const FINDING_COLOR = { security: "#ff3b3b", bug: "#ff9a1f" } as const;
+export const FINDING_COLOR: Record<Category, string> = { malicious: "#ff3b3b", bug: "#ff9a1f", logic: "#f5c518" };
 
 /** The findings on a node or anywhere inside it, most serious first. */
 export function findingsIn(index: Index, id: string | null): Finding[] {
   const all = index.analysis.findings ?? [];
   const out = id === null || id === "repo" ? all.slice() : all.filter((f) => f.node && (f.node === id || ancestors(index, f.node).includes(id)));
-  return out.sort((a, b) => RANK[b.severity] - RANK[a.severity] || (a.kind === "security" ? -1 : 1));
+  return out.sort((a, b) => CATEGORY_RANK[categoryOf(b)] - CATEGORY_RANK[categoryOf(a)] || RANK[b.severity] - RANK[a.severity]);
 }
 
 export interface Marker {
   /** The building or module it marks, for selecting it. */
   id: string;
-  kind: Finding["kind"];
+  kind: Category;
   severity: Severity;
   count: number;
   /** Map position: the building, or the middle of the module's city. */
@@ -41,19 +52,33 @@ export function markers(index: Index, map: CityMap): Marker[] {
       if (c) place = { x: c.x + c.w / 2, z: c.z + c.d / 2, top: 1.2, key: c.id, id: c.id };
     }
     if (!place) continue;
-    const key = `${place.key}|${f.kind}`;
+    const cat = categoryOf(f);
+    const key = `${place.key}|${cat}`;
     const m = by.get(key);
-    if (!m) by.set(key, { id: place.id, kind: f.kind, severity: f.severity, count: 1, x: place.x, z: place.z, top: place.top });
+    if (!m) by.set(key, { id: place.id, kind: cat, severity: f.severity, count: 1, x: place.x, z: place.z, top: place.top });
     else {
       m.count++;
       if (RANK[f.severity] > RANK[m.severity]) m.severity = f.severity;
     }
   }
-  // a place with both kinds: set them side by side
+  // a place with more than one kind: set them side by side
   const out = [...by.values()];
-  for (const m of out) {
-    const twin = out.find((o) => o !== m && o.x === m.x && o.z === m.z);
-    if (twin) m.x += m.kind === "security" ? -0.35 : 0.35;
+  const groups = new Map<string, Marker[]>();
+  for (const m of out) groups.set(`${m.x}|${m.z}`, [...(groups.get(`${m.x}|${m.z}`) ?? []), m]);
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    g.sort((a, b) => CATEGORY_RANK[b.kind] - CATEGORY_RANK[a.kind]);
+    g.forEach((m, i) => (m.x += (i - (g.length - 1) / 2) * 0.7));
+  }
+  return out;
+}
+
+/** The worst finding on each building or module, for colouring the map. */
+export function flaggedPlaces(index: Index, map: CityMap): Map<string, Category> {
+  const out = new Map<string, Category>();
+  for (const m of markers(index, map)) {
+    const had = out.get(m.id);
+    if (!had || CATEGORY_RANK[m.kind] > CATEGORY_RANK[had]) out.set(m.id, m.kind);
   }
   return out;
 }
