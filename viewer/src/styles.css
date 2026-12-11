@@ -473,3 +473,12 @@ html[data-theme="light"] .nav, html[data-theme="light"] .details {
 html[data-theme="light"] .details .keybar { background: rgb(30 17 10 / 0.72); }
 html[data-theme="light"] .nav input, html[data-theme="light"] .details input { color: var(--text); background: var(--input); border-color: var(--line); }
 html[data-theme="light"] .nav input::placeholder, html[data-theme="light"] .details input::placeholder { color: var(--faint); }
+
+/* Calls and Used by fold shut; each new building starts with them closed */
+.fold { margin: 2px 0; }
+.fold > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; margin: 14px 0 6px; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: "▸"; color: var(--faint); font-size: 12px; transition: transform 0.15s; }
+.fold[open] > summary::before { transform: rotate(90deg); }
+.fold > summary h3 { margin: 0; }
+.fold > summary:hover h3 { color: var(--text); }

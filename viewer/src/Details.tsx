@@ -322,8 +322,10 @@ function Code({ index, node }: { index: Index; node: GNode }) {
 }
 
 /** A long list made walkable: a filter box, then groups (collapsed when there are many). */
-function Grouped({ title, groups, render, total, filterText }: {
+function Grouped({ title, groups, render, total, filterText, fold = false }: {
   title: string;
+  /** Start folded shut, with the title as the handle (Calls). */
+  fold?: boolean;
   groups: [string, string[]][];
   render: (id: string) => React.ReactNode;
   total: number;
@@ -336,11 +338,15 @@ function Grouped({ title, groups, render, total, filterText }: {
     .map(([g, ids]) => [g, needle ? ids.filter((id) => filterText(id).toLowerCase().includes(needle)) : ids] as [string, string[]])
     .filter(([, ids]) => ids.length > 0);
   const many = total > 12;
+  const head = (
+    <h3>
+      {title} <span className="count">{total}</span>
+    </h3>
+  );
+  const Box = fold ? "details" : "section";
   return (
-    <section>
-      <h3>
-        {title} <span className="count">{total}</span>
-      </h3>
+    <Box className={fold ? "fold" : undefined}>
+      {fold ? <summary>{head}</summary> : head}
       {many && <input className="filter" placeholder={`Filter ${title.toLowerCase()}`} value={q} onChange={(e) => setQ(e.target.value)} />}
       {shown.map(([g, ids]) =>
         g ? (
@@ -354,7 +360,7 @@ function Grouped({ title, groups, render, total, filterText }: {
           <ul key="all">{ids.map((id) => <li key={id}>{render(id)}</li>)}</ul>
         ),
       )}
-    </section>
+    </Box>
   );
 }
 
@@ -400,6 +406,7 @@ function CallsOut({ index, map, edges, onGo }: { index: Index; map: CityMap; edg
   const groups = [...byGroup].sort((a, b) => b[1].length - a[1].length);
   return (
     <Grouped
+      fold
       title="Calls"
       groups={groups.length > 1 || edges.length > 12 ? groups : [["", groups[0]?.[1] ?? []]]}
       total={edges.length}
@@ -481,10 +488,12 @@ function UsedBy({ index, map, node, onGo }: { index: Index; map: CityMap; node: 
   }
   if (users.size === 0 && !all) return null;
   return (
-    <section>
-      <h3>
-        Used by <span className="count">{users.size}</span>
-      </h3>
+    <details className="fold">
+      <summary>
+        <h3>
+          Used by <span className="count">{users.size}</span>
+        </h3>
+      </summary>
       <div className="usedby-tools">
         <input placeholder="Filter callers" value={q} onChange={(e) => setQ(e.target.value)} />
         <label>
@@ -520,7 +529,7 @@ function UsedBy({ index, map, node, onGo }: { index: Index; map: CityMap; node: 
           </details>
         );
       })}
-    </section>
+    </details>
   );
 }
 
@@ -766,8 +775,9 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
           <>
             <Code index={index} node={node} />
             <Members index={index} id={node.id} onGo={go} />
-            <CallsOut index={index} map={map} edges={outCalls} onGo={go} />
-            <UsedBy index={index} map={map} node={node} onGo={go} />
+            {/* keyed on the node, so both start folded shut each time a new building is picked */}
+            <CallsOut key={`calls-${node.id}`} index={index} map={map} edges={outCalls} onGo={go} />
+            <UsedBy key={`used-${node.id}`} index={index} map={map} node={node} onGo={go} />
             {unresolved.length > 0 && (
               <details className="group">
                 <summary>
