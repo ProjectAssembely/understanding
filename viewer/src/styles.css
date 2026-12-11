@@ -465,7 +465,7 @@ html[data-theme="light"] .nav, html[data-theme="light"] .details {
   --hover: rgb(255 228 196 / 0.1); --code: rgb(18 10 5 / 0.5); --on: rgb(231 178 94 / 0.22);
   --seg-bg: rgb(255 228 196 / 0.1); --seg-on: rgb(255 228 196 / 0.2);
   --tk-kw: #d4b0e6; --tk-str: #b5d49e; --tk-com: #a8957f; --tk-num: #e6b385; --tk-dec: #dcc17a; --tk-def: #a6cbe8; --tk-bi: #95cfd8; --tk-self: #e0b0a8; --tk-op: #cbbba6;
-  background: var(--walnut, none) center / cover, #3b2417;
+  background: var(--walnut, none) 0 0 / 520px auto repeat, #3b2417;
   backdrop-filter: none; -webkit-backdrop-filter: none;
   color: var(--text);
   box-shadow: 0 0 0 1px rgb(30 16 8 / 0.5), 0 6px 18px rgb(30 16 8 / 0.35);
