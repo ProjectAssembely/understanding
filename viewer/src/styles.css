@@ -902,3 +902,7 @@ body.dragging-win, body.dragging-win * { cursor: grabbing !important; user-selec
 .caution.on .caution-n { color: #fff; background: #b8302a; border-radius: 8px; padding: 0 5px; opacity: 1; }
 /* Imports / Libraries / Run in the group signs' face */
 .layers .layer { font-family: var(--font-deco); font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; font-size: 14px; }
+/* Explain, thinner still: a slim strip with the word engraved in it */
+.explain-btn, [data-theme="dark"] .explain-btn { padding: 0 10px; line-height: 1.15; border-radius: 8px; }
+.explain-btn .engraved, [data-theme="dark"] .explain-btn .engraved { font-size: 13px; line-height: 1.15; }
+.details > .explain-btn { margin: 2px 0 10px; }
