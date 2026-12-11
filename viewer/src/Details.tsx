@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NamesContext, Rich } from "./Rich";
 import { findingsIn } from "./findings";
 import type { CityMap } from "./city";
@@ -938,17 +938,17 @@ export function ExplanationCard({ e: given, id, lead = true }: { e: Explanation;
       {lead && <p className="ex-lead"><Rich text={e.summary} /></p>}
       <div className="ex-chips">
         {rows.map(([k, label]) => (
-          <button key={k} className={`ex-chip${open === k ? " on" : ""}`} onClick={() => setOpen(open === k ? null : k)}>
+          <button key={k} className={`ex-chip sunk${open === k ? " solid" : ""}`} onClick={() => setOpen(open === k ? null : k)}>
             {label}
           </button>
         ))}
         {isLive && id && noAI && (
-          <button className="ex-chip more" title="This answer came from the code alone. Ask the model instead." onClick={askAI}>
+          <button className="ex-chip sunk" title="This answer came from the code alone. Ask the model instead." onClick={askAI}>
             Ask the AI
           </button>
         )}
         {isLive && id && !noAI && (
-          <button className={`ex-chip more${open === "more" ? " on" : ""}`} onClick={() => (open === "more" ? setOpen(null) : getMore())}>
+          <button className={`ex-chip sunk${open === "more" ? " solid" : ""}`} onClick={() => (open === "more" ? setOpen(null) : getMore())}>
             More context
           </button>
         )}
@@ -1029,6 +1029,8 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
   };
 
   let body: React.ReactNode = null;
+  // what a function or class touches sits right under its code; for anything else, higher up
+  let effectsInBody = false;
   let header: React.ReactNode = null;
 
   if (selection?.kind === "road") {
@@ -1090,7 +1092,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
       const district = map.districts.find((x) => x.id === districtOf);
       header = (
         <>
-          <div className="crumbs">
+          <FitLine className="crumbs">
             {district && (
               <button className="link" onClick={() => goDistrict(district.id)}>
                 {district.name}
@@ -1101,11 +1103,8 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
                 {index.byId.get(c)?.name}
               </button>
             ))}
-          </div>
-          <div className="title-row">
-            <h2>{node.name}</h2>
-            {explainButton(node.id, node.kind)}
-          </div>
+          </FitLine>
+          <h2 className="node-name">{node.name}</h2>
           <p className="muted">
             <span className={`kind ${node.kind}`}>{node.kind}</span>
             {node.path && (
@@ -1118,6 +1117,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
           </p>
           {level === "simple" && KIND_PLAIN[node.kind] && <p className="plain">{KIND_PLAIN[node.kind]}</p>}
           {level === "expert" && <p className="muted mono small">{node.id}</p>}
+          {explainButton(node.id, node.kind)}
         </>
       );
       if (city) {
@@ -1136,9 +1136,11 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
       } else {
         const outCalls = (index.out.get(node.id) ?? []).filter((e) => e.kind === "calls");
         const unresolved = index.unresolvedBy.get(node.id) ?? [];
+        effectsInBody = true;
         body = (
           <>
             <Code index={index} node={node} />
+            <Effects index={index} id={node.id} />
             <Members index={index} id={node.id} onGo={go} />
             {/* keyed on the node, so both start folded shut each time a new building is picked */}
             <CallsOut key={`calls-${node.id}`} index={index} map={map} edges={outCalls} onGo={go} />
@@ -1239,7 +1241,6 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
     <NamesContext.Provider value={names}>
     <aside className="details">
       {header}
-      {selection && onTrayAdd && <SaveControl key={`${selection.kind}:${selection.id}`} selection={selection} items={tray} onAdd={onTrayAdd} />}
       {showTrace && onTraceStep && <TracePanel index={index} map={map} step={traceStep} onStep={onTraceStep} onGo={go} full={!selection} />}
       {!selection && showImpact && <ImpactPanel index={index} onGo={go} />}
       {selection?.kind === "node" && <ImpactNote index={index} id={selection.id} onGo={go} />}
@@ -1257,10 +1258,13 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
       )}
       <Explained index={index} id={explainId} askAt={askAt} />
       {selection?.kind !== "road" && <Findings index={index} id={selection?.kind === "node" ? selection.id : selection?.kind === "district" ? selection.id : "repo"} onGo={go} />}
-      {selection?.kind === "node" && <Effects index={index} id={selection.id} />}
+      {selection?.kind === "node" && !effectsInBody && <Effects index={index} id={selection.id} />}
       {body}
       {foot}
-      <KeyBar index={index} map={map} selection={selection} theme={theme} />
+      <div className="dock">
+        <KeyBar index={index} map={map} selection={selection} theme={theme} />
+        {selection && onTrayAdd && <SaveControl key={`${selection.kind}:${selection.id}`} selection={selection} items={tray} onAdd={onTrayAdd} />}
+      </div>
       {breakdown && index.byId.get(breakdown) && (
         // on the page itself, not inside this panel, so it sits above the top bar and can be
         // moved anywhere on screen
@@ -1268,5 +1272,41 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
       )}
     </aside>
     </NamesContext.Provider>
+  );
+}
+
+/** One line that never wraps: its text shrinks to fit the width (down to a floor), then trims. */
+function fitLine(el: HTMLElement | null) {
+  if (!el) return;
+  // measured from the parts themselves: when it still overflows, the line keeps its right end
+  // (the nearest parents) and the far end slips off the left edge
+  const wide = () => {
+    const kids = [...el.children] as HTMLElement[];
+    const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
+    return kids.reduce((w, k) => w + k.offsetWidth, 0) + gap * Math.max(0, kids.length - 1);
+  };
+  let s = 13;
+  el.style.fontSize = `${s}px`;
+  while (wide() > el.clientWidth + 1 && s > 9.5) {
+    s -= 0.5;
+    el.style.fontSize = `${s}px`;
+  }
+  el.classList.toggle("fits", wide() <= el.clientWidth + 1);
+}
+
+function FitLine({ className, children }: { className: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => fitLine(ref.current));
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => fitLine(el));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className={`${className} fit-line`}>
+      {children}
+    </div>
   );
 }
