@@ -11,8 +11,10 @@ callee can't be known without running the code.
 
     python benchmark/run.py                 # clone or reuse repos, score against the labels
     python benchmark/run.py --draft 30      # write draft labels for unlabelled repos
+    python benchmark/run.py --suite fresh   # the held-out suite (see benchmark/fresh/README.md)
 
-Drafts carry the analyzer's current answer and must be checked by hand before they count.
+Drafts carry the analyzer's current answer and must be checked by hand before they count;
+``--blind`` drafts leave ``expected`` empty, so the labeller isn't led by the analyzer.
 The analyzer only reads the cloned files; nothing from them is imported or run.
 """
 
@@ -58,7 +60,7 @@ SUITE = ROOT  # the folder holding repos.json and labels/; js/ for --suite js
 
 def run_project(root: Path):
     snap = snapshot_from_dir(root, Limits(max_files=20_000, max_total_bytes=400_000_000))
-    if SUITE.name == "js":
+    if SUITE.name == "js":  # "fresh" and the default suite are Python
         js = JavaScriptAdapter()
         proj = _JsProject([f for f in snap.files if js.handles(f.path)])
     else:
@@ -125,7 +127,7 @@ def score(repo: dict, proj: _Project) -> dict:
     return out
 
 
-def draft(repo: dict, proj: _Project, n: int) -> None:
+def draft(repo: dict, proj: _Project, n: int, blind: bool = False) -> None:
     path = SUITE / "labels" / f"{repo['name']}.jsonl"
     if path.exists():
         return
@@ -134,7 +136,8 @@ def draft(repo: dict, proj: _Project, n: int) -> None:
     path.parent.mkdir(exist_ok=True)
     with path.open("w") as f:
         for p, ln, col, expr, t in pick:
-            row = {"path": p, "line": ln, "col": col, "call": expr, "expected": t or "unknown"}
+            exp = "" if blind else (t or "unknown")
+            row = {"path": p, "line": ln, "col": col, "call": expr, "expected": exp}
             f.write(json.dumps(row) + "\n")
 
 
@@ -144,10 +147,16 @@ def main() -> None:
     ap.add_argument("--draft", type=int, default=0)
     ap.add_argument("--only", default="")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--suite", choices=("python", "js"), default="python")
+    ap.add_argument("--suite", choices=("python", "js", "fresh"), default="python")
+    ap.add_argument("--blind", action="store_true", help="draft without the analyzer's answers")
+    ap.add_argument(
+        "--show-test",
+        action="store_true",
+        help="list the mistakes on the test split too (only for the final report)",
+    )
     args = ap.parse_args()
     global SUITE
-    SUITE = ROOT / "js" if args.suite == "js" else ROOT
+    SUITE = {"js": ROOT / "js", "fresh": ROOT / "fresh"}.get(args.suite, ROOT)
     repos = json.loads((SUITE / "repos.json").read_text())
     results = {}
     for repo in repos:
@@ -155,8 +164,9 @@ def main() -> None:
             continue
         proj = run_project(checkout(repo, args.cache))
         if args.draft:
-            draft(repo, proj, args.draft)
+            draft(repo, proj, args.draft, args.blind)
         results[repo["name"]] = score(repo, proj)
+        results[repo["name"]]["split"] = repo.get("split", "")
     if args.json:
         print(json.dumps(results, indent=2))
         return
@@ -186,7 +196,20 @@ def main() -> None:
     if answered:
         print(f"labelled call sites: precision {tot['right'] / answered:.1%}", end="")
         print(f", recall {tot['right'] / knowable:.1%}" if knowable else "")
+    splits = sorted({r["split"] for r in results.values() if r["split"]})
+    for sp in splits:
+        rows = [r for r in results.values() if r["split"] == sp and "labels" in r]
+        right = sum(r["right"] for r in rows)
+        wrong = sum(r["wrong"] for r in rows)
+        missed = sum(r["missed"] for r in rows)
+        if right + wrong:
+            print(
+                f"  {sp} split: precision {right / (right + wrong):.1%}, "
+                f"recall {right / max(1, right + missed + wrong):.1%} (lower bound)"
+            )
     for name, r in results.items():
+        if r["split"] == "test" and not args.show_test:
+            continue  # the test split's mistakes stay unread until the final report
         for m in r.get("mistakes", []):
             print(f"  {name}: {m}")
 
