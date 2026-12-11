@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
+import { FINDING_COLOR, markers } from "./findings";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
@@ -26,6 +27,8 @@ interface Props {
   shape: Shape;
   /** Outside libraries are on the map (the globe always shows them, greyed until this is on). */
   libraries: boolean;
+  /** Icons over the places with security findings (red) and likely bugs (orange). */
+  showFindings: boolean;
   /** Width of the panels over the left and right edges, so the view centres between them. */
   insets: { left: number; right: number };
 }
@@ -72,6 +75,69 @@ function glassMaterial(tint: string) {
     transparent: true,
     depthWrite: false,
   });
+}
+
+/** The icon over a place with findings: a red warning sign for security, an orange bug for
+ *  likely bugs. Drawn once per kind and shared. */
+const iconTex = new Map<string, THREE.CanvasTexture>();
+function findingIcon(kind: "security" | "bug") {
+  const hit = iconTex.get(kind);
+  if (hit) return hit;
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d")!;
+  g.shadowColor = "rgba(0,0,0,0.45)";
+  g.shadowBlur = 8;
+  g.shadowOffsetY = 3;
+  if (kind === "security") {
+    g.fillStyle = FINDING_COLOR.security;
+    g.beginPath();
+    g.moveTo(64, 10);
+    g.lineTo(120, 110);
+    g.lineTo(8, 110);
+    g.closePath();
+    g.fill();
+    g.shadowColor = "transparent";
+    g.lineWidth = 5;
+    g.strokeStyle = "#fff4f0";
+    g.stroke();
+    g.fillStyle = "#ffffff";
+    g.font = "900 64px system-ui, sans-serif";
+    g.textAlign = "center";
+    g.fillText("!", 64, 96);
+  } else {
+    g.fillStyle = FINDING_COLOR.bug;
+    g.beginPath();
+    g.arc(64, 64, 54, 0, Math.PI * 2);
+    g.fill();
+    g.shadowColor = "transparent";
+    g.lineWidth = 5;
+    g.strokeStyle = "#fff6ea";
+    g.stroke();
+    // a little bug: body, head and legs
+    g.fillStyle = "#3a2006";
+    g.strokeStyle = "#3a2006";
+    g.lineWidth = 5;
+    g.lineCap = "round";
+    for (const y of [52, 66, 80]) {
+      g.beginPath();
+      g.moveTo(40, y - 6);
+      g.lineTo(88, y + 6);
+      g.moveTo(88, y - 6);
+      g.lineTo(40, y + 6);
+      g.stroke();
+    }
+    g.beginPath();
+    g.ellipse(64, 70, 17, 24, 0, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.arc(64, 40, 10, 0, Math.PI * 2);
+    g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  iconTex.set(kind, tex);
+  return tex;
 }
 
 /** A few soft flat-bottomed clouds on a clear canvas, wrapped at the sides so they can drift. */
@@ -256,7 +322,7 @@ interface Lab {
   sign: boolean;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect, theme, shape, libraries, insets }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape, libraries, showFindings, insets }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
@@ -647,6 +713,27 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     scene.add(...outlines);
 
     // roads
+    // ---- findings: an icon over each place the analyzer flagged ---------------------------------
+    if (showFindings) {
+      for (const m of markers(index, map)) {
+        const size = m.severity === "high" ? 1.5 : m.severity === "medium" ? 1.2 : 0.85;
+        const lift = Y.base + m.top + 0.5 + size / 2;
+        const mat = new THREE.SpriteMaterial({ map: findingIcon(m.kind), depthTest: false, transparent: true, opacity: m.severity === "low" ? 0.7 : 1 });
+        const s = new THREE.Sprite(mat);
+        s.position.copy(W(m.x, lift, m.z));
+        s.scale.set(size, size, 1);
+        s.renderOrder = 50;
+        s.userData = { select: { kind: "node", id: m.id } };
+        scene.add(s);
+        pickable.push(s);
+        const pin = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([W(m.x, Y.base + m.top, m.z), W(m.x, lift - size / 2, m.z)]),
+          new THREE.LineBasicMaterial({ color: FINDING_COLOR[m.kind], transparent: true, opacity: 0.8 }),
+        );
+        scene.add(pin);
+      }
+    }
+
     const roadLines = new Map<string, Line2>();
     const roadBase = new Map<string, THREE.Color>();
     const maxCount = Math.max(1, ...map.roads.map((r) => r.edges.length));
@@ -1183,7 +1270,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       el.innerHTML = "";
       api.current = null;
     };
-  }, [map, index, theme, shape, libraries]);
+  }, [map, index, theme, shape, libraries, showFindings]);
 
   useEffect(() => {
     api.current?.setSelection(selection);

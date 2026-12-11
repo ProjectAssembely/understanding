@@ -66,6 +66,9 @@ const DETAILS_W = 420;
 export function App({ analysis }: { analysis: Analysis }) {
   const index = useMemo(() => buildIndex(analysis), [analysis]);
   const [showExternal, setShowExternal] = useState(false);
+  // findings show by default when anything above "low" was flagged
+  const findingCount = analysis.findings?.length ?? 0;
+  const [showFindings, setShowFindings] = useState(() => (analysis.findings ?? []).some((f) => f.severity !== "low"));
   const [showImports, setShowImports] = useState(false);
   const [selection, setSelection] = useState<Selection>(null);
   const [fly, setFly] = useState<{ to: string; n: number } | null>(null);
@@ -124,6 +127,7 @@ export function App({ analysis }: { analysis: Analysis }) {
           theme={theme}
           shape={shape}
           libraries={showExternal}
+          showFindings={showFindings}
           insets={{ left: navOpen ? NAV_W : 0, right: DETAILS_W }}
         />
         <aside className={`nav${navOpen ? "" : " closed"}`} aria-hidden={!navOpen}>
@@ -196,6 +200,16 @@ export function App({ analysis }: { analysis: Analysis }) {
             <button className={`layer${showExternal ? " on" : ""}`} aria-pressed={showExternal} onClick={() => setShowExternal(!showExternal)} title="Show the outside libraries the code uses">
               Libraries
             </button>
+            {findingCount > 0 && (
+              <button
+                className={`layer findings${showFindings ? " on" : ""}`}
+                aria-pressed={showFindings}
+                onClick={() => setShowFindings(!showFindings)}
+                title="Show what the analyzer flagged: red for security, orange for likely bugs"
+              >
+                Findings <span className="tcount">{findingCount}</span>
+              </button>
+            )}
           </div>
         </div>
         <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} />

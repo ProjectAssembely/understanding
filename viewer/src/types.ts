@@ -42,8 +42,9 @@ export interface Analysis {
   commit_sha: string;
   nodes: GNode[];
   edges: GEdge[];
-  effects: unknown[];
-  findings: unknown[];
+  effects: Effect[];
+  findings: Finding[];
+  entry_points?: EntryPoint[];
   unresolved: Unresolved[];
   errors: string[];
   /** Text of each analysed file, by path (older analyses have none). */
@@ -59,4 +60,33 @@ export interface Explanation {
   model: string;
   summary: string;
   [field: string]: string | string[];
+}
+
+export type Severity = "low" | "medium" | "high";
+
+/** Something the analyzer flagged: a security concern (red on the map) or a likely bug (orange). */
+export interface Finding {
+  rule_id: string;
+  severity: Severity;
+  message: string;
+  evidence: Evidence[];
+  kind: "security" | "bug";
+  node: string | null;
+}
+
+/** Something a piece of code does to the world outside it. */
+export interface Effect {
+  node: string;
+  category: string;
+  detail: string;
+  evidence: Evidence;
+  direction?: string;
+  api?: string;
+}
+
+export interface EntryPoint {
+  node: string;
+  kind: string;
+  detail: string;
+  evidence: Evidence;
 }
