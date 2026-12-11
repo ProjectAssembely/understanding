@@ -42,6 +42,9 @@ interface Props {
   traceStep: number | null;
   /** Resting on a building for a moment: its id and the pointer, for the neighbourhood mini-map. */
   onPeek?: (p: { id: string; x: number; y: number } | null) => void;
+  /** Where the tour starts: a pin on the map. Pressing its sign calls onStartPin. */
+  startPin?: string | null;
+  onStartPin?: () => void;
   /** Width of the panels over the left and right edges, so the view centres between them. */
   insets: { left: number; right: number };
 }
@@ -576,6 +579,8 @@ const SIGN_POST = 16; // px from a sign to the ground it stands on
 
 /** A screen-space label: always the same size on screen, placed so labels never overlap. */
 interface Lab {
+  /** the tour's start pin */
+  pin?: boolean;
   /** the module a city sign belongs to */
   id?: string;
   /** a module's sign (thinned out and made smaller on big repos) */
@@ -591,7 +596,7 @@ interface Lab {
   sign: boolean;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
@@ -604,6 +609,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   } | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onStartPinRef = useRef(onStartPin);
+  onStartPinRef.current = onStartPin;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const lessRef = useRef(less);
@@ -1094,6 +1101,27 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     }
     const roadList = [...roadLines.values()];
 
+    // ---- the tour's start pin: a cream-headed pin with a "Start here" sign ----------------------
+    const pinAt = (() => {
+      if (!startPin) return null;
+      const b = map.buildingById.get(map.buildingOf.get(startPin) ?? "");
+      if (b) return { x: b.x, z: b.z, top: b.h };
+      const c = map.cityById.get(startPin);
+      return c ? { x: c.x + c.w / 2, z: c.z + c.d / 2, top: 0 } : null;
+    })();
+    if (pinAt) {
+      const g = new THREE.Group();
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 4, 10), new THREE.MeshStandardMaterial({ color: "#5a4632", roughness: 0.7 }));
+      post.position.y = 2;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.7, 20, 14), new THREE.MeshStandardMaterial({ color: "#f4efe6", roughness: 0.45, emissive: "#3a3226", emissiveIntensity: 0.25 }));
+      head.position.y = 4.3;
+      g.add(post, head);
+      g.position.copy(W(pinAt.x, Y.base + pinAt.top, pinAt.z));
+      g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normalAt(pinAt.x, pinAt.z));
+      g.renderOrder = 40;
+      scene.add(g);
+    }
+
     // ---- labels --------------------------------------------------------------------------------
     const labs: Lab[] = [];
     const makeLab = (text: string, cls: string, x: number, y: number, z: number, pri: number, color?: string): Lab => {
@@ -1103,7 +1131,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       if (color) div.style.setProperty("--c", color);
       div.style.display = "none";
       layer.appendChild(div);
-      const lab = { el: div, at: W(x, y, z), normal: normalAt(x, z), pri, on: true, w: 0, h: 0, sign: /^(district|city)/.test(cls), city: /^city/.test(cls) };
+      const lab = { el: div, at: W(x, y, z), normal: normalAt(x, z), pri, on: true, w: 0, h: 0, sign: /^(district|city|pin)/.test(cls), city: /^city/.test(cls), pin: /^pin/.test(cls) };
       labs.push(lab);
       return lab;
     };
@@ -1113,6 +1141,12 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const signK = THREE.MathUtils.clamp(1 - (signCount - 25) / 160, 0.66, 1);
     layer.style.setProperty("--sign-k", signK.toFixed(3));
     for (const d of map.districts) makeLab(d.name, "district", d.x + 4, 0.3, d.labelZ, 500, d.color);
+    if (pinAt) {
+      const pl = makeLab("Start here", "pin", pinAt.x, Y.base + pinAt.top + 5.2, pinAt.z, 2900);
+      pl.el.title = "Start the tour here";
+      pl.el.setAttribute("role", "button");
+      pl.el.addEventListener("click", () => onStartPinRef.current?.());
+    }
     // a module sign's rank: by size (More), or by how many calls come in from other modules (Less)
     const callsIn = new Map<string, number>();
     for (const r of map.roads) if (r.source !== r.target) callsIn.set(r.target, (callsIn.get(r.target) ?? 0) + r.edges.length);
@@ -1192,7 +1226,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           l.h = l.el.offsetHeight;
           l.el.style.visibility = "";
         }
-        if (l.sign && ((showFindings && !(l.id && flaggedCities.has(l.id))) || (l.city && related && !(l.id && related.has(l.id))))) {
+        if (l.sign && !l.pin && ((showFindings && !(l.id && flaggedCities.has(l.id))) || (l.city && related && !(l.id && related.has(l.id))))) {
           l.el.style.display = "none";
           continue;
         }
@@ -1960,7 +1994,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       el.innerHTML = "";
       api.current = null;
     };
-  }, [map, index, theme, shape, libraries, showFindings]);
+  }, [map, index, theme, shape, libraries, showFindings, startPin]);
 
   useEffect(() => {
     api.current?.setSelection(selection);

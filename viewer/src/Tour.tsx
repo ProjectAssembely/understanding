@@ -1,9 +1,25 @@
 // The tour card: one stop at a time, with the map flying to each.
 import { useEffect } from "react";
+import { AskBox } from "./Ask";
+import type { Index } from "./model";
 import { Rich } from "./Rich";
 import type { Stop } from "./tour";
 
-export function TourCard({ stops, at, onAt, onClose }: { stops: Stop[]; at: number; onAt: (i: number) => void; onClose: () => void }) {
+export function TourCard({
+  index,
+  stops,
+  at,
+  onAt,
+  onClose,
+  onGo,
+}: {
+  index: Index;
+  stops: Stop[];
+  at: number;
+  onAt: (i: number) => void;
+  onClose: () => void;
+  onGo: (id: string) => void;
+}) {
   const stop = stops[at];
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -18,12 +34,20 @@ export function TourCard({ stops, at, onAt, onClose }: { stops: Stop[]; at: numb
   if (!stop) return null;
   return (
     <div className="tour" role="dialog" aria-label="Guided tour">
+      <div className="tour-chapter">{stop.chapter}</div>
       <div className="tour-head">
         <span className="tour-step">{at + 1} / {stops.length}</span>
         <b>{stop.title}</b>
         <button className="icon" onClick={onClose} aria-label="End the tour" title="End the tour (Esc)">✕</button>
       </div>
       <p><Rich text={stop.text} /></p>
+      <AskBox
+        key={at}
+        index={index}
+        at={stop.at !== "home" && stop.at?.kind === "node" ? stop.at.id : undefined}
+        placeholder={`Ask about ${stop.at === "home" ? "this repo" : stop.title}…`}
+        onGo={onGo}
+      />
       <div className="tour-actions">
         <button className="link small" disabled={at === 0} onClick={() => onAt(at - 1)}>← Back</button>
         <div className="tour-dots" aria-hidden>

@@ -5,7 +5,7 @@ import { MiniMap } from "./MiniMap";
 import { TrayPanel } from "./Tray";
 import { TourCard } from "./Tour";
 import { LEVELS, LevelContext, savedLevel, storeLevel, type Level } from "./level";
-import { buildTour } from "./tour";
+import { buildTour, startPlace } from "./tour";
 import { loadTray, saveTray, type TrayItem } from "./tray";
 import { Details, SystemTree, TreeSearch } from "./Details";
 import { buildIndex, search } from "./model";
@@ -153,6 +153,7 @@ export function App({ analysis }: { analysis: Analysis }) {
     } else select(st.at, true);
   };
   const startTour = () => tourGo(0, buildTour(index, map));
+  const pin = useMemo(() => startPlace(index, map), [index, map]);
 
   // wake the toolbar when the pointer comes near the top edge of the map
   const onStageMove = (e: React.PointerEvent<HTMLElement>) => {
@@ -179,6 +180,8 @@ export function App({ analysis }: { analysis: Analysis }) {
           showTrace={showTrace}
           traceStep={showTrace ? traceStep : null}
           onPeek={setPeek}
+          startPin={pin}
+          onStartPin={startTour}
           insets={{ left: navOpen ? NAV_W : 0, right: DETAILS_W }}
         />
         <aside className={`nav${navOpen ? "" : " closed"}`} aria-hidden={!navOpen}>
@@ -324,7 +327,7 @@ export function App({ analysis }: { analysis: Analysis }) {
             <TrayPanel index={index} items={tray} onChange={setTray} onGo={(s) => select(s)} onClose={() => setTrayOpen(false)} />
           </div>
         )}
-        {tourAt !== null && tour.length > 0 && <TourCard stops={tour} at={tourAt} onAt={(i) => tourGo(i)} onClose={() => setTourAt(null)} />}
+        {tourAt !== null && tour.length > 0 && <TourCard index={index} stops={tour} at={tourAt} onAt={(i) => tourGo(i)} onClose={() => setTourAt(null)} onGo={(id) => select({ kind: "node", id }, true)} />}
         {peek && <MiniMap index={index} id={peek.id} x={peek.x} y={peek.y} theme={theme} />}
         <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} showTrace={showTrace} traceStep={traceStep} onTraceStep={setTraceStep} tray={tray} onTrayAdd={(t) => setTray([...tray, t])} onTour={startTour} />
       </main>

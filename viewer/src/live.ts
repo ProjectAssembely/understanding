@@ -59,6 +59,7 @@ export type Ask = ForReader &
     | { what: "token"; id: string; line: number; token: string }
     | { what: "range"; id: string; line: number; end: number }
     | { what: "more"; id: string }
+    | { what: "question"; question: string; id?: string; hints?: string[] }
   );
 
 
