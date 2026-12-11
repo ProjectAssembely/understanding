@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
-import { FINDING_COLOR, markers } from "./findings";
+import { type Category, FINDING_COLOR, flaggedPlaces, markers } from "./findings";
 import { impactView } from "./impact";
 import { traceView } from "./trace";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -87,10 +87,10 @@ function glassMaterial(tint: string) {
   });
 }
 
-/** The icon over a place with findings: a red warning sign for security, an orange bug for
- *  likely bugs. Drawn once per kind and shared. */
+/** The icon over a place with findings: a red warning sign for malicious code, an orange bug
+ *  for likely bugs, a yellow question mark for logic errors. Drawn once per kind and shared. */
 const iconTex = new Map<string, THREE.CanvasTexture>();
-function findingIcon(kind: "security" | "bug") {
+function findingIcon(kind: Category) {
   const hit = iconTex.get(kind);
   if (hit) return hit;
   const c = document.createElement("canvas");
@@ -99,8 +99,21 @@ function findingIcon(kind: "security" | "bug") {
   g.shadowColor = "rgba(0,0,0,0.45)";
   g.shadowBlur = 8;
   g.shadowOffsetY = 3;
-  if (kind === "security") {
-    g.fillStyle = FINDING_COLOR.security;
+  if (kind === "logic") {
+    g.fillStyle = FINDING_COLOR.logic;
+    g.beginPath();
+    g.arc(64, 64, 54, 0, Math.PI * 2);
+    g.fill();
+    g.shadowColor = "transparent";
+    g.lineWidth = 5;
+    g.strokeStyle = "#fffbe8";
+    g.stroke();
+    g.fillStyle = "#3a2e06";
+    g.font = "900 70px system-ui, sans-serif";
+    g.textAlign = "center";
+    g.fillText("?", 64, 89);
+  } else if (kind === "malicious") {
+    g.fillStyle = FINDING_COLOR.malicious;
     g.beginPath();
     g.moveTo(64, 10);
     g.lineTo(120, 110);
@@ -560,6 +573,8 @@ const SIGN_POST = 16; // px from a sign to the ground it stands on
 
 /** A screen-space label: always the same size on screen, placed so labels never overlap. */
 interface Lab {
+  /** the module a city sign belongs to */
+  id?: string;
   /** a module's sign (thinned out and made smaller on big repos) */
   city?: boolean;
   el: HTMLDivElement;
@@ -1093,7 +1108,15 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     layer.style.setProperty("--sign-k", signK.toFixed(3));
     for (const d of map.districts) makeLab(d.name, "district", d.x + 4, 0.3, d.labelZ, 500, d.color);
     for (const { city: c, at } of cityLabels) {
-      makeLab(c.label, c.external ? (libraries ? "city ext" : "city ext off") : "city", at[0], 0.3, at[1], 10 + Math.min(80, (c.w * c.d) / 8), c.external ? "#8a7356" : c.color);
+      makeLab(c.label, c.external ? (libraries ? "city ext" : "city ext off") : "city", at[0], 0.3, at[1], 10 + Math.min(80, (c.w * c.d) / 8), c.external ? "#8a7356" : c.color).id = c.id;
+    }
+    // with Findings on, only flagged places keep a name up: flagged buildings get a label in
+    // their finding's colour, and only modules with something flagged inside keep their sign
+    const flagged = showFindings ? flaggedPlaces(index, map) : new Map<string, Category>();
+    const flaggedCities = new Set<string>();
+    for (const id of flagged.keys()) {
+      const cid = map.cityById.has(id) ? id : map.cityOf.get(id);
+      if (cid) flaggedCities.add(cid);
     }
     const buildingLabs = new Map<string, Lab>();
     const buildingLab = (id: string) => {
@@ -1147,6 +1170,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           l.w = l.el.offsetWidth;
           l.h = l.el.offsetHeight;
           l.el.style.visibility = "";
+        }
+        if (l.sign && showFindings && !(l.id && flaggedCities.has(l.id))) {
+          l.el.style.display = "none";
+          continue;
         }
         if (l.sign) {
           // a sign stands on a short post planted in its place. Signs never hop to a taller post or hide to dodge each other: that made them jump
@@ -1357,6 +1384,23 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           mat.emissive.set("#000000");
           mat.opacity = 1;
           mat.depthWrite = true;
+        }
+      }
+      // flagged buildings in their finding's colour: red malicious, orange bug, yellow logic error
+      for (const [id, cat] of flagged) {
+        const parts = buildingParts.get(id);
+        if (!parts) continue;
+        const c = new THREE.Color(FINDING_COLOR[cat]);
+        for (const { mat, ground } of parts) {
+          if (ground) continue;
+          mat.color.lerp(c, 0.8);
+          mat.emissive.copy(c).multiplyScalar(0.35);
+        }
+        const lab = buildingLab(id);
+        if (lab) {
+          lab.on = true;
+          lab.el.className = `lbl bldg flag ${cat}`;
+          lab.pri = 900 + (cat === "malicious" ? 60 : cat === "bug" ? 30 : 0);
         }
       }
       const glass = (keep: Set<string>) => {

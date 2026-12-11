@@ -1,6 +1,6 @@
 // The saved-for-later tray: places the person saves while exploring (to fix, ideas, questions),
 // kept in this browser, and turned into one ordered brief that an agent can work through.
-import { findingsIn } from "./findings";
+import { categoryOf, findingsIn } from "./findings";
 import type { Index } from "./model";
 
 export type TrayType = "fix" | "idea" | "question";
@@ -88,7 +88,7 @@ export function suggestions(index: Index, item: TrayItem): string[] {
   const id = item.target.id;
   const out: string[] = [];
   for (const f of findingsIn(index, id).filter((f) => f.severity !== "low").slice(0, 3)) {
-    out.push(`${f.kind === "security" ? "Security" : "Likely bug"} (${f.severity}): ${f.message}`);
+    out.push(`${{ malicious: "Security", bug: "Likely bug", logic: "Logic error" }[categoryOf(f)]} (${f.severity}): ${f.message}`);
   }
   const callers = [...new Set((index.in.get(id) ?? []).filter((e) => e.kind === "calls").map((e) => e.source))];
   const isTest = (nid: string) => {
