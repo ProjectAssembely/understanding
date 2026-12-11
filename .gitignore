@@ -9,3 +9,4 @@ build/
 .coverage
 analysis.json
 viewer/node_modules/
+analysis.html

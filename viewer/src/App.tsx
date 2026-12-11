@@ -7,7 +7,7 @@ import type { Analysis, EdgeKind } from "./types";
 
 export function App({ analysis }: { analysis: Analysis }) {
   const index = useMemo(() => buildIndex(analysis), [analysis]);
-  const [showExternal, setShowExternal] = useState(true);
+  const [showExternal, setShowExternal] = useState(false);
   const [showImports, setShowImports] = useState(false);
   const [selection, setSelection] = useState<Selection>(null);
   const [fly, setFly] = useState<{ to: string; n: number } | null>(null);

@@ -55,3 +55,10 @@ main { flex: 1; display: flex; min-height: 0; }
 .chip.module, .chip.package { background: #d6e4f7; }
 .loader { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
 .error { color: #b91c1c; }
+
+.tip { position: absolute; top: 0; left: 0; display: none; pointer-events: none; z-index: 5;
+  background: #fff; color: #1f2933; font-size: 12px; padding: 4px 8px; border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.18); white-space: nowrap; }
+.explain { margin: 8px 0; font-size: 13px; }
+.explain summary { cursor: pointer; color: #3e4c59; }
+.explain p { margin: 6px 0 0; color: #52606d; line-height: 1.45; }

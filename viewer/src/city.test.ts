@@ -30,6 +30,12 @@ function synthetic(mods: number, calls: number, seed = 7): Analysis {
     }
     nodes.push(node(`${mod}:f0.inner`, "function", `${mod}:f0`));
   }
+  // a second package, a loose script and an empty module
+  nodes.push(node("tests", "package", "repo"), node("tests.t_a", "module", "tests"), node("tests.t_b", "module", "tests"));
+  nodes.push(node("tests.t_a:test_one", "function", "tests.t_a"), node("tests.t_b:test_two", "function", "tests.t_b"));
+  nodes.push(node("setup", "module", "repo"), node("setup:main", "function", "setup"));
+  nodes.push(node("pkg.empty", "module", "pkg"));
+  fns.push("tests.t_a:test_one", "tests.t_b:test_two", "setup:main");
   for (const lib of ["os", "json", "re"]) {
     nodes.push(node(`ext:${lib}`, "external", null));
     nodes.push(node(`ext:${lib}.call`, "external", `ext:${lib}`));
@@ -146,6 +152,49 @@ describe("buildCityMap", () => {
       const [a, b] = [path![i - 1], path![i]];
       expect(Math.abs(a[0] - b[0]) < 1e-9 || Math.abs(a[1] - b[1]) < 1e-9).toBe(true);
     }
+  });
+});
+
+describe("districts", () => {
+  const map = buildCityMap(buildIndex(synthetic(12, 120)), OPTS);
+
+  it("gives each top-level package its own district and rows", () => {
+    expect(map.districts.map((d) => d.id).sort()).toEqual(["pkg", "scripts", "tests"]);
+    for (const d of map.districts) {
+      const mine = map.cities.filter((c) => c.district === d.id);
+      for (const c of mine) {
+        expect(c.z).toBeGreaterThanOrEqual(d.z - 1e-6);
+        expect(c.z + c.d).toBeLessThanOrEqual(d.z + d.d + 1e-6);
+      }
+      for (const c of map.cities.filter((c) => !c.external && c.district !== d.id)) {
+        const apart = c.z + c.d <= d.z + 1e-6 || c.z >= d.z + d.d - 1e-6;
+        expect(apart, `${c.id} sits inside district ${d.id}`).toBe(true);
+      }
+    }
+  });
+
+  it("names cities within their district and keeps names unique there", () => {
+    const t = map.cityById.get("tests.t_a")!;
+    expect(t.label).toBe("t_a");
+    for (const d of map.districts) {
+      const labels = map.cities.filter((c) => c.district === d.id).map((c) => c.label);
+      expect(new Set(labels).size).toBe(labels.length);
+    }
+  });
+
+  it("leaves empty modules with no calls off the map", () => {
+    expect(map.cityById.has("pkg.empty")).toBe(false);
+  });
+
+  it("sends roads to a city above out of the north edge", () => {
+    const up = map.roads.find((r) => {
+      const a = map.cityById.get(r.source)!;
+      const b = map.cityById.get(r.target)!;
+      return !b.external && b.z + b.d <= a.z;
+    })!;
+    expect(up).toBeDefined();
+    const a = map.cityById.get(up.source)!;
+    expect(up.points[0][1]).toBeCloseTo(a.z);
   });
 });
 

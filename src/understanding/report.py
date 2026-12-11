@@ -22,8 +22,8 @@ def render_html(analysis: dict[str, Any]) -> str:
         .replace("<", "\\u003c")
         .replace(">", "\\u003e")
         .replace("&", "\\u0026")
-        .replace(" ", "\\u2028")
-        .replace(" ", "\\u2029")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
     )
     block = f'<script id="understanding-data" type="application/json">{data}</script>'
     return template.replace(PLACEHOLDER, block)

@@ -37,3 +37,14 @@ def test_analyze_writes_html_and_view_rebuilds_it(tmp_path):
     html.unlink()
     assert main(["view", str(out), "--no-open"]) == 0
     assert html.exists()
+
+
+def test_line_separators_are_escaped_and_source_has_none():
+    html = render_html({"repo": "a\u2028b\u2029c", "nodes": [], "edges": []})
+    assert "\u2028" not in html and "\u2029" not in html
+    assert embedded(html)["repo"] == "a\u2028b\u2029c"
+    # editors such as VS Code strip these characters when they appear literally in source
+    import understanding.report as report
+
+    source = Path(report.__file__).read_text(encoding="utf-8")
+    assert "\u2028" not in source and "\u2029" not in source

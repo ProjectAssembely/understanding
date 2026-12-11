@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { callPath, LANE, type CityMap, type Pt, type Road } from "./city";
+import { callPath, CITY_NAME, LANE, type CityMap, type Pt, type Road } from "./city";
 import type { Index } from "./model";
 
 export type Selection = { kind: "node"; id: string } | { kind: "road"; id: string } | null;
@@ -66,6 +66,42 @@ function arrowAt(points: Pt[], color: THREE.Color, y: number, size: number) {
   return cone;
 }
 
+/** Text painted flat on the ground, so it scales with the map and never piles up. */
+function groundText(text: string, maxW: number, maxH: number, color: string, weight = 600) {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d")!;
+  let px = 96;
+  const font = () => `${weight} ${px}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  ctx.font = font();
+  while (ctx.measureText(text).width > 2000 && px > 24) {
+    px -= 8;
+    ctx.font = font();
+  }
+  canvas.width = Math.ceil(ctx.measureText(text).width) + 12;
+  canvas.height = Math.ceil(px * 1.3);
+  ctx.font = font();
+  ctx.fillStyle = color;
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 6, canvas.height / 2);
+  const aspect = canvas.width / canvas.height;
+  let h = maxH;
+  let w = h * aspect;
+  if (w > maxW) {
+    w = maxW;
+    h = w / aspect;
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.userData.size = [w, h];
+  return mesh;
+}
+
 function label(text: string, cls: string) {
   const div = document.createElement("div");
   div.className = `lbl ${cls}`;
@@ -106,11 +142,43 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
     controls.enableDamping = true;
     controls.maxPolarAngle = Math.PI * 0.47;
     controls.screenSpacePanning = false;
+    // Fit the whole map in the canvas (not the window: the sidebar takes part of it),
+    // looking down at 50 degrees, orbiting the centre of the map.
+    const homeDir = new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(50)), Math.cos(THREE.MathUtils.degToRad(50)));
+    // Find, by bisection, the nearest distance at which all four corners of the map
+    // (plus a margin) project inside the canvas. Perspective makes the near edge larger
+    // than the far one, so a formula on width and depth alone cuts the near corners off.
+    const fitDistance = () => {
+      // a scratch camera, so measuring never moves the real one
+      const cam = camera.clone();
+      cam.aspect = el.clientWidth / Math.max(el.clientHeight, 1);
+      const m = 1.5;
+      const corners = [
+        [-m, -m], [map.width + m, -m], [-m, map.depth + m], [map.width + m, map.depth + m],
+      ].map(([x, z]) => new THREE.Vector3(x, 0, z));
+      const fits = (d: number) => {
+        cam.position.set(cx, 0, cz).addScaledVector(homeDir, d);
+        cam.lookAt(cx, 0, cz);
+        cam.updateMatrixWorld();
+        cam.updateProjectionMatrix();
+        return corners.every((c) => {
+          const p = c.clone().project(cam);
+          return Math.abs(p.x) <= 0.96 && Math.abs(p.y) <= 0.94 && p.z < 1;
+        });
+      };
+      let lo = 1;
+      let hi = span * 10;
+      for (let i = 0; i < 40; i++) {
+        const mid = (lo + hi) / 2;
+        if (fits(mid)) hi = mid;
+        else lo = mid;
+      }
+      return hi;
+    };
     const home = () => {
       controls.target.set(cx, 0, cz);
-      camera.position.set(cx, span * 0.95, cz + span * 0.85);
+      camera.position.copy(controls.target).addScaledVector(homeDir, fitDistance());
     };
-    home();
 
     // ground and streets
     const ground = new THREE.Mesh(
@@ -128,23 +196,40 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
       if (s.axis === "h") m.position.set((s.from + s.to) / 2, 0, s.at);
       else m.position.set(s.at, 0, (s.from + s.to) / 2);
       scene.add(m);
-      if (s.highway) {
-        const l = label("highway to outside libraries", "street");
-        l.position.set(s.at, 0.2, s.from + 1);
-        scene.add(l);
-      }
+    }
+    for (const d of map.districts) {
+      const plate = new THREE.Mesh(
+        new THREE.PlaneGeometry(d.w, d.d),
+        new THREE.MeshLambertMaterial({ color: tint(d.color, 0.86) }),
+      );
+      plate.rotation.x = -Math.PI / 2;
+      plate.position.set(d.x + d.w / 2, 0.005, d.z + d.d / 2);
+      scene.add(plate);
+      const name = groundText(d.name, d.w, 2.6, tint(d.color, -0.0).multiplyScalar(0.7).getStyle(), 700);
+      const [w] = name.userData.size as [number, number];
+      name.position.set(d.x + w / 2 + 0.4, 0.02, d.labelZ);
+      scene.add(name);
+    }
+    const ext = map.cities.filter((c) => c.external);
+    if (ext.length) {
+      const minX = Math.min(...ext.map((c) => c.x));
+      const maxX = Math.max(...ext.map((c) => c.x + c.w));
+      const minZ = Math.min(...ext.map((c) => c.z));
+      const name = groundText("outside libraries", maxX - minX, 1.8, "#52606d", 700);
+      const [w] = name.userData.size as [number, number];
+      name.position.set(minX + w / 2, 0.02, Math.max(0.9, minZ - 1.6));
+      scene.add(name);
     }
 
     // cities, blocks, buildings
     const pickable: THREE.Object3D[] = [];
     const buildingMesh = new Map<string, THREE.Mesh>();
     const buildingLabels = new Map<string, CSS2DObject>();
-    const blockLabels = new Map<string, CSS2DObject[]>(); // city id -> its class names
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
     for (const c of map.cities) {
       const plot = new THREE.Mesh(
         unitBox,
-        new THREE.MeshLambertMaterial({ color: tint(c.color, c.external ? 0.55 : 0.72) }),
+        new THREE.MeshLambertMaterial({ color: tint(c.color, c.external ? 0.6 : 0.42) }),
       );
       plot.scale.set(c.w, 0.12, c.d);
       plot.position.set(c.x + c.w / 2, 0.06, c.z + c.d / 2);
@@ -153,15 +238,14 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
       pickable.push(plot);
       const edges = new THREE.LineSegments(
         new THREE.EdgesGeometry(unitBox),
-        new THREE.LineBasicMaterial({ color: tint(c.color, 0.1) }),
+        new THREE.LineBasicMaterial({ color: c.color }),
       );
       edges.scale.copy(plot.scale);
       edges.position.copy(plot.position);
       scene.add(edges);
-      const name = c.external ? c.name : c.id.split(".").pop()!;
-      const cl = label(name, c.external ? "city ext" : "city");
-      cl.position.set(c.x + c.w / 2, 0.3, c.z + 0.2);
-      scene.add(cl);
+      const cname = groundText(c.label, c.w - 0.4, c.external ? 1.2 : 1.7, new THREE.Color(c.color).multiplyScalar(0.55).getStyle(), 700);
+      cname.position.set(c.x + c.w / 2, 0.14, c.z + CITY_NAME / 2);
+      scene.add(cname);
 
       for (const b of c.blocks) {
         const blk = new THREE.Mesh(unitBox, new THREE.MeshLambertMaterial({ color: tint(c.color, 0.5) }));
@@ -170,11 +254,9 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
         blk.userData = { select: { kind: "node", id: b.id } };
         scene.add(blk);
         pickable.push(blk);
-        const bl = label(b.name, "block");
-        bl.position.set(b.x + b.w / 2, 0.3, b.z + 0.1);
-        bl.visible = false;
-        scene.add(bl);
-        blockLabels.set(c.id, [...(blockLabels.get(c.id) ?? []), bl]);
+        const bname = groundText(b.name, b.w - 0.3, 0.62, new THREE.Color(c.color).multiplyScalar(0.45).getStyle(), 600);
+        bname.position.set(b.x + b.w / 2, 0.24, b.z + 0.42);
+        scene.add(bname);
       }
       for (const b of c.buildings) {
         const mat = new THREE.MeshLambertMaterial({ color: c.external ? "#aab4be" : c.color, transparent: true });
@@ -202,13 +284,14 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
       const mat = new THREE.MeshBasicMaterial({
         color,
         transparent: true,
-        opacity: r.likely ? 0.45 : 0.9,
+        opacity: r.likely ? 0.4 : 0.85,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       const mesh = new THREE.Mesh(ribbon(r.points, roadWidth(r), 0.04), mat);
       mesh.userData = { select: { kind: "road", id: r.id }, baseOpacity: mat.opacity };
       const arrow = arrowAt(r.points, color, 0.06, 0.18);
+      arrow.userData = { baseOpacity: mat.opacity };
       scene.add(mesh, arrow);
       pickable.push(mesh);
       roadMeshes.set(r.id, [mesh, arrow]);
@@ -218,10 +301,11 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
     const highlight = new THREE.Group();
     scene.add(highlight);
 
+    let currentSelection: Selection = null;
     const setSelection = (s: Selection) => {
+      currentSelection = s;
       highlight.clear();
       for (const lbl of buildingLabels.values()) lbl.visible = false;
-      for (const list of blockLabels.values()) for (const l of list) l.visible = false;
       for (const m of buildingMesh.values()) {
         const mat = m.material as THREE.MeshLambertMaterial;
         mat.color.copy(m.userData.base);
@@ -300,8 +384,6 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
         if (!city) buildingLabels.get(b) && (buildingLabels.get(b)!.visible = true);
       }
       if (city) city.buildings.forEach((b) => (buildingLabels.get(b.id)!.visible = true));
-      const homeCity = city?.id ?? map.cityOf.get(id);
-      for (const l of blockLabels.get(homeCity ?? "") ?? []) l.visible = true;
       for (const t of touched) buildingLabels.get(t) && (buildingLabels.get(t)!.visible = true);
     };
 
@@ -309,7 +391,7 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
     let flight: { from: THREE.Vector3; to: THREE.Vector3; camFrom: THREE.Vector3; camTo: THREE.Vector3; t: number } | null = null;
     const flyTo = (to: string) => {
       const target = new THREE.Vector3(cx, 0, cz);
-      let dist = span * 1.25;
+      let dist = fitDistance();
       let top = false;
       if (to === "top") top = true;
       else if (to !== "home") {
@@ -325,7 +407,9 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
       }
       const dir = top
         ? new THREE.Vector3(0, 1, 0.001).normalize()
-        : camera.position.clone().sub(controls.target).normalize();
+        : to === "home"
+          ? homeDir.clone()
+          : camera.position.clone().sub(controls.target).normalize();
       if (!top && dir.y < 0.7) dir.set(dir.x * 0.5, 0.85, dir.z * 0.5).normalize();
       flight = {
         from: controls.target.clone(),
@@ -358,6 +442,52 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
       const s = pick(ev as PointerEvent);
       if (s?.kind === "node") flyTo(s.id);
     };
+    const tip = document.createElement("div");
+    tip.className = "tip";
+    el.appendChild(tip);
+    const roadList = [...roadMeshes.values()].map((objs) => objs[0]);
+    let hovered: string | null = null;
+    const onMove = (ev: PointerEvent) => {
+      if (ev.buttons) return;
+      const r = renderer.domElement.getBoundingClientRect();
+      ray.setFromCamera(
+        new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1),
+        camera,
+      );
+      ray.params.Line = { threshold: 0.2 };
+      const hit = ray.intersectObjects(roadList, false)[0];
+      const id = (hit?.object.userData.select as Selection)?.id ?? null;
+      if (id === hovered) {
+        if (id) tip.style.transform = `translate(${ev.clientX - r.left + 14}px, ${ev.clientY - r.top + 14}px)`;
+        return;
+      }
+      hovered = id;
+      if (!id) {
+        tip.style.display = "none";
+        if (!currentSelection) setSelection(null);
+        return;
+      }
+      const road = map.roads.find((x) => x.id === id)!;
+      const a = map.cityById.get(road.source)!;
+      const b = map.cityById.get(road.target)!;
+      tip.textContent = `${a.district === b.district ? a.label : a.id} → ${a.district === b.district ? b.label : b.id} · ${road.edges.length} ${road.kind === "imports" ? "imports" : road.edges.length === 1 ? "call" : "calls"}`;
+      tip.style.display = "block";
+      tip.style.transform = `translate(${ev.clientX - r.left + 14}px, ${ev.clientY - r.top + 14}px)`;
+      if (!currentSelection) {
+        for (const [rid, objs] of roadMeshes) {
+          for (const o of objs) {
+            const mat = (o as THREE.Mesh).material as THREE.MeshBasicMaterial;
+            mat.opacity = rid === id ? 1 : 0.1;
+          }
+        }
+      }
+    };
+    renderer.domElement.addEventListener("pointermove", onMove);
+    renderer.domElement.addEventListener("pointerleave", () => {
+      tip.style.display = "none";
+      hovered = null;
+      if (!currentSelection) setSelection(null);
+    });
     renderer.domElement.addEventListener("pointerdown", onDown);
     renderer.domElement.addEventListener("pointerup", onUp);
     renderer.domElement.addEventListener("dblclick", onDbl);
@@ -373,6 +503,7 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     resize();
+    home();
 
     let frame = 0;
     const loop = () => {
