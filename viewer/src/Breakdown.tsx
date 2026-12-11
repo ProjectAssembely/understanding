@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Rich } from "./Rich";
 import { ExplanationCard } from "./Details";
 import { readFlow } from "./flow";
@@ -97,6 +98,14 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
   const [loading, setLoading] = useState<Set<string>>(new Set());
   const [selLine, setSelLine] = useState<number | null>(null);
   const [word, setWord] = useState<Word | null>(null);
+  // where the clicked word sits on screen: its meaning floats just above it
+  const [tipAt, setTipAt] = useState<{ x: number; y: number; below: boolean } | null>(null);
+  const tipTimer = useRef<number | undefined>(undefined);
+  const keepTip = () => window.clearTimeout(tipTimer.current);
+  const dropTip = () => {
+    keepTip();
+    tipTimer.current = window.setTimeout(() => (setWord(null), setTipAt(null)), 220);
+  };
   const [step, setStep] = useState<number | null>(null);
   const [hot, setHot] = useState<number | null>(null);
   // lines picked together with Shift and a drag
@@ -286,7 +295,7 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
           </div>
         )}
         <div className="bd-body">
-          <div className="bd-code" ref={codeBox}>
+          <div className="bd-code" ref={codeBox} onScroll={() => word && (setWord(null), setTipAt(null))}>
             {!text && <p className="muted">No source in this analysis.</p>}
             {toks.map((line, i) => {
               const n = start + i;
@@ -315,9 +324,15 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
                               e.stopPropagation();
                               if (e.shiftKey) return;
                               clearPick();
+                              keepTip();
                               setSelLine(n);
                               setWord({ line: n, token: t.t, kind: t.k });
+                              const r = e.currentTarget.getBoundingClientRect();
+                              const below = r.top < 140; // no room above: show it underneath
+                              setTipAt({ x: r.left + r.width / 2, y: below ? r.bottom : r.top, below });
                             }}
+                            onMouseEnter={keepTip}
+                            onMouseLeave={() => word && dropTip()}
                           >
                             {t.t}
                           </span>
@@ -373,28 +388,16 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
               </div>
             )}
 
-            {word && wd && (
-              <div className="bd-card focus-card">
-                <div className="ex-head">
-                  <span>
-                    <code className="nm">{word.token}</code> · line {word.line}
-                  </span>
-                  <span className="tcount">{wd.tag}</span>
-                </div>
-                <p className="bd-say"><Rich text={wd.text} /></p>
-              </div>
-            )}
-
-            {selLine !== null && !word && !range && !picked && (
+            {selLine !== null && !range && !picked && (
               <div className="bd-card focus-card">
                 <div className="ex-head"><span>Line {selLine}</span></div>
                 <Notes from={selLine} to={selLine} noteAt={noteAt} waiting={loading.has("lines")} />
               </div>
             )}
 
-            {!range && !word && selLine === null && !picked && (
+            {!range && selLine === null && !picked && (
               <p className="bd-hint">
-                Click a step in the picture, a line or a word. Hold <kbd>Shift</kbd> and drag over lines to explain them
+                Click a step in the picture, a line, or any dotted word for its meaning. Hold <kbd>Shift</kbd> and drag over lines to explain them
                 together.
               </p>
             )}
@@ -416,6 +419,24 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
           </div>
         </div>
       </div>
+      {word && wd && tipAt &&
+        createPortal(
+          <div
+            className={`word-tip${tipAt.below ? " below" : ""}`}
+            role="tooltip"
+            style={{ left: Math.min(Math.max(tipAt.x, 170), window.innerWidth - 170), top: tipAt.y }}
+            onMouseEnter={keepTip}
+            onMouseLeave={dropTip}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="word-tip-head">
+              <code>{word.token}</code>
+              <span>{wd.tag}</span>
+            </div>
+            <div className="word-tip-text"><Rich text={wd.text} /></div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
