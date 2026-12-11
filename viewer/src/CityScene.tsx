@@ -34,62 +34,82 @@ interface Props {
 // gaps stay apart at any zoom and nothing flickers
 const Y = { ground: -0.03, plate: 0, street: 0.01, plot: 0.03, road: 0.05, block: 0.06, text: 0.075, base: 0.08, flow: 0.18 };
 
-/** The sky, drawn behind everything: a smooth vertical fade (eased, with a little dither so it
- *  never shows bands) and, by day, a few soft clouds. It repeats sideways so it can drift. */
-function skyTexture(top: string, horizon: string, clouds = false) {
+/** A few soft flat-bottomed clouds on a clear canvas, wrapped at the sides so they can drift. */
+function cloudTexture() {
   const c = document.createElement("canvas");
-  c.width = clouds ? 2048 : 4;
+  c.width = 2048;
   c.height = 1024;
   const g = c.getContext("2d")!;
-  const a = new THREE.Color(top);
-  const b = new THREE.Color(horizon);
-  const grad = g.createLinearGradient(0, 0, 0, c.height);
-  for (let i = 0; i <= 16; i++) {
-    const t = i / 16;
-    const k = t * t * (3 - 2 * t); // smoothstep: no hard edge at either end
-    grad.addColorStop(t, `#${a.clone().lerp(b, k).getHexString()}`);
-  }
-  g.fillStyle = grad;
-  g.fillRect(0, 0, c.width, c.height);
   let seed = 11; // the same sky every time
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  if (clouds) {
-    // flat-bottomed cumulus: overlapping soft puffs, wrapped at the sides so the drift is seamless
-    const puff = (x: number, y: number, r: number, alpha: number) => {
-      for (const dx of [-c.width, 0, c.width]) {
-        const rg = g.createRadialGradient(x + dx, y, 0, x + dx, y, r);
-        rg.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
-        rg.addColorStop(0.55, `rgba(255, 255, 255, ${alpha * 0.6})`);
-        rg.addColorStop(1, "rgba(255, 255, 255, 0)");
-        g.fillStyle = rg;
-        g.fillRect(x + dx - r, y - r, r * 2, r * 2);
-      }
-    };
-    for (let i = 0; i < 9; i++) {
-      const cx = (i / 9 + rnd() * 0.08) * c.width;
-      const cy = c.height * (0.12 + rnd() * 0.36);
-      const size = 38 + rnd() * 46;
-      const wide = 2.2 + rnd() * 2;
-      for (let k = 0; k < 30; k++) {
-        const u = rnd() * 2 - 1;
-        const r = size * (0.8 + rnd() * 0.6) * (1 - 0.4 * Math.abs(u));
-        puff(cx + u * size * wide, cy - rnd() * size * 0.45 * (1 - Math.abs(u)), r, 0.07 + rnd() * 0.05);
-      }
+  const puff = (x: number, y: number, r: number, alpha: number) => {
+    for (const dx of [-c.width, 0, c.width]) {
+      const rg = g.createRadialGradient(x + dx, y, 0, x + dx, y, r);
+      rg.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+      rg.addColorStop(0.55, `rgba(255, 255, 255, ${alpha * 0.6})`);
+      rg.addColorStop(1, "rgba(255, 255, 255, 0)");
+      g.fillStyle = rg;
+      g.fillRect(x + dx - r, y - r, r * 2, r * 2);
+    }
+  };
+  for (let i = 0; i < 9; i++) {
+    const cx = (i / 9 + rnd() * 0.08) * c.width;
+    const cy = c.height * (0.12 + rnd() * 0.36);
+    const size = 38 + rnd() * 46;
+    const wide = 2.2 + rnd() * 2;
+    for (let k = 0; k < 30; k++) {
+      const u = rnd() * 2 - 1;
+      const r = size * (0.8 + rnd() * 0.6) * (1 - 0.4 * Math.abs(u));
+      puff(cx + u * size * wide, cy - rnd() * size * 0.45 * (1 - Math.abs(u)), r, 0.07 + rnd() * 0.05);
     }
   }
-  // dither: ±1 level of noise hides the steps an 8-bit fade would show
-  const img = g.getImageData(0, 0, c.width, c.height);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const n = rnd() * 2 - 1;
-    img.data[i] += n;
-    img.data[i + 1] += n;
-    img.data[i + 2] += n;
-  }
-  g.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.colorSpace = THREE.NoColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   return tex;
+}
+
+/** The sky, drawn behind everything by the GPU: an eased vertical fade computed for every
+ *  pixel, with fresh per-pixel dither, so the dark night sky shows no bands or lines. By day a
+ *  few soft clouds drift across it. */
+function skyMesh(top: string, horizon: string, clouds: boolean) {
+  const srgb = (hex: string) => {
+    const c = new THREE.Color(hex).convertLinearToSRGB();
+    return new THREE.Vector3(c.r, c.g, c.b);
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      top: { value: srgb(top) },
+      horizon: { value: srgb(horizon) },
+      clouds: { value: clouds ? cloudTexture() : null },
+      useClouds: { value: clouds ? 1 : 0 },
+      drift: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }`,
+    fragmentShader: `
+      uniform vec3 top; uniform vec3 horizon; uniform sampler2D clouds; uniform float useClouds; uniform float drift;
+      varying vec2 vUv;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      void main() {
+        float t = smoothstep(0.0, 1.0, 1.0 - vUv.y);
+        vec3 col = mix(top, horizon, t);
+        if (useClouds > 0.5) {
+          float a = texture2D(clouds, vec2(vUv.x + drift, vUv.y)).a;
+          col = mix(col, vec3(1.0), a);
+        }
+        // triangular dither of about one 8-bit step: hides the steps of a slow, dark fade
+        float n = hash(gl_FragCoord.xy) + hash(gl_FragCoord.yx + 17.17) - 1.0;
+        gl_FragColor = vec4(col + n / 255.0, 1.0);
+      }`,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -1000;
+  return { mesh, drift: mat.uniforms.drift };
 }
 
 /** Stars as crisp points at infinity (they follow the camera), not pixels in a stretched image. */
@@ -138,29 +158,82 @@ function starField(radius: number) {
   return group;
 }
 
-/** Metal deck plating: a light square with a seam on two edges and a rivet in each corner.
- *  Tinted by the material colour, so one texture serves every surface. */
-let seamTex: THREE.CanvasTexture | null = null;
-function seams() {
-  if (seamTex) return seamTex;
+/** Living grass for the day map: rolling hills seen from above. Deep forest green in the
+ *  valleys, yellow-green on the sunlit slopes and a hint of pale mist on the highest tops.
+ *  Smooth and slow, never speckled. It tiles, so any size of ground can use it. */
+let meadowTex: THREE.CanvasTexture | null = null;
+function meadow() {
+  if (meadowTex) return meadowTex;
+  const N = 256;
+  const P = 4; // noise cells across one tile (the noise wraps, so the tile does too)
+  const hash = (x: number, y: number, m: number) => {
+    let h = (((x % m) + m) % m) * 374761393 + (((y % m) + m) % m) * 668265263;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+  };
+  const noise = (x: number, y: number, f: number) => {
+    const xs = x * f;
+    const ys = y * f;
+    const xi = Math.floor(xs);
+    const yi = Math.floor(ys);
+    const u = xs - xi;
+    const v = ys - yi;
+    const su = u * u * (3 - 2 * u);
+    const sv = v * v * (3 - 2 * v);
+    const h = (a: number, b: number) => hash(a, b, P * f); // f is whole, so the cells wrap
+    const a = h(xi, yi);
+    const b = h(xi + 1, yi);
+    const c = h(xi, yi + 1);
+    const d = h(xi + 1, yi + 1);
+    return a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv;
+  };
+  const height = (x: number, y: number) => noise(x, y, 1) * 0.7 + noise(x, y, 2) * 0.22 + noise(x, y, 4) * 0.08;
+  const stops: [number, THREE.Color][] = [
+    [0.0, new THREE.Color("#182d09")], // deep forest green, the valleys
+    [0.35, new THREE.Color("#2b5212")],
+    [0.62, new THREE.Color("#4d8a1e")],
+    [0.85, new THREE.Color("#86b532")], // sunlit yellow-green
+    [1.0, new THREE.Color("#c9dc8a")], // pale, misty tops
+  ];
+  const ramp = (k: number, out: THREE.Color) => {
+    k = Math.min(1, Math.max(0, k));
+    for (let i = 1; i < stops.length; i++) {
+      if (k <= stops[i][0]) {
+        const [k0, c0] = stops[i - 1];
+        const [k1, c1] = stops[i];
+        return out.copy(c0).lerp(c1, (k - k0) / (k1 - k0));
+      }
+    }
+    return out.copy(stops[stops.length - 1][1]);
+  };
   const c = document.createElement("canvas");
-  c.width = c.height = 64;
+  c.width = c.height = N;
   const g = c.getContext("2d")!;
-  g.fillStyle = "#ffffff";
-  g.fillRect(0, 0, 64, 64);
-  g.fillStyle = "rgba(0, 0, 0, 0.32)";
-  g.fillRect(0, 0, 64, 2);
-  g.fillRect(0, 0, 2, 64);
-  g.fillStyle = "rgba(255, 255, 255, 0.0)";
-  g.fillStyle = "rgba(0, 0, 0, 0.18)";
-  for (const [x, y] of [[6, 6], [58, 6], [6, 58], [58, 58]]) g.fillRect(x - 1, y - 1, 2, 2);
-  g.fillStyle = "rgba(0, 0, 0, 0.06)";
-  g.fillRect(31, 2, 1, 62);
-  seamTex = new THREE.CanvasTexture(c);
-  seamTex.wrapS = seamTex.wrapT = THREE.RepeatWrapping;
-  seamTex.colorSpace = THREE.SRGBColorSpace;
-  seamTex.anisotropy = 4;
-  return seamTex;
+  const img = g.createImageData(N, N);
+  const col = new THREE.Color();
+  const e = 1 / N;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const u = x / N;
+      const v = y / N;
+      const h = height(u * P, v * P);
+      // sun from the upper left: slopes that face it are lit, the far sides fall into shade
+      const slope = (height((u + e) * P, (v + e) * P) - h) * N * 0.5;
+      const k = 0.52 + (h - 0.5) * 0.6 - slope * 0.18;
+      ramp(k, col).convertLinearToSRGB();
+      const i = (y * N + x) * 4;
+      img.data[i] = col.r * 255;
+      img.data[i + 1] = col.g * 255;
+      img.data[i + 2] = col.b * 255;
+      img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  meadowTex = new THREE.CanvasTexture(c);
+  meadowTex.wrapS = meadowTex.wrapT = THREE.RepeatWrapping;
+  meadowTex.colorSpace = THREE.SRGBColorSpace;
+  meadowTex.anisotropy = 8;
+  return meadowTex;
 }
 
 /** Text painted flat on the ground, so it scales with the map and never piles up. */
@@ -239,7 +312,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const el = box.current!;
     const T = THEMES[theme];
     const sphere = shape === "sphere";
-    const bg = new THREE.Color(T.ground); // what dimmed things fade toward
+    const bg = new THREE.Color(T.fade ?? T.ground); // what dimmed things fade toward
     const ink = (hex: string) =>
       theme === "dark" ? new THREE.Color(hex).lerp(new THREE.Color("#ffffff"), 0.3) : new THREE.Color(hex).multiplyScalar(0.5);
 
@@ -251,8 +324,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     el.appendChild(layer);
 
     const scene = new THREE.Scene();
-    const sky = skyTexture(T.skyTop, T.skyHorizon, !T.station);
-    scene.background = sky;
+    const sky = skyMesh(T.skyTop, T.skyHorizon, !T.station);
+    scene.add(sky.mesh);
     scene.add(new THREE.HemisphereLight("#fffaf0", theme === "dark" ? "#2a2620" : "#b9b4a6", theme === "dark" ? 1.6 : 1.85));
 
     // ---- geometry of the ground: flat board or a globe ----------------------------------------
@@ -418,12 +491,13 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const pickable: THREE.Object3D[] = [];
     const plane = (x: number, z: number, w: number, d: number, y: number, color: THREE.Color, plated = false) => {
       const mat = new THREE.MeshBasicMaterial({ color });
-      if (plated && T.station) {
-        // the station's deck: plating seams every 6 units
-        const t = seams().clone();
-        t.needsUpdate = true;
-        t.repeat.set(w / 6, d / 6);
-        mat.map = t;
+      if (plated && !T.station) {
+        // living grass: one tile of hills every 90 units, tinted by the plane's own colour
+        const tex = meadow().clone();
+        tex.needsUpdate = true;
+        tex.repeat.set(w / 90, d / 90);
+        tex.offset.set(x / 90, z / 90); // neighbouring planes line up
+        mat.map = tex;
       }
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
       m.rotation.x = -Math.PI / 2;
@@ -435,7 +509,9 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     if (sphere) {
       const globe = new THREE.Mesh(
         new THREE.SphereGeometry(R + Y.ground, 128, 96),
-        new THREE.MeshLambertMaterial({ color: T.ocean }),
+        T.station
+          ? new THREE.MeshBasicMaterial({ color: "#000000" }) // vanta black: no light comes back
+          : new THREE.MeshLambertMaterial({ color: T.ocean }),
       );
       globe.position.copy(centre);
       scene.add(globe);
@@ -486,7 +562,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     for (const c of map.cities) {
       // on the globe, outside libraries wait greyed out on the far side until switched on
       const asleep = c.external && !libraries;
-      const plot = plane(c.x, c.z, c.w, c.d, Y.plot, new THREE.Color(c.external ? T.yard : T.paving), true);
+      const plot = plane(c.x, c.z, c.w, c.d, Y.plot, new THREE.Color(c.external ? T.yard : T.paving));
       if (asleep) (plot.material as THREE.MeshBasicMaterial).color.lerp(bg, 0.5);
       plot.userData = { select: { kind: "node", id: c.id } };
       pickable.push(plot);
@@ -1130,7 +1206,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       // dashes run slowly from caller to callee
       for (const m of flowMats) m.dashOffset -= dt * 1.2;
       // the clouds drift, very slowly; the stars stay at infinity
-      if (!T.station) sky.offset.x = (sky.offset.x + dt * 0.0025) % 1;
+      if (!T.station) sky.drift.value = (sky.drift.value + dt * 0.0025) % 1;
       if (stars) stars.position.copy(camera.position);
       controls.update();
       renderer.render(scene, camera);
