@@ -294,10 +294,10 @@ function moveCity(c: City, x: number, z: number) {
 
 // No reds or oranges: those are kept for security findings (red) and bugs (orange).
 const PALETTE = [
-  // earthy and still easy to tell apart: moss, slate blue, ochre, heather, pine, clay,
-  // steel, wheat, bark, teal, olive, dusk blue
-  "#5f7f34", "#4f7390", "#ad7a2f", "#76608a", "#3f6b55", "#9c5e3c",
-  "#5a7a88", "#9a8a4a", "#6e5640", "#4c827a", "#7d8a3e", "#5d6b95",
+  // a small, muted set so the map reads as one piece: ink blue, olive, ochre, plum, pine,
+  // slate, umber, steel teal, charcoal
+  "#2f4a66", "#5b6330", "#86692c", "#5a4258", "#35524a",
+  "#4a5866", "#6a5040", "#3f5f63", "#3b3f44",
 ];
 
 /** District colours are kept apart from the first city colours so a plate reads as a group. */
@@ -308,7 +308,7 @@ export function districtColor(i: number): string {
 
 /** Step through darker and lighter versions of a hue so neighbouring cities differ. */
 function shade(hex: string, i: number): string {
-  const steps = [0, -0.18, 0.16, -0.32, 0.3, -0.1, 0.08];
+  const steps = [0, -0.12, 0.1, -0.2, 0.16, -0.06, 0.05];
   const k = steps[i % steps.length];
   const n = parseInt(hex.slice(1), 16);
   const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) =>

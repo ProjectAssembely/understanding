@@ -653,3 +653,13 @@ html[data-theme="light"] .toolbar {
 html[data-theme="light"] .stage > .nav-open, html[data-theme="light"] .layers .layer:not(.on) { color: #ffffff; text-shadow: 0 1px 3px rgb(0 0 0 / 0.45); }
 html[data-theme="light"] .stage > .nav-open .burger { filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.45)); }
 html[data-theme="light"] .stage > .nav-open:hover, html[data-theme="light"] .layers .layer:not(.on):hover { color: #ffffff; text-shadow: 0 1px 4px rgb(0 0 0 / 0.7); }
+
+/* signs: solid boards with nearly square corners, a quiet edge and a firm post */
+.lbl.city, .lbl.district {
+  border-radius: 2px; background: var(--c); color: #f5efe4; text-shadow: none;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 1px 0 rgb(0 0 0 / 0.25), 0 3px 8px rgb(20 15 10 / 0.22);
+}
+.lbl.city { padding: 3px 10px; }
+.lbl.district { padding: 4px 12px; background: color-mix(in srgb, var(--c) 92%, black); }
+.lbl.city::after, .lbl.district::after { border-radius: 0; width: 3px; background: color-mix(in srgb, var(--c) 60%, #1e1a16); }
+.lbl.bldg { border-radius: 2px; }
