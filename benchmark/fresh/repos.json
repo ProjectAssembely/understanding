@@ -1,0 +1,34 @@
+[
+  {
+    "name": "rich",
+    "url": "https://github.com/Textualize/rich",
+    "commit": "3a109ccdffe5b2d0e30684a304fbd388e99ce57b",
+    "kind": "terminal formatting library",
+    "sample": "rich/",
+    "split": "dev"
+  },
+  {
+    "name": "jinja",
+    "url": "https://github.com/pallets/jinja",
+    "commit": "5ef70112a1ff19c05324ff889dd30405b1002044",
+    "kind": "template engine",
+    "sample": "src/jinja2/",
+    "split": "dev"
+  },
+  {
+    "name": "marshmallow",
+    "url": "https://github.com/marshmallow-code/marshmallow",
+    "commit": "567dfde1763c0bf84434f0fc180e6eed4f2c6801",
+    "kind": "serialization library",
+    "sample": "src/marshmallow/",
+    "split": "test"
+  },
+  {
+    "name": "tqdm",
+    "url": "https://github.com/tqdm/tqdm",
+    "commit": "9cf5a12b1f955468a17f0ba3c59092b23e4258ac",
+    "kind": "progress bars and CLI",
+    "sample": "tqdm/",
+    "split": "test"
+  }
+]
