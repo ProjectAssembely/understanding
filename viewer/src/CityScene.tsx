@@ -310,6 +310,59 @@ function groundText(text: string, maxW: number, maxH: number, color: string, wei
   return mesh;
 }
 
+/** A rare visitor far off in the sky: a tiny bird by day (two wing poses), a small ship by
+ *  night. Drawn small and soft so it reads as background, never as something to look at. */
+function skyVisitor(night: boolean) {
+  const frames = [0, 1].map((f) => {
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 32;
+    const g = c.getContext("2d")!;
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    if (night) {
+      // a slim ship: a hull, a fin and one dim engine light
+      g.fillStyle = "#aeb8c8";
+      g.beginPath();
+      g.moveTo(8, 17);
+      g.lineTo(46, 13);
+      g.lineTo(58, 16);
+      g.lineTo(46, 19);
+      g.closePath();
+      g.fill();
+      g.beginPath();
+      g.moveTo(14, 16);
+      g.lineTo(22, 8);
+      g.lineTo(26, 15);
+      g.fill();
+      g.fillStyle = f ? "#ffd9a0" : "#ffc778";
+      g.beginPath();
+      g.arc(8, 17, 2.4, 0, Math.PI * 2);
+      g.fill();
+    } else {
+      // a bird as two soft curves, wings up or level
+      g.strokeStyle = "#3a4450";
+      g.lineWidth = 3;
+      const lift = f ? -9 : -2;
+      g.beginPath();
+      g.moveTo(10, 18 + lift * 0.3);
+      g.quadraticCurveTo(20, 16 + lift, 32, 19);
+      g.quadraticCurveTo(44, 16 + lift, 54, 18 + lift * 0.3);
+      g.stroke();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  });
+  const mat = new THREE.MeshBasicMaterial({ map: frames[0], transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.5), mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -899;
+  mesh.visible = false;
+  mesh.userData.frames = frames;
+  return mesh;
+}
+
 /** The name in the sky: one soft, rounded word, very faint, only seen when you look up. The
  *  person's own Qurova is used when installed; the page bundles Comfortaa Bold (OFL), the
  *  closest open look. Drawn again once the font has loaded. */
@@ -450,6 +503,15 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const skyWord = skyTitle("Understanding", theme === "dark" ? "#c9d6e6" : "#ffffff", theme === "dark" ? 0.13 : 0.24);
     let skyYaw: number | null = null;
     scene.add(skyWord);
+    // very rarely something crosses the far sky: a bird by day, a ship by night. Never when the
+    // person has asked their system for less motion.
+    const visitor = skyVisitor(theme === "dark");
+    scene.add(visitor);
+    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const nextVisit = () => 180 + Math.random() * 240; // every 3 to 7 minutes
+    // "#visit" in the address shows one straight away, for checking how it looks
+    let visitIn = location.hash.includes("visit") ? 1 : 60 + Math.random() * 120;
+    let visit: { t: number; dur: number; from: number; dir: number; el: number } | null = null;
     const skyFwd = new THREE.Vector3();
     scene.add(new THREE.HemisphereLight("#fffaf0", theme === "dark" ? "#2a2620" : "#b9b4a6", theme === "dark" ? 1.6 : 1.85));
 
@@ -1542,6 +1604,48 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         // invisible while you look at the map, fully there (still faint) once you look up
         const k = THREE.MathUtils.smoothstep(pitch, THREE.MathUtils.degToRad(-22), THREE.MathUtils.degToRad(-6));
         (skyWord.material as THREE.MeshBasicMaterial).opacity = (skyWord.userData.full as number) * k;
+
+        // the visitor: across about 50 degrees of sky in 30 to 40 seconds, just above the
+        // horizon, easing in and out of sight
+        if (!calm) {
+          if (!visit) {
+            visitIn -= dt;
+            if (visitIn <= 0) {
+              const dir = Math.random() < 0.5 ? 1 : -1;
+              visit = { t: 0, dur: 30 + Math.random() * 10, from: yaw - dir * 0.45, dir, el: THREE.MathUtils.degToRad(3 + Math.random() * 5) };
+              visitor.visible = true;
+            }
+          } else {
+            visit.t += dt;
+            const u = visit.t / visit.dur;
+            if (u >= 1) {
+              visit = null;
+              visitor.visible = false;
+              visitIn = nextVisit();
+            } else {
+              const a = visit.from + visit.dir * 0.9 * u;
+              const bob = Math.sin(visit.t * 0.9) * THREE.MathUtils.degToRad(0.3);
+              const VD = span * 5;
+              visitor.position.set(
+                camera.position.x + VD * Math.cos(visit.el + bob) * Math.sin(a),
+                camera.position.y + VD * Math.sin(visit.el + bob),
+                camera.position.z + VD * Math.cos(visit.el + bob) * Math.cos(a),
+              );
+              const size = VD * 0.018;
+              visitor.scale.set(size * visit.dir, size, 1);
+              visitor.lookAt(camera.position);
+              const vm = visitor.material as THREE.MeshBasicMaterial;
+              const frames = visitor.userData.frames as THREE.Texture[];
+              // a slow wingbeat by day, a gentle engine glow by night
+              const want = frames[Math.floor(visit.t * 2.2) % 2];
+              if (vm.map !== want) {
+                vm.map = want;
+                vm.needsUpdate = true;
+              }
+              vm.opacity = (theme === "dark" ? 0.55 : 0.5) * Math.min(1, u * 6, (1 - u) * 6);
+            }
+          }
+        }
       }
       controls.update();
       renderer.render(scene, camera);
