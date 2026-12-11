@@ -1,9 +1,25 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { buildCityMap } from "./city";
 import { CityScene, type Selection } from "./CityScene";
 import { Details } from "./Details";
-import { buildIndex, search, type ViewEdge } from "./model";
+import { buildIndex, search } from "./model";
+import type { Shape, ThemeName } from "./theme";
 import type { Analysis, EdgeKind } from "./types";
+
+const saved = (k: string, fallback: string) => {
+  try {
+    return localStorage.getItem(k) ?? fallback;
+  } catch {
+    return fallback; // file:// pages may refuse storage
+  }
+};
+const save = (k: string, v: string) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    /* ignore */
+  }
+};
 
 export function App({ analysis }: { analysis: Analysis }) {
   const index = useMemo(() => buildIndex(analysis), [analysis]);
@@ -12,6 +28,16 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [selection, setSelection] = useState<Selection>(null);
   const [fly, setFly] = useState<{ to: string; n: number } | null>(null);
   const [query, setQuery] = useState("");
+  const [theme, setTheme] = useState<ThemeName>(() => (saved("understanding.theme", "dark") === "light" ? "light" : "dark"));
+  const [shape, setShape] = useState<Shape>(() => (saved("understanding.shape", "flat") === "sphere" ? "sphere" : "flat"));
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    save("understanding.theme", theme);
+  }, [theme]);
+  useEffect(() => {
+    save("understanding.shape", shape);
+  }, [shape]);
 
   const map = useMemo(() => {
     const kinds = new Set<EdgeKind>(["calls"]);
@@ -22,18 +48,15 @@ export function App({ analysis }: { analysis: Analysis }) {
   const results = useMemo(() => search(index, query), [index, query]);
   const flyTo = (to: string) => setFly((f) => ({ to, n: (f?.n ?? 0) + 1 }));
 
+  const select = (s: Selection, andFly = false) => {
+    if (s?.kind === "node" && index.byId.get(s.id)?.kind === "external") setShowExternal(true);
+    setSelection(s);
+    if (andFly) flyTo(s && s.kind !== "road" ? s.id : "home");
+  };
   const go = (id: string) => {
-    if (index.byId.get(id)?.kind === "external") setShowExternal(true);
-    setSelection({ kind: "node", id });
-    flyTo(id);
+    select({ kind: "node", id }, true);
     setQuery("");
   };
-
-  let edge: ViewEdge | null = null;
-  if (selection?.kind === "road") {
-    const r = map.roads.find((x) => x.id === selection.id);
-    if (r) edge = { id: r.id, source: r.source, target: r.target, kind: r.kind, edges: r.edges, allLikely: r.likely };
-  }
 
   return (
     <div className="app">
@@ -65,17 +88,17 @@ export function App({ analysis }: { analysis: Analysis }) {
           <input type="checkbox" checked={showExternal} onChange={(e) => setShowExternal(e.target.checked)} />{" "}
           outside libraries
         </label>
+        <div className="seg" role="group" aria-label="Map shape">
+          <button className={shape === "flat" ? "on" : ""} onClick={() => setShape("flat")}>Flat</button>
+          <button className={shape === "sphere" ? "on" : ""} onClick={() => setShape("sphere")}>Sphere</button>
+        </div>
         <button onClick={() => flyTo("home")}>Reset view</button>
         <button onClick={() => flyTo("top")}>Top view</button>
+        <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light" : "Dark"} mode</button>
       </header>
       <main>
-        <CityScene map={map} index={index} selection={selection} fly={fly} onSelect={setSelection} />
-        <Details
-          index={index}
-          selected={selection?.kind === "node" ? selection.id : null}
-          edge={edge}
-          onGo={go}
-        />
+        <CityScene map={map} index={index} selection={selection} fly={fly} onSelect={(s) => select(s)} theme={theme} shape={shape} />
+        <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} />
       </main>
     </div>
   );

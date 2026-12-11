@@ -104,3 +104,19 @@ describe("helpers", () => {
     expect(shortName(node("pkg.b", "module", null))).toBe("b");
   });
 });
+
+import { topicGroups, words } from "./describe";
+describe("topic groups", () => {
+  it("splits identifiers into words without noise", () => {
+    expect(words("test_HTTP_302_ALLOW_REDIRECT_GET")).toEqual(["http", "allow", "redirect"]);
+    expect(words("getAdapterPrefix")).toEqual(["adapter", "prefix"]);
+  });
+  it("groups members by their most shared word and leaves small sets whole", () => {
+    const names = ["cookie_a", "cookie_b", "cookie_c", "redirect_a", "redirect_b", "redirect_c", "x1", "y1", "z1", "w1", "v1", "u1", "t1"];
+    const groups = new Map(topicGroups(names.map((n) => ({ id: n, name: n }))));
+    expect(groups.get("cookie")).toEqual(["cookie_a", "cookie_b", "cookie_c"]);
+    expect(groups.get("redirect")).toHaveLength(3);
+    expect([...groups.keys()].at(-1)).toBe("other");
+    expect(topicGroups([{ id: "a", name: "a" }])).toEqual([["", ["a"]]]);
+  });
+});

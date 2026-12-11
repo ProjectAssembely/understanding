@@ -1,70 +1,34 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
-import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { callPath, CITY_NAME, LANE, type CityMap, type Pt, type Road } from "./city";
+import { Line2 } from "three/examples/jsm/lines/Line2.js";
+import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { TessellateModifier } from "three/examples/jsm/modifiers/TessellateModifier.js";
+import { callPath, type City, type CityMap, type Pt, type Road } from "./city";
 import type { Index } from "./model";
+import { THEMES, type Shape, type ThemeName } from "./theme";
 
-export type Selection = { kind: "node"; id: string } | { kind: "road"; id: string } | null;
+export type Selection =
+  | { kind: "node"; id: string }
+  | { kind: "road"; id: string }
+  | { kind: "district"; id: string }
+  | null;
 
 interface Props {
   map: CityMap;
   index: Index;
   selection: Selection;
-  /** Bumped to fly the camera: a node id (building or city), or "home" / "top". */
+  /** Bumped to fly the camera: a node id (building or city), a district, or "home" / "top". */
   fly: { to: string; n: number } | null;
   onSelect: (s: Selection) => void;
+  theme: ThemeName;
+  shape: Shape;
 }
 
-const OUT_COLOR = new THREE.Color("#1d4ed8");
-const IN_COLOR = new THREE.Color("#c2410c");
-
-function tint(hex: string, amount: number) {
-  return new THREE.Color(hex).lerp(new THREE.Color("#ffffff"), amount);
-}
-
-/** A flat ribbon along a right-angle polyline, `y` above the ground. */
-function ribbon(points: Pt[], width: number, y: number): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const idx: number[] = [];
-  const hw = width / 2;
-  for (let i = 1; i < points.length; i++) {
-    const [x0, z0] = points[i - 1];
-    const [x1, z1] = points[i];
-    const len = Math.hypot(x1 - x0, z1 - z0) || 1;
-    const nx = -(z1 - z0) / len;
-    const nz = (x1 - x0) / len;
-    // extend each segment by half a width so corners join without gaps
-    const ex = ((x1 - x0) / len) * hw;
-    const ez = ((z1 - z0) / len) * hw;
-    const a = [x0 - ex, z0 - ez];
-    const b = [x1 + ex, z1 + ez];
-    const base = pos.length / 3;
-    pos.push(a[0] + nx * hw, y, a[1] + nz * hw, a[0] - nx * hw, y, a[1] - nz * hw);
-    pos.push(b[0] + nx * hw, y, b[1] + nz * hw, b[0] - nx * hw, y, b[1] - nz * hw);
-    idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
-
-function arrowAt(points: Pt[], color: THREE.Color, y: number, size: number) {
-  const [x0, z0] = points[points.length - 2];
-  const [x1, z1] = points[points.length - 1];
-  const cone = new THREE.Mesh(
-    new THREE.ConeGeometry(size, size * 2.2, 10),
-    new THREE.MeshBasicMaterial({ color }),
-  );
-  cone.position.set(x1, y, z1);
-  // cones point up (+y); turn it to point along the last segment
-  const dir = new THREE.Vector3(x1 - x0, 0, z1 - z0).normalize();
-  cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-  cone.position.addScaledVector(dir, -size);
-  return cone;
-}
+// heights of the flat layers, low to high; the depth buffer is logarithmic so these small
+// gaps stay apart at any zoom and nothing flickers
+const Y = { ground: -0.03, plate: 0, street: 0.01, plot: 0.03, road: 0.05, block: 0.06, text: 0.075, base: 0.08, flow: 0.18 };
 
 /** Text painted flat on the ground, so it scales with the map and never piles up. */
 function groundText(text: string, maxW: number, maxH: number, color: string, weight = 600) {
@@ -102,14 +66,18 @@ function groundText(text: string, maxW: number, maxH: number, color: string, wei
   return mesh;
 }
 
-function label(text: string, cls: string) {
-  const div = document.createElement("div");
-  div.className = `lbl ${cls}`;
-  div.textContent = text; // repo text is never parsed as HTML
-  return new CSS2DObject(div);
+/** A screen-space label: always the same size on screen, placed so labels never overlap. */
+interface Lab {
+  el: HTMLDivElement;
+  at: THREE.Vector3;
+  normal: THREE.Vector3;
+  pri: number;
+  on: boolean;
+  w: number;
+  h: number;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
@@ -117,48 +85,80 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
   } | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
 
   useEffect(() => {
     const el = box.current!;
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const T = THEMES[theme];
+    const sphere = shape === "sphere";
+    const bg = new THREE.Color(T.background);
+    const fade = (hex: string, k: number) => new THREE.Color(hex).lerp(bg, k);
+    const ink = (hex: string) =>
+      theme === "dark" ? new THREE.Color(hex).lerp(new THREE.Color("#ffffff"), 0.3) : new THREE.Color(hex).multiplyScalar(0.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     el.appendChild(renderer.domElement);
-    const labels = new CSS2DRenderer();
-    labels.domElement.className = "labels";
-    el.appendChild(labels.domElement);
+    const layer = document.createElement("div");
+    layer.className = "labels";
+    el.appendChild(layer);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#eef1f5");
-    scene.add(new THREE.HemisphereLight("#ffffff", "#b8c2cc", 2.2));
-    const sun = new THREE.DirectionalLight("#ffffff", 1.6);
-    sun.position.set(-0.6, 1, 0.35);
-    scene.add(sun);
+    scene.background = bg.clone();
+    scene.add(new THREE.HemisphereLight("#ffffff", theme === "dark" ? "#1e293b" : "#b8c2cc", theme === "dark" ? 1.7 : 2.2));
 
+    // ---- geometry of the ground: flat board or a globe ----------------------------------------
     const cx = map.width / 2;
     const cz = map.depth / 2;
     const span = Math.max(map.width, map.depth, 20);
+    const R = span / 2.6; // the map covers about 150 degrees of the globe
+    const centre = sphere ? new THREE.Vector3(cx, -R, cz) : new THREE.Vector3(cx, 0, cz);
+    /** Flat map coordinates (x east, y up, z south) to the scene: identity, or onto the globe. */
+    const W = (x: number, y: number, z: number) => {
+      if (!sphere) return new THREE.Vector3(x, y, z);
+      const lon = (x - cx) / R;
+      const lat = (z - cz) / R;
+      const r = R + y;
+      return new THREE.Vector3(
+        cx + r * Math.cos(lat) * Math.sin(lon),
+        -R + r * Math.cos(lat) * Math.cos(lon),
+        cz + r * Math.sin(lat),
+      );
+    };
+    const normalAt = (x: number, z: number) =>
+      sphere ? W(x, 0, z).sub(centre).normalize() : new THREE.Vector3(0, 1, 0);
+
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, span * 20);
+    scene.add(camera);
+    const sun = new THREE.DirectionalLight("#ffffff", theme === "dark" ? 1.3 : 1.6);
+    sun.position.set(-0.5, 0.8, 0.4); // relative to the camera, so the side in view is lit
+    camera.add(sun);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.maxPolarAngle = Math.PI * 0.47;
+    controls.maxPolarAngle = sphere ? Math.PI : Math.PI * 0.47;
     controls.screenSpacePanning = false;
-    // Fit the whole map in the canvas (not the window: the sidebar takes part of it),
-    // looking down at 50 degrees, orbiting the centre of the map.
-    const homeDir = new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(50)), Math.cos(THREE.MathUtils.degToRad(50)));
-    // Find, by bisection, the nearest distance at which all four corners of the map
-    // (plus a margin) project inside the canvas. Perspective makes the near edge larger
-    // than the far one, so a formula on width and depth alone cuts the near corners off.
+
+    const homeDir = sphere
+      ? new THREE.Vector3(0, 0.94, 0.34).normalize()
+      : new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(50)), Math.cos(THREE.MathUtils.degToRad(50)));
+    // Nearest distance at which the whole map (plus a margin) fits inside the canvas, found by
+    // bisection on a scratch camera; perspective makes the near edge larger than the far one.
     const fitDistance = () => {
-      // a scratch camera, so measuring never moves the real one
       const cam = camera.clone();
       cam.aspect = el.clientWidth / Math.max(el.clientHeight, 1);
+      if (sphere) {
+        const vf = THREE.MathUtils.degToRad(cam.fov) / 2;
+        const hf = Math.atan(Math.tan(vf) * cam.aspect);
+        return (R + 3) / Math.sin(Math.min(vf, hf)) * 1.02;
+      }
       const m = 1.5;
       const corners = [
         [-m, -m], [map.width + m, -m], [-m, map.depth + m], [map.width + m, map.depth + m],
       ].map(([x, z]) => new THREE.Vector3(x, 0, z));
       const fits = (d: number) => {
-        cam.position.set(cx, 0, cz).addScaledVector(homeDir, d);
-        cam.lookAt(cx, 0, cz);
+        cam.position.copy(centre).addScaledVector(homeDir, d);
+        cam.lookAt(centre);
         cam.updateMatrixWorld();
         cam.updateProjectionMatrix();
         return corners.every((c) => {
@@ -176,136 +176,307 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
       return hi;
     };
     const home = () => {
-      controls.target.set(cx, 0, cz);
-      camera.position.copy(controls.target).addScaledVector(homeDir, fitDistance());
+      controls.target.copy(centre);
+      const d = fitDistance();
+      camera.position.copy(centre).addScaledVector(homeDir, d);
     };
 
-    // ground and streets
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(map.width + 40, map.depth + 40),
-      new THREE.MeshLambertMaterial({ color: "#e3e8ed" }),
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set(cx, -0.02, cz);
-    scene.add(ground);
+    // ---- lines: constant width on screen, so they never shimmer when zooming -----------------
+    const lineMats = new Set<LineMaterial>();
+    const linePoints = (pts: Pt[], y: number) => {
+      const out: number[] = [];
+      const push = (x: number, z: number) => {
+        const v = W(x, y, z);
+        out.push(v.x, v.y, v.z);
+      };
+      push(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) {
+        const [x0, z0] = pts[i - 1];
+        const [x1, z1] = pts[i];
+        const steps = sphere ? Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.8)) : 1;
+        for (let k = 1; k <= steps; k++) push(x0 + ((x1 - x0) * k) / steps, z0 + ((z1 - z0) * k) / steps);
+      }
+      return out;
+    };
+    const line = (pts: Pt[], y: number, color: THREE.Color, px: number, dashed = false) => {
+      const g = new LineGeometry();
+      g.setPositions(linePoints(pts, y));
+      const m = new LineMaterial({
+        color: color.clone(),
+        linewidth: px,
+        worldUnits: false,
+        dashed,
+        dashSize: 1.1,
+        gapSize: 0.7,
+      });
+      m.resolution.set(el.clientWidth, el.clientHeight);
+      lineMats.add(m);
+      const l = new Line2(g, m);
+      l.computeLineDistances();
+      return l;
+    };
+    const rect = (x: number, z: number, w: number, d: number): Pt[] => [[x, z], [x + w, z], [x + w, z + d], [x, z + d], [x, z]];
+
+    /** An arrowhead at the end of a path, pointing along its last step. */
+    const arrowAt = (pts: Pt[], y: number, color: THREE.Color, size: number) => {
+      const [x0, z0] = pts[pts.length - 2];
+      const [x1, z1] = pts[pts.length - 1];
+      const len = Math.hypot(x1 - x0, z1 - z0) || 1;
+      const back = Math.min(len, size * 2);
+      const tip = W(x1, y, z1);
+      const tail = W(x1 - ((x1 - x0) / len) * back, y, z1 - ((z1 - z0) / len) * back);
+      const dir = tip.clone().sub(tail).normalize();
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(size, size * 2.2, 12), new THREE.MeshBasicMaterial({ color }));
+      cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      cone.position.copy(tip).addScaledVector(dir, -size * 1.1);
+      return cone;
+    };
+
+    // ---- the static map, built flat and then bent onto the globe if asked ---------------------
+    const world = new THREE.Group();
+    scene.add(world);
+    const pickable: THREE.Object3D[] = [];
+    const plane = (x: number, z: number, w: number, d: number, y: number, color: THREE.Color) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x + w / 2, y, z + d / 2);
+      world.add(m);
+      return m;
+    };
+
+    if (sphere) {
+      const globe = new THREE.Mesh(
+        new THREE.SphereGeometry(R + Y.ground, 128, 96),
+        new THREE.MeshLambertMaterial({ color: T.ocean }),
+      );
+      globe.position.copy(centre);
+      scene.add(globe);
+    } else {
+      plane(-20, -20, map.width + 40, map.depth + 40, Y.ground, new THREE.Color(T.ground));
+    }
     for (const s of map.streets) {
       const len = s.to - s.from;
-      const g = new THREE.PlaneGeometry(s.axis === "h" ? len : s.width, s.axis === "h" ? s.width : len);
-      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: s.highway ? "#b9c2cc" : "#cfd6dd" }));
-      m.rotation.x = -Math.PI / 2;
-      if (s.axis === "h") m.position.set((s.from + s.to) / 2, 0, s.at);
-      else m.position.set(s.at, 0, (s.from + s.to) / 2);
-      scene.add(m);
+      const color = new THREE.Color(s.highway ? T.highway : T.street);
+      if (s.axis === "h") plane(s.from, s.at - s.width / 2, len, s.width, Y.street, color);
+      else plane(s.at - s.width / 2, s.from, s.width, len, Y.street, color);
     }
+    const outlines: THREE.Object3D[] = [];
     for (const d of map.districts) {
-      const plate = new THREE.Mesh(
-        new THREE.PlaneGeometry(d.w, d.d),
-        new THREE.MeshLambertMaterial({ color: tint(d.color, 0.86) }),
-      );
-      plate.rotation.x = -Math.PI / 2;
-      plate.position.set(d.x + d.w / 2, 0.005, d.z + d.d / 2);
-      scene.add(plate);
-      const name = groundText(d.name, d.w, 2.6, tint(d.color, -0.0).multiplyScalar(0.7).getStyle(), 700);
-      const [w] = name.userData.size as [number, number];
-      name.position.set(d.x + w / 2 + 0.4, 0.02, d.labelZ);
-      scene.add(name);
+      const plate = plane(d.x, d.z, d.w, d.d, Y.plate, fade(d.color, T.plateFade));
+      plate.userData = { select: { kind: "district", id: d.id } };
+      pickable.push(plate);
+      outlines.push(line(rect(d.x, d.z, d.w, d.d), Y.plate + 0.005, new THREE.Color(d.color), 2));
     }
     const ext = map.cities.filter((c) => c.external);
     if (ext.length) {
       const minX = Math.min(...ext.map((c) => c.x));
       const maxX = Math.max(...ext.map((c) => c.x + c.w));
       const minZ = Math.min(...ext.map((c) => c.z));
-      const name = groundText("outside libraries", maxX - minX, 1.8, "#52606d", 700);
+      const name = groundText("OUTSIDE LIBRARIES", maxX - minX, 1.8, theme === "dark" ? "#94a3b8" : "#52606d", 800);
       const [w] = name.userData.size as [number, number];
-      name.position.set(minX + w / 2, 0.02, Math.max(0.9, minZ - 1.6));
-      scene.add(name);
+      name.position.set(minX + w / 2, Y.text, Math.max(0.9, minZ - 1.6));
+      world.add(name);
     }
 
-    // cities, blocks, buildings
-    const pickable: THREE.Object3D[] = [];
     const buildingMesh = new Map<string, THREE.Mesh>();
-    const buildingLabels = new Map<string, CSS2DObject>();
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    const cityLabels: { city: City; at: [number, number] }[] = [];
     for (const c of map.cities) {
-      const plot = new THREE.Mesh(
-        unitBox,
-        new THREE.MeshLambertMaterial({ color: tint(c.color, c.external ? 0.6 : 0.42) }),
-      );
-      plot.scale.set(c.w, 0.12, c.d);
-      plot.position.set(c.x + c.w / 2, 0.06, c.z + c.d / 2);
+      const plot = plane(c.x, c.z, c.w, c.d, Y.plot, fade(c.external ? "#7b8794" : c.color, T.plotFade));
       plot.userData = { select: { kind: "node", id: c.id } };
-      scene.add(plot);
       pickable.push(plot);
-      const edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(unitBox),
-        new THREE.LineBasicMaterial({ color: c.color }),
-      );
-      edges.scale.copy(plot.scale);
-      edges.position.copy(plot.position);
-      scene.add(edges);
-      const cname = groundText(c.label, c.w - 0.4, c.external ? 1.2 : 1.7, new THREE.Color(c.color).multiplyScalar(0.55).getStyle(), 700);
-      cname.position.set(c.x + c.w / 2, 0.14, c.z + CITY_NAME / 2);
-      scene.add(cname);
+      outlines.push(line(rect(c.x, c.z, c.w, c.d), Y.plot + 0.005, new THREE.Color(c.external ? "#7b8794" : c.color), 1.3));
+      cityLabels.push({ city: c, at: [c.x + c.w / 2, c.z] });
 
       for (const b of c.blocks) {
-        const blk = new THREE.Mesh(unitBox, new THREE.MeshLambertMaterial({ color: tint(c.color, 0.5) }));
-        blk.scale.set(b.w, 0.1, b.d);
-        blk.position.set(b.x + b.w / 2, 0.17, b.z + b.d / 2);
+        const blk = plane(b.x, b.z, b.w, b.d, Y.block, fade(c.color, T.blockFade));
         blk.userData = { select: { kind: "node", id: b.id } };
-        scene.add(blk);
         pickable.push(blk);
-        const bname = groundText(b.name, b.w - 0.3, 0.62, new THREE.Color(c.color).multiplyScalar(0.45).getStyle(), 600);
-        bname.position.set(b.x + b.w / 2, 0.24, b.z + 0.42);
-        scene.add(bname);
+        const bname = groundText(b.name, b.w - 0.3, 0.62, ink(c.color).getStyle(), 600);
+        bname.position.set(b.x + b.w / 2, Y.text + 0.005, b.z + 0.42);
+        world.add(bname);
       }
       for (const b of c.buildings) {
-        const mat = new THREE.MeshLambertMaterial({ color: c.external ? "#aab4be" : c.color, transparent: true });
+        const mat = new THREE.MeshLambertMaterial({ color: c.external ? T.externalBuilding : c.color, transparent: true });
         const m = new THREE.Mesh(unitBox, mat);
         m.scale.set(b.w, b.h, b.d);
-        m.position.set(b.x, 0.22 + b.h / 2, b.z);
+        m.position.set(b.x, Y.base + b.h / 2, b.z);
         m.userData = { select: { kind: "node", id: b.id }, base: mat.color.clone() };
-        scene.add(m);
+        world.add(m);
         pickable.push(m);
         buildingMesh.set(b.id, m);
-        const bl = label(b.name, "bldg");
-        bl.position.set(b.x, 0.3 + b.h, b.z);
-        bl.visible = false;
-        scene.add(bl);
-        buildingLabels.set(b.id, bl);
       }
     }
 
-    // roads
-    const roadMeshes = new Map<string, THREE.Object3D[]>();
-    const maxCount = Math.max(1, ...map.roads.map((r) => r.edges.length));
-    const roadWidth = (r: Road) => Math.min(LANE * 0.8, 0.1 + (0.25 * Math.log2(1 + r.edges.length)) / Math.log2(1 + maxCount));
-    for (const r of map.roads) {
-      const color = new THREE.Color(r.kind === "imports" ? "#9f7aea" : r.color);
-      const mat = new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: r.likely ? 0.4 : 0.85,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(ribbon(r.points, roadWidth(r), 0.04), mat);
-      mesh.userData = { select: { kind: "road", id: r.id }, baseOpacity: mat.opacity };
-      const arrow = arrowAt(r.points, color, 0.06, 0.18);
-      arrow.userData = { baseOpacity: mat.opacity };
-      scene.add(mesh, arrow);
-      pickable.push(mesh);
-      roadMeshes.set(r.id, [mesh, arrow]);
+    if (sphere) {
+      // bake each mesh into world space, split large faces, then bend every vertex onto the globe
+      world.updateMatrixWorld(true);
+      const tess = new TessellateModifier(1.2, 40);
+      for (const o of [...world.children]) {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) continue;
+        let g = m.geometry.clone().applyMatrix4(m.matrixWorld);
+        g.computeBoundingBox();
+        const bb = g.boundingBox!;
+        if (Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) > 1.2) g = tess.modify(g);
+        const pos = g.getAttribute("position");
+        for (let i = 0; i < pos.count; i++) {
+          const v = W(pos.getX(i), pos.getY(i), pos.getZ(i));
+          pos.setXYZ(i, v.x, v.y, v.z);
+        }
+        g.computeVertexNormals();
+        g.computeBoundingSphere();
+        m.geometry = g;
+        m.position.set(0, 0, 0);
+        m.rotation.set(0, 0, 0);
+        m.scale.set(1, 1, 1);
+        m.updateMatrix();
+      }
     }
+    scene.add(...outlines);
 
-    // highlight layer for the selected building's own calls
+    // roads
+    const roadLines = new Map<string, Line2>();
+    const roadBase = new Map<string, THREE.Color>();
+    const maxCount = Math.max(1, ...map.roads.map((r) => r.edges.length));
+    const roadPx = (r: Road) => 1 + (2.6 * Math.log2(1 + r.edges.length)) / Math.log2(1 + maxCount);
+    for (const r of map.roads) {
+      let color = new THREE.Color(r.kind === "imports" ? "#a78bfa" : r.color);
+      if (r.likely) color = color.lerp(bg, 0.45);
+      const l = line(r.points, Y.road, color, roadPx(r));
+      l.userData = { select: { kind: "road", id: r.id } };
+      roadBase.set(r.id, color);
+      roadLines.set(r.id, l);
+      scene.add(l);
+    }
+    const roadList = [...roadLines.values()];
+
+    // ---- labels --------------------------------------------------------------------------------
+    const labs: Lab[] = [];
+    const makeLab = (text: string, cls: string, x: number, y: number, z: number, pri: number, color?: string): Lab => {
+      const div = document.createElement("div");
+      div.className = `lbl ${cls}`;
+      div.textContent = text; // repo text is never parsed as HTML
+      if (color) div.style.setProperty("--c", color);
+      div.style.display = "none";
+      layer.appendChild(div);
+      const lab = { el: div, at: W(x, y, z), normal: normalAt(x, z), pri, on: true, w: 0, h: 0 };
+      labs.push(lab);
+      return lab;
+    };
+    for (const d of map.districts) makeLab(d.name, "district", d.x + 4, 0.3, d.labelZ, 500, d.color);
+    for (const { city: c, at } of cityLabels) {
+      makeLab(c.label, c.external ? "city ext" : "city", at[0], 0.3, at[1], 10 + Math.min(80, (c.w * c.d) / 8), c.external ? "#94a3b8" : c.color);
+    }
+    const buildingLabs = new Map<string, Lab>();
+    const buildingLab = (id: string) => {
+      let lab = buildingLabs.get(id);
+      if (!lab) {
+        const b = map.buildingById.get(id);
+        if (!b) return null;
+        lab = makeLab(b.name, "bldg", b.x, Y.base + b.h + 0.2, b.z, 0);
+        buildingLabs.set(id, lab);
+      }
+      return lab;
+    };
+    const showBuildingLab = (id: string, role: "self" | "out" | "in", weight = 0) => {
+      const lab = buildingLab(id);
+      if (!lab) return;
+      lab.on = true;
+      lab.el.className = `lbl bldg ${role}`;
+      lab.pri = (role === "self" ? 1500 : 1000) + weight;
+    };
+
+    // place labels: highest priority first, each at the first spot around its anchor that is free
+    const tmp = new THREE.Vector3();
+    const layoutLabels = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      const taken: [number, number, number, number][] = [];
+      const free = (x: number, y: number, lw: number, lh: number) =>
+        x >= 0 && y >= 0 && x + lw <= w && y + lh <= h &&
+        !taken.some(([tx, ty, tw, th]) => x < tx + tw + 3 && tx < x + lw + 3 && y < ty + th + 2 && ty < y + lh + 2);
+      const order = labs.filter((l) => l.on).sort((a, b) => b.pri - a.pri);
+      for (const l of labs) if (!l.on) l.el.style.display = "none";
+      for (const l of order) {
+        if (sphere && tmp.copy(camera.position).sub(l.at).dot(l.normal) < 0) {
+          l.el.style.display = "none";
+          continue;
+        }
+        const p = tmp.copy(l.at).project(camera);
+        if (p.z > 1 || Math.abs(p.x) > 1.05 || Math.abs(p.y) > 1.05) {
+          l.el.style.display = "none";
+          continue;
+        }
+        const sx = ((p.x + 1) / 2) * w;
+        const sy = ((1 - p.y) / 2) * h;
+        if (!l.w) {
+          l.el.style.visibility = "hidden";
+          l.el.style.display = "block";
+          l.w = l.el.offsetWidth;
+          l.h = l.el.offsetHeight;
+          l.el.style.visibility = "";
+        }
+        const spots: [number, number][] = [
+          [sx - l.w / 2, sy - l.h - 4],
+          [sx - l.w / 2, sy + 4],
+          [sx + 6, sy - l.h / 2],
+          [sx - l.w - 6, sy - l.h / 2],
+          [sx - l.w / 2, sy - 2 * l.h - 6],
+          [sx - l.w / 2, sy + l.h + 6],
+        ];
+        const spot = spots.find(([x, y]) => free(x, y, l.w, l.h)) ?? (l.pri >= 3000 ? spots[0] : null);
+        if (!spot) {
+          l.el.style.display = "none";
+          continue;
+        }
+        taken.push([spot[0], spot[1], l.w, l.h]);
+        l.el.style.display = "block";
+        l.el.style.transform = `translate(${Math.round(spot[0])}px, ${Math.round(spot[1])}px)`;
+      }
+    };
+
+    // ---- selection: animated flows show which way calls travel ---------------------------------
     const highlight = new THREE.Group();
     scene.add(highlight);
+    const flowMats: LineMaterial[] = [];
+    const OUT = new THREE.Color(T.out);
+    const IN = new THREE.Color(T.in);
+    const SELF = new THREE.Color(T.self);
+    /** A path drawn as a soft wide band with bright dashes running from start to end. */
+    const flow = (pts: Pt[], color: THREE.Color, px: number, group = highlight) => {
+      const under = line(pts, Y.flow, color.clone().lerp(bg, 0.55), px * 2.4);
+      const top = line(pts, Y.flow + 0.01, color, px, true);
+      flowMats.push(top.material);
+      group.add(under, top, arrowAt(pts, Y.flow + 0.01, color, 0.32));
+    };
+    const clearGroup = (g: THREE.Group) => {
+      for (const o of g.children) {
+        const m = o as THREE.Mesh;
+        m.geometry.dispose();
+        const mat = m.material as THREE.Material;
+        if (mat instanceof LineMaterial) {
+          lineMats.delete(mat);
+          const i = flowMats.indexOf(mat);
+          if (i >= 0) flowMats.splice(i, 1);
+        }
+        mat.dispose();
+      }
+      g.clear();
+    };
+
+    const setRoads = (keep: ((id: string) => boolean) | null) => {
+      for (const [id, l] of roadLines) {
+        const base = roadBase.get(id)!;
+        l.material.color.copy(keep && !keep(id) ? base.clone().lerp(bg, T.dimFade) : base);
+      }
+    };
 
     let currentSelection: Selection = null;
     const setSelection = (s: Selection) => {
       currentSelection = s;
-      highlight.clear();
-      for (const lbl of buildingLabels.values()) lbl.visible = false;
+      clearGroup(highlight);
+      for (const l of buildingLabs.values()) l.on = false;
       for (const m of buildingMesh.values()) {
         const mat = m.material as THREE.MeshLambertMaterial;
         mat.color.copy(m.userData.base);
@@ -313,104 +484,160 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
         mat.opacity = 1;
         mat.depthWrite = true;
       }
-      // when one thing is selected, everything it doesn't touch turns to glass
       const glass = (keep: Set<string>) => {
         for (const [id, m] of buildingMesh) {
           if (keep.has(id)) continue;
           const mat = m.material as THREE.MeshLambertMaterial;
-          mat.opacity = 0.18;
+          mat.opacity = 0.16;
           mat.depthWrite = false;
         }
       };
-      const dimAll = (dim: boolean, keep?: Set<string>) => {
-        for (const [id, objs] of roadMeshes) {
-          for (const o of objs) {
-            const mat = (o as THREE.Mesh).material as THREE.MeshBasicMaterial;
-            mat.transparent = true;
-            mat.opacity = dim && !keep?.has(id) ? 0.08 : (o.userData.baseOpacity ?? 0.9);
-          }
-        }
+      const glow = (ids: Iterable<string>) => {
+        for (const id of ids) buildingMesh.get(id) && (buildingMesh.get(id)!.material as THREE.MeshLambertMaterial).emissive.copy(SELF).multiplyScalar(0.35);
       };
       if (!s) {
-        dimAll(false);
+        setRoads(null);
         return;
       }
+      const maxRoad = Math.max(1, ...map.roads.map((r) => r.edges.length));
+      const roadWidth = (n: number) => 2.5 + (3 * Math.log2(1 + n)) / Math.log2(1 + maxRoad);
+
       if (s.kind === "road") {
-        dimAll(true, new Set([s.id]));
         const r = map.roads.find((x) => x.id === s.id);
-        for (const e of r?.edges ?? []) {
-          for (const end of [e.source, e.target]) {
-            const b = map.buildingOf.get(end) ?? end;
-            buildingLabels.get(b)?.position && (buildingLabels.get(b)!.visible = true);
-          }
+        if (!r) return;
+        setRoads((id) => id === s.id);
+        flow(r.points, OUT, roadWidth(r.edges.length));
+        const ends = new Set<string>();
+        for (const e of r.edges) {
+          const a = map.buildingOf.get(e.source) ?? e.source;
+          const b = map.buildingOf.get(e.target) ?? e.target;
+          showBuildingLab(a, "self");
+          showBuildingLab(b, "out");
+          ends.add(a).add(b);
         }
+        glass(ends);
+        glow([...ends]);
         return;
       }
-      // a node: a building, a class block or a whole city
+
+      if (s.kind === "district") {
+        const inD = (cityId: string) => map.cityById.get(cityId)?.district === s.id;
+        const own = new Set<string>();
+        for (const c of map.cities) if (c.district === s.id) c.buildings.forEach((b) => own.add(b.id));
+        const touched = new Set<string>(own);
+        setRoads(() => false);
+        for (const r of map.roads) {
+          const out = inD(r.source) && !inD(r.target);
+          const inn = !inD(r.source) && inD(r.target);
+          if (!out && !inn) continue;
+          flow(r.points, out ? OUT : IN, roadWidth(r.edges.length));
+          for (const e of r.edges) touched.add(map.buildingOf.get(out ? e.target : e.source) ?? "");
+        }
+        glass(touched);
+        return;
+      }
+
+      // a node: a whole city, a class block or one building
       const id = s.id;
       const city = map.cityById.get(id);
-      const ownBuildings = new Set<string>();
-      if (city) city.buildings.forEach((b) => ownBuildings.add(b.id));
+      const own = new Set<string>();
+      if (city) city.buildings.forEach((b) => own.add(b.id));
       else {
-        for (const [nid, b] of map.buildingOf) {
-          if (nid === id || nid.startsWith(`${id}.`)) ownBuildings.add(b);
-        }
+        for (const [nid, b] of map.buildingOf) if (nid === id || nid.startsWith(`${id}.`)) own.add(b);
         const self = map.buildingOf.get(id);
-        if (self) ownBuildings.add(self);
+        if (self) own.add(self);
       }
       const touched = new Set<string>();
-      const mine = (nid: string) => ownBuildings.has(map.buildingOf.get(nid) ?? "") || (city && map.cityOf.get(nid) === id);
-      for (const e of index.analysis.edges) {
-        if (e.kind !== "calls") continue;
-        const out = mine(e.source);
-        const inn = mine(e.target);
-        if (!out && !inn) continue;
-        if (out && inn && city) continue; // calls inside the selected city are not drawn
-        const path = callPath(map, e);
-        if (!path || path.length < 2) continue;
-        const color = out ? OUT_COLOR : IN_COLOR;
-        const mesh = new THREE.Mesh(
-          ribbon(path, 0.16, 0.12 + (out ? 0 : 0.02)),
-          new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }),
-        );
-        highlight.add(mesh, arrowAt(path, color, 0.16, 0.22));
-        touched.add(map.buildingOf.get(out ? e.target : e.source) ?? "");
+      setRoads(() => false);
+      if (city) {
+        // a city: its roads, out and in, each as one flow
+        const weight = new Map<string, number>();
+        for (const r of map.roads) {
+          const out = r.source === id;
+          const inn = r.target === id;
+          if (!out && !inn) continue;
+          flow(r.points, out ? OUT : IN, roadWidth(r.edges.length));
+          for (const e of r.edges) {
+            const other = map.buildingOf.get(out ? e.target : e.source) ?? "";
+            touched.add(other);
+            weight.set(other, (weight.get(other) ?? 0) + 1);
+            showBuildingLab(other, out ? "out" : "in", weight.get(other)!);
+          }
+        }
+        // the city's own buildings stay unlabelled: the city is the selection, and its name
+        // is on the map; only the buildings at the far ends of its roads are named, busiest
+        // first, as many as fit without overlapping
+      } else {
+        // one building or class: every call, merged where calls share the same path
+        const mine = (nid: string) => own.has(map.buildingOf.get(nid) ?? "");
+        const paths = new Map<string, { pts: Pt[]; out: boolean; n: number }>();
+        for (const e of index.analysis.edges) {
+          if (e.kind !== "calls") continue;
+          const out = mine(e.source);
+          const inn = mine(e.target);
+          if (!out && !inn) continue;
+          const pts = callPath(map, e);
+          if (!pts || pts.length < 2) continue;
+          const key = `${out}|${pts.map((p) => p.join(",")).join(";")}`;
+          const p = paths.get(key);
+          if (p) p.n++;
+          else paths.set(key, { pts, out, n: 1 });
+          const other = map.buildingOf.get(out ? e.target : e.source) ?? "";
+          if (!own.has(other)) {
+            touched.add(other);
+            showBuildingLab(other, out ? "out" : "in", 1);
+          }
+        }
+        for (const p of paths.values()) flow(p.pts, p.out ? OUT : IN, Math.min(5, 2.5 + p.n * 0.5));
+        // name the selection's own buildings only when there are few of them
+        if (own.size <= 12) for (const b of own) showBuildingLab(b, "self", 1);
+        // one selected building always gets its name, even if that covers another label
+        if (own.size === 1) for (const b of own) buildingLabs.get(b) && (buildingLabs.get(b)!.pri = 3000);
       }
-      dimAll(true);
-      glass(new Set([...ownBuildings, ...touched]));
-      for (const b of ownBuildings) {
-        const m = buildingMesh.get(b);
-        if (m) (m.material as THREE.MeshLambertMaterial).emissive.set("#1e3a8a");
-        if (!city) buildingLabels.get(b) && (buildingLabels.get(b)!.visible = true);
-      }
-      if (city) city.buildings.forEach((b) => (buildingLabels.get(b.id)!.visible = true));
-      for (const t of touched) buildingLabels.get(t) && (buildingLabels.get(t)!.visible = true);
+      glass(new Set([...own, ...touched]));
+      glow(own);
     };
 
-    // camera flights
+    // ---- camera flights ------------------------------------------------------------------------
     let flight: { from: THREE.Vector3; to: THREE.Vector3; camFrom: THREE.Vector3; camTo: THREE.Vector3; t: number } | null = null;
     const flyTo = (to: string) => {
-      const target = new THREE.Vector3(cx, 0, cz);
+      let target = centre.clone();
       let dist = fitDistance();
-      let top = false;
-      if (to === "top") top = true;
-      else if (to !== "home") {
+      let dir: THREE.Vector3;
+      if (to === "home" || to === "top") {
+        dir = to === "top" ? new THREE.Vector3(0, 1, 0.001).normalize() : homeDir.clone();
+      } else {
         const c = map.cityById.get(to);
         const b = map.buildingById.get(map.buildingOf.get(to) ?? to);
-        if (c) {
-          target.set(c.x + c.w / 2, 0, c.z + c.d / 2);
+        const d = map.districts.find((x) => x.id === to);
+        const blk = map.cities.flatMap((x) => x.blocks).find((x) => x.id === to);
+        let at: [number, number];
+        if (blk) {
+          at = [blk.x + blk.w / 2, blk.z + blk.d / 2];
+          dist = Math.max(blk.w, blk.d) * 1.6 + 6;
+        } else if (c) {
+          at = [c.x + c.w / 2, c.z + c.d / 2];
           dist = Math.max(c.w, c.d) * 1.8 + 8;
         } else if (b) {
-          target.set(b.x, 0, b.z);
+          at = [b.x, b.z];
           dist = 40;
+        } else if (d) {
+          at = [d.x + d.w / 2, d.z + d.d / 2];
+          dist = Math.max(d.w, d.d) * 1.3 + 8;
         } else return;
+        target = W(at[0], 0, at[1]);
+        // when the selection has lit paths, frame all of them, so you see where its calls go
+        if (highlight.children.length && currentSelection && "id" in currentSelection && currentSelection.id === to) {
+          const box = new THREE.Box3().setFromObject(highlight).expandByPoint(target);
+          const size = box.getSize(new THREE.Vector3());
+          box.getCenter(target);
+          dist = Math.max(dist, Math.max(size.x, size.z, size.y) * 1.25 + 6);
+        }
+        const up = normalAt(at[0], at[1]);
+        const cur = camera.position.clone().sub(controls.target).normalize();
+        // keep the current heading, but look down at least ~60 degrees
+        dir = cur.addScaledVector(up, -cur.dot(up)).multiplyScalar(0.5).addScaledVector(up, 0.85).normalize();
       }
-      const dir = top
-        ? new THREE.Vector3(0, 1, 0.001).normalize()
-        : to === "home"
-          ? homeDir.clone()
-          : camera.position.clone().sub(controls.target).normalize();
-      if (!top && dir.y < 0.7) dir.set(dir.x * 0.5, 0.85, dir.z * 0.5).normalize();
       flight = {
         from: controls.target.clone(),
         to: target,
@@ -421,93 +648,104 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
     };
     api.current = { setSelection, fly: flyTo };
 
-    // picking: click selects, drag does not
+    // ---- picking and hover -----------------------------------------------------------------------
     const ray = new THREE.Raycaster();
-    let down: [number, number] | null = null;
-    const pick = (ev: PointerEvent) => {
+    ray.params.Line2 = { threshold: 4 };
+    const aim = (ev: { clientX: number; clientY: number }) => {
       const r = renderer.domElement.getBoundingClientRect();
       ray.setFromCamera(
         new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1),
         camera,
       );
-      const hit = ray.intersectObjects(pickable, false)[0];
-      return (hit?.object.userData.select as Selection) ?? null;
+      return r;
     };
+    const pick = (ev: { clientX: number; clientY: number }): Selection => {
+      aim(ev);
+      const hit = ray.intersectObjects(pickable, false)[0];
+      const sel = (hit?.object.userData.select as Selection) ?? null;
+      // buildings and class blocks win; on open ground a road under the pointer wins
+      if (sel?.kind === "node" && (buildingMesh.has(sel.id) || !map.cityById.has(sel.id))) return sel;
+      const road = ray.intersectObjects(roadList, false)[0];
+      return (road?.object.userData.select as Selection) ?? sel;
+    };
+    let down: [number, number] | null = null;
     const onDown = (ev: PointerEvent) => (down = [ev.clientX, ev.clientY]);
     const onUp = (ev: PointerEvent) => {
       if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;
       onSelectRef.current(pick(ev));
     };
     const onDbl = (ev: MouseEvent) => {
-      const s = pick(ev as PointerEvent);
-      if (s?.kind === "node") flyTo(s.id);
+      const s = pick(ev);
+      if (s?.kind === "node" || s?.kind === "district") flyTo(s.id);
     };
     const tip = document.createElement("div");
     tip.className = "tip";
     el.appendChild(tip);
-    const roadList = [...roadMeshes.values()].map((objs) => objs[0]);
+    const hoverGroup = new THREE.Group();
+    scene.add(hoverGroup);
     let hovered: string | null = null;
     const onMove = (ev: PointerEvent) => {
       if (ev.buttons) return;
-      const r = renderer.domElement.getBoundingClientRect();
-      ray.setFromCamera(
-        new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1),
-        camera,
-      );
-      ray.params.Line = { threshold: 0.2 };
+      const r = aim(ev);
       const hit = ray.intersectObjects(roadList, false)[0];
       const id = (hit?.object.userData.select as Selection)?.id ?? null;
+      const place = () => (tip.style.transform = `translate(${ev.clientX - r.left + 14}px, ${ev.clientY - r.top + 14}px)`);
       if (id === hovered) {
-        if (id) tip.style.transform = `translate(${ev.clientX - r.left + 14}px, ${ev.clientY - r.top + 14}px)`;
+        if (id) place();
         return;
       }
       hovered = id;
+      clearGroup(hoverGroup);
       if (!id) {
         tip.style.display = "none";
-        if (!currentSelection) setSelection(null);
+        if (!currentSelection) setRoads(null);
         return;
       }
       const road = map.roads.find((x) => x.id === id)!;
       const a = map.cityById.get(road.source)!;
       const b = map.cityById.get(road.target)!;
-      tip.textContent = `${a.district === b.district ? a.label : a.id} → ${a.district === b.district ? b.label : b.id} · ${road.edges.length} ${road.kind === "imports" ? "imports" : road.edges.length === 1 ? "call" : "calls"}`;
+      const same = a.district === b.district;
+      const n = road.edges.length;
+      tip.textContent = `${same ? a.label : a.id} → ${same ? b.label : b.id} · ${n} ${road.kind === "imports" ? "imports" : n === 1 ? "call" : "calls"}`;
       tip.style.display = "block";
-      tip.style.transform = `translate(${ev.clientX - r.left + 14}px, ${ev.clientY - r.top + 14}px)`;
-      if (!currentSelection) {
-        for (const [rid, objs] of roadMeshes) {
-          for (const o of objs) {
-            const mat = (o as THREE.Mesh).material as THREE.MeshBasicMaterial;
-            mat.opacity = rid === id ? 1 : 0.1;
-          }
-        }
-      }
+      place();
+      flow(road.points, roadBase.get(id)!.clone().lerp(new THREE.Color("#ffffff"), theme === "dark" ? 0.25 : 0), 3, hoverGroup);
+      if (!currentSelection) setRoads((rid) => rid === id);
     };
-    renderer.domElement.addEventListener("pointermove", onMove);
-    renderer.domElement.addEventListener("pointerleave", () => {
+    const onLeave = () => {
       tip.style.display = "none";
       hovered = null;
-      if (!currentSelection) setSelection(null);
-    });
-    renderer.domElement.addEventListener("pointerdown", onDown);
-    renderer.domElement.addEventListener("pointerup", onUp);
-    renderer.domElement.addEventListener("dblclick", onDbl);
+      clearGroup(hoverGroup);
+      if (!currentSelection) setRoads(null);
+    };
+    const canvas = renderer.domElement;
+    canvas.addEventListener("pointermove", onMove);
+    canvas.addEventListener("pointerleave", onLeave);
+    canvas.addEventListener("pointerdown", onDown);
+    canvas.addEventListener("pointerup", onUp);
+    canvas.addEventListener("dblclick", onDbl);
 
     const resize = () => {
       const w = el.clientWidth;
       const h = el.clientHeight;
       renderer.setSize(w, h);
-      labels.setSize(w, h);
       camera.aspect = w / Math.max(h, 1);
       camera.updateProjectionMatrix();
+      for (const m of lineMats) m.resolution.set(w, h);
     };
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     resize();
     home();
+    setSelection(selectionRef.current);
 
     let frame = 0;
+    let last = performance.now();
     const loop = () => {
       frame = requestAnimationFrame(loop);
+      const now = performance.now();
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
       if (flight) {
         flight.t = Math.min(1, flight.t + 0.06);
         const k = 1 - (1 - flight.t) ** 3;
@@ -515,9 +753,11 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
         camera.position.lerpVectors(flight.camFrom, flight.camTo, k);
         if (flight.t >= 1) flight = null;
       }
+      // dashes run from caller to callee
+      for (const m of flowMats) m.dashOffset -= dt * 3;
       controls.update();
       renderer.render(scene, camera);
-      labels.render(scene, camera);
+      layoutLabels();
     };
     loop();
 
@@ -525,15 +765,18 @@ export function CityScene({ map, index, selection, fly, onSelect }: Props) {
       cancelAnimationFrame(frame);
       ro.disconnect();
       controls.dispose();
-      renderer.dispose();
       scene.traverse((o) => {
         const m = o as THREE.Mesh;
         m.geometry?.dispose?.();
+        const mat = m.material as THREE.Material | undefined;
+        if (mat && "map" in mat && (mat as THREE.MeshBasicMaterial).map) (mat as THREE.MeshBasicMaterial).map!.dispose();
+        mat?.dispose?.();
       });
+      renderer.dispose();
       el.innerHTML = "";
       api.current = null;
     };
-  }, [map, index]);
+  }, [map, index, theme, shape]);
 
   useEffect(() => {
     api.current?.setSelection(selection);

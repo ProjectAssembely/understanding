@@ -1,12 +1,18 @@
-import type { Index, ViewEdge } from "./model";
-import { ancestors } from "./model";
-import type { Evidence, GEdge } from "./types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CityMap } from "./city";
+import type { Selection } from "./CityScene";
+import type { Index } from "./model";
+import { ancestors, search } from "./model";
+import { describeDistrict, describeNode, describeSystem, topicGroups, usersOf } from "./describe";
+import { THEMES, type ThemeName } from "./theme";
+import type { Evidence, GEdge, GNode } from "./types";
 
 interface Props {
   index: Index;
-  selected: string | null;
-  edge: ViewEdge | null;
-  onGo: (id: string) => void;
+  map: CityMap;
+  selection: Selection;
+  theme: ThemeName;
+  onSelect: (s: Selection, fly?: boolean) => void;
 }
 
 function Where({ ev }: { ev: Evidence }) {
@@ -20,83 +26,571 @@ function Where({ ev }: { ev: Evidence }) {
   );
 }
 
-function EdgeList({
-  title,
-  edges,
-  end,
-  index,
-  onGo,
-}: {
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// ---------------------------------------------------------------------------------------------
+// the system, top to bottom: districts, cities (modules), classes, functions
+
+function Swatch({ color, shape = "square" }: { color: string; shape?: "square" | "dot" | "ring" }) {
+  return <span className={`sw ${shape}`} style={{ ["--c" as string]: color }} />;
+}
+
+const KIND_COLOR: Record<string, string> = { class: "#fbbf24", function: "#60a5fa", external: "#94a3b8" };
+
+function SystemTree({ index, map, selection, onSelect }: Omit<Props, "theme">) {
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const selectedId = selection?.kind === "node" || selection?.kind === "district" ? selection.id : null;
+  const rowRef = useRef<HTMLButtonElement | null>(null);
+
+  // open the branch that leads to the selection
+  useEffect(() => {
+    if (!selection) return;
+    const next = new Set(open);
+    if (selection.kind === "district") next.add(`d:${selection.id}`);
+    if (selection.kind === "node") {
+      const city = map.cityById.get(map.cityOf.get(selection.id) ?? selection.id);
+      if (city) next.add(`d:${city.district}`);
+      for (const a of ancestors(index, selection.id)) next.add(a);
+      // and the topic group it sits in, when its parent's functions are split into topics
+      const parent = index.byId.get(selection.id)?.parent;
+      if (parent) {
+        const fns = (index.children.get(parent) ?? []).map((k) => index.byId.get(k)!).filter((n) => n.kind === "function");
+        const g = topicGroups(fns.map((f) => ({ id: f.id, name: f.name }))).find(([, ids]) => ids.includes(selection.id));
+        if (g?.[0]) next.add(`${parent}|g:${g[0]}`);
+      }
+    }
+    setOpen(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection, map]);
+  useEffect(() => {
+    rowRef.current?.scrollIntoView({ block: "nearest" });
+  }, [selectedId, open]);
+
+  const toggle = (k: string) => {
+    const next = new Set(open);
+    if (next.has(k)) next.delete(k);
+    else next.add(k);
+    setOpen(next);
+  };
+  const row = (key: string, depth: number, kids: boolean, body: React.ReactNode, sel: Selection, isSel: boolean) => (
+    <li key={key}>
+      <div className={`trow${isSel ? " on" : ""}`} style={{ paddingLeft: depth * 14 }}>
+        <button className="twist" disabled={!kids} onClick={() => toggle(key)} aria-label="expand">
+          {kids ? (open.has(key) ? "▾" : "▸") : ""}
+        </button>
+        <button className="tname" ref={isSel ? rowRef : undefined} onClick={() => onSelect(sel, true)}>
+          {body}
+        </button>
+      </div>
+    </li>
+  );
+
+  const memberRow = (k: string, depth: number): React.ReactNode[] => {
+    const n = index.byId.get(k)!;
+    const sub = (index.children.get(k) ?? []).some((c) => index.byId.get(c)?.kind === "function");
+    const out: React.ReactNode[] = [
+      row(k, depth, sub && n.kind === "class", <><Swatch color={KIND_COLOR[n.kind]} shape="dot" /> {n.name}{n.kind === "class" && <span className="tcount">class · {(index.children.get(k) ?? []).length}</span>}</>, { kind: "node", id: k }, selectedId === k),
+    ];
+    if (n.kind === "class" && open.has(k)) out.push(...nodeRows(k, depth + 1));
+    return out;
+  };
+  // classes first, then functions; a long list of functions is split into topics
+  const nodeRows = (id: string, depth: number): React.ReactNode[] => {
+    const kids = (index.children.get(id) ?? []).map((k) => index.byId.get(k)!);
+    const classes = kids.filter((n) => n.kind === "class").map((n) => n.id);
+    const fns = kids.filter((n) => n.kind === "function");
+    const out = classes.flatMap((k) => memberRow(k, depth));
+    for (const [g, ids] of topicGroups(fns.map((f) => ({ id: f.id, name: f.name })))) {
+      if (!g) {
+        out.push(...ids.flatMap((k) => memberRow(k, depth)));
+        continue;
+      }
+      const key = `${id}|g:${g}`;
+      out.push(
+        <li key={key}>
+          <div className="trow" style={{ paddingLeft: depth * 14 }}>
+            <button className="twist" onClick={() => toggle(key)}>{open.has(key) ? "▾" : "▸"}</button>
+            <button className="tname topic" onClick={() => toggle(key)}>
+              {g} <span className="tcount">{ids.length}</span>
+            </button>
+          </div>
+        </li>,
+      );
+      if (open.has(key)) out.push(...ids.flatMap((k) => memberRow(k, depth + 1)));
+    }
+    return out;
+  };
+
+  const districts = [...map.districts];
+  const ext = map.cities.filter((c) => c.external);
+  return (
+    <ul className="tree">
+      {row("repo", 0, false, <><strong>{index.analysis.repo}</strong> <span className="tcount">whole system</span></>, null, selection === null)}
+      {districts.map((d) => {
+        const cities = map.cities.filter((c) => c.district === d.id);
+        const fns = cities.reduce((s, c) => s + c.buildings.length, 0);
+        return [
+          row(`d:${d.id}`, 1, true, <><Swatch color={d.color} shape="ring" /> {d.name} <span className="tcount">{plural(cities.length, "module")} · {fns} fn</span></>, { kind: "district", id: d.id }, selectedId === d.id && selection?.kind === "district"),
+          ...(open.has(`d:${d.id}`)
+            ? cities.flatMap((c) => [
+                row(c.id, 2, c.buildings.length > 0, <><Swatch color={c.color} /> {c.label} <span className="tcount">{c.buildings.length}</span></>, { kind: "node", id: c.id }, selectedId === c.id),
+                ...(open.has(c.id) ? nodeRows(c.id, 3) : []),
+              ])
+            : []),
+        ];
+      })}
+      {ext.length > 0 && row("d:outside", 1, false, <><Swatch color="#94a3b8" shape="ring" /> outside libraries <span className="tcount">{ext.length}</span></>, null, false)}
+    </ul>
+  );
+}
+
+function Legend({ theme }: { theme: ThemeName }) {
+  const T = THEMES[theme];
+  return (
+    <details className="legend">
+      <summary>Colour key</summary>
+      <ul>
+        <li><span className="flowkey" style={{ ["--c" as string]: T.out }} /> calls going out of the selection (dashes run caller → callee)</li>
+        <li><span className="flowkey" style={{ ["--c" as string]: T.in }} /> calls coming in to the selection</li>
+        <li><span className="sw square" style={{ ["--c" as string]: T.self }} /> the selection itself</li>
+        <li><span className="sw ring" style={{ ["--c" as string]: "#a78bfa" }} /> district: a top-level package, outlined plate</li>
+        <li><span className="sw square" style={{ ["--c" as string]: "#4e79a7" }} /> city: one module; its roads carry its colour</li>
+        <li><span className="sw dot" style={{ ["--c" as string]: KIND_COLOR.class }} /> class: a walled block of method buildings</li>
+        <li><span className="sw dot" style={{ ["--c" as string]: KIND_COLOR.function }} /> function: a building, taller when it takes part in more calls</li>
+        <li><span className="faded">faded road</span>: only <i>likely</i> calls (the analyzer could not prove them)</li>
+      </ul>
+    </details>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// detail for the selection
+
+/** Calls between groups, counted: "requests.sessions → 41". */
+function Tally({ title, rows, color, onPick }: {
   title: string;
-  edges: GEdge[];
-  end: "source" | "target";
-  index: Index;
-  onGo: (id: string) => void;
+  rows: { id: string; label: string; color: string; n: number }[];
+  color: string;
+  onPick: (id: string) => void;
 }) {
-  if (edges.length === 0) return null;
+  if (rows.length === 0) return null;
+  const max = Math.max(...rows.map((r) => r.n));
   return (
     <section>
       <h3>
-        {title} <span className="count">{edges.length}</span>
+        {title} <span className="count">{rows.reduce((s, r) => s + r.n, 0)}</span>
       </h3>
-      <ul>
-        {edges.map((e, i) => {
-          const other = index.byId.get(e[end]);
-          return (
-            <li key={i}>
-              <button className="link" onClick={() => onGo(e[end])}>
-                {other?.id ?? e[end]}
-              </button>
-              <span className={`badge ${e.confidence}`}>{e.confidence}</span>
-              <Where ev={e.evidence} />
-            </li>
-          );
-        })}
+      <ul className="tally">
+        {rows.map((r) => (
+          <li key={r.id}>
+            <button className="tname" onClick={() => onPick(r.id)}>
+              <Swatch color={r.color} /> {r.label}
+            </button>
+            <span className="bar" style={{ width: `${(r.n / max) * 90}px`, background: color }} />
+            <span className="tcount">{r.n}</span>
+          </li>
+        ))}
       </ul>
     </section>
   );
 }
 
-export function Details({ index, selected, edge, onGo }: Props) {
-  if (edge) {
-    return (
-      <aside className="details">
-        <h2>
-          {edge.source} → {edge.target}
-        </h2>
-        <p className="muted">
-          {edge.edges.length} {edge.kind} {edge.edges.length === 1 ? "edge" : "edges"}
-        </p>
+function Code({ index, node }: { index: Index; node: GNode }) {
+  const text = node.path ? index.analysis.sources?.[node.path] : undefined;
+  if (!text || !node.line_start) {
+    return node.kind === "function" || node.kind === "class" ? (
+      <p className="muted small">No source in this analysis. Re-run <code>understanding analyze</code> to include it.</p>
+    ) : null;
+  }
+  const all = text.split("\n");
+  const end = node.line_end ?? node.line_start;
+  const LIMIT = 400;
+  const lines = all.slice(node.line_start - 1, Math.min(end, node.line_start - 1 + LIMIT));
+  return (
+    <details className="codebox" open={node.kind === "function"}>
+      <summary>
+        Code <span className="tcount">{node.path}:{node.line_start}-{end}</span>
+      </summary>
+      <pre className="code">
+        {lines.map((l, i) => (
+          <div key={i}>
+            <span className="ln">{node.line_start! + i}</span>
+            {l}
+          </div>
+        ))}
+      </pre>
+      {end - node.line_start + 1 > LIMIT && <p className="muted small">First {LIMIT} lines shown.</p>}
+    </details>
+  );
+}
+
+/** A long list made walkable: a filter box, then groups (collapsed when there are many). */
+function Grouped({ title, groups, render, total, filterText }: {
+  title: string;
+  groups: [string, string[]][];
+  render: (id: string) => React.ReactNode;
+  total: number;
+  filterText: (id: string) => string;
+}) {
+  const [q, setQ] = useState("");
+  if (total === 0) return null;
+  const needle = q.trim().toLowerCase();
+  const shown = groups
+    .map(([g, ids]) => [g, needle ? ids.filter((id) => filterText(id).toLowerCase().includes(needle)) : ids] as [string, string[]])
+    .filter(([, ids]) => ids.length > 0);
+  const many = total > 12;
+  return (
+    <section>
+      <h3>
+        {title} <span className="count">{total}</span>
+      </h3>
+      {many && <input className="filter" placeholder={`Filter ${title.toLowerCase()}`} value={q} onChange={(e) => setQ(e.target.value)} />}
+      {shown.map(([g, ids]) =>
+        g ? (
+          <details key={g} className="group" open={!many || !!needle}>
+            <summary>
+              {g} <span className="tcount">{ids.length}</span>
+            </summary>
+            <ul>{ids.map((id) => <li key={id}>{render(id)}</li>)}</ul>
+          </details>
+        ) : (
+          <ul key="all">{ids.map((id) => <li key={id}>{render(id)}</li>)}</ul>
+        ),
+      )}
+    </section>
+  );
+}
+
+function Members({ index, id, onGo }: { index: Index; id: string; onGo: (id: string) => void }) {
+  const kids = (index.children.get(id) ?? []).map((k) => index.byId.get(k)!).filter((n) => n.kind === "class" || n.kind === "function");
+  const classes = kids.filter((n) => n.kind === "class");
+  const fns = kids.filter((n) => n.kind === "function");
+  const groups: [string, string[]][] = [];
+  if (classes.length) groups.push(["classes", classes.map((c) => c.id)]);
+  for (const [g, ids] of topicGroups(fns.map((f) => ({ id: f.id, name: f.name })))) {
+    groups.push([g || (classes.length ? "functions" : ""), ids]);
+  }
+  return (
+    <Grouped
+      title="Contains"
+      groups={groups}
+      total={kids.length}
+      filterText={(k) => `${index.byId.get(k)?.name} ${index.byId.get(k)?.doc ?? ""}`}
+      render={(k) => {
+        const n = index.byId.get(k)!;
+        return (
+          <>
+            <Swatch color={KIND_COLOR[n.kind]} shape="dot" />{" "}
+            <button className="link" onClick={() => onGo(k)}>{n.name}</button>
+            {n.kind === "class" && <span className="tcount">{(index.children.get(k) ?? []).length} members</span>}
+            {n.doc && <div className="doc">{n.doc}</div>}
+          </>
+        );
+      }}
+    />
+  );
+}
+
+/** Calls out of a node, grouped by the module or library they go to. */
+function CallsOut({ index, map, edges, onGo }: { index: Index; map: CityMap; edges: GEdge[]; onGo: (id: string) => void }) {
+  const where = (t: string) => {
+    const n = index.byId.get(t);
+    if (n?.kind === "external") return `library ${t.replace(/^ext:/, "").split(".")[0]}`;
+    return map.cityOf.get(t) ?? index.byId.get(t)?.parent ?? "?";
+  };
+  const byGroup = new Map<string, string[]>();
+  edges.forEach((e, i) => byGroup.set(where(e.target), [...(byGroup.get(where(e.target)) ?? []), String(i)]));
+  const groups = [...byGroup].sort((a, b) => b[1].length - a[1].length);
+  return (
+    <Grouped
+      title="Calls"
+      groups={groups.length > 1 || edges.length > 12 ? groups : [["", groups[0]?.[1] ?? []]]}
+      total={edges.length}
+      filterText={(i) => edges[Number(i)].target}
+      render={(i) => {
+        const e = edges[Number(i)];
+        return (
+          <>
+            <button className="link" onClick={() => onGo(e.target)}>{index.byId.get(e.target)?.name ?? e.target}</button>
+            <span className={`badge ${e.confidence}`}>{e.confidence}</span>
+            <Where ev={e.evidence} />
+          </>
+        );
+      }}
+    />
+  );
+}
+
+/** Search the whole tree; each hit shows where it lives, top to bottom. */
+function TreeSearch({ index, map, onSelect }: { index: Index; map: CityMap; onSelect: Props["onSelect"] }) {
+  const [q, setQ] = useState("");
+  const hits = useMemo(() => (q.trim() ? search(index, q, 40) : []), [index, q]);
+  const pathOf = (id: string) => {
+    const city = map.cityById.get(map.cityOf.get(id) ?? "");
+    const parts = [city?.district, city?.label];
+    const parent = index.byId.get(index.byId.get(id)?.parent ?? "");
+    if (parent?.kind === "class") parts.push(parent.name);
+    return parts.filter(Boolean).join(" › ");
+  };
+  return (
+    <div className="treesearch">
+      <input placeholder="Search the system" value={q} onChange={(e) => setQ(e.target.value)} />
+      {hits.length > 0 && (
+        <ul className="hits">
+          {hits.map((n) => (
+            <li key={n.id}>
+              <button className="tname" onClick={() => (onSelect({ kind: "node", id: n.id }, true), setQ(""))}>
+                <Swatch color={KIND_COLOR[n.kind] ?? map.cityById.get(n.id)?.color ?? "#94a3b8"} shape={n.kind === "class" || n.kind === "function" ? "dot" : "square"} /> {n.name}
+                <span className="tcount">{pathOf(n.id)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Everything that uses a function or class, grouped by the city its road comes from and the
+ *  class block it starts in, with a filter and an option to follow callers of callers. */
+function UsedBy({ index, map, node, onGo }: { index: Index; map: CityMap; node: GNode; onGo: (id: string) => void }) {
+  const [all, setAll] = useState(false);
+  const [q, setQ] = useState("");
+  const users = useMemo(() => usersOf(index, node.id, all), [index, node.id, all]);
+  const direct = useMemo(() => {
+    // the call site of each direct caller, for "what it does with it"
+    const m = new Map<string, GEdge>();
+    for (const e of index.analysis.edges) {
+      if (e.kind === "calls" && (e.target === node.id || e.target.startsWith(`${node.id}.`)) && !m.has(e.source)) m.set(e.source, e);
+    }
+    return m;
+  }, [index, node.id]);
+  const needle = q.trim().toLowerCase();
+  const groups = new Map<string, Map<string, string[]>>(); // city -> block -> callers
+  for (const id of users.keys()) {
+    const n = index.byId.get(id);
+    if (!n) continue;
+    if (needle && !`${id} ${n.doc ?? ""}`.toLowerCase().includes(needle)) continue;
+    const city = map.cityOf.get(id) ?? "?";
+    const parent = n.parent ? index.byId.get(n.parent) : undefined;
+    const block = parent?.kind === "class" ? parent.name : "";
+    const g = groups.get(city) ?? new Map<string, string[]>();
+    g.set(block, [...(g.get(block) ?? []), id]);
+    groups.set(city, g);
+  }
+  const order = [...groups].sort((a, b) => count(b[1]) - count(a[1]));
+  function count(g: Map<string, string[]>) {
+    return [...g.values()].reduce((s, l) => s + l.length, 0);
+  }
+  if (users.size === 0 && !all) return null;
+  return (
+    <section>
+      <h3>
+        Used by <span className="count">{users.size}</span>
+      </h3>
+      <div className="usedby-tools">
+        <input placeholder="Filter callers" value={q} onChange={(e) => setQ(e.target.value)} />
+        <label>
+          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> callers of callers too
+        </label>
+      </div>
+      {order.map(([cityId, blocks]) => {
+        const c = map.cityById.get(cityId);
+        return (
+          <details key={cityId} className="group" open={order.length <= 4}>
+            <summary>
+              <Swatch color={c?.color ?? "#94a3b8"} /> {c?.id ?? cityId} <span className="tcount">{count(blocks)}</span>
+            </summary>
+            {[...blocks].map(([block, ids]) => (
+              <div key={block} className="block">
+                {block && <div className="blockname">class {block}</div>}
+                <ul>
+                  {ids.sort((a, b) => users.get(a)! - users.get(b)!).map((id) => {
+                    const n = index.byId.get(id)!;
+                    const e = direct.get(id);
+                    return (
+                      <li key={id}>
+                        <button className="link" onClick={() => onGo(id)}>{n.name}</button>
+                        {all && <span className="hop">{users.get(id) === 1 ? "direct" : `${users.get(id)} steps`}</span>}
+                        {n.doc && <div className="doc">{n.doc}</div>}
+                        {e && <Where ev={e.evidence} />}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </details>
+        );
+      })}
+    </section>
+  );
+}
+
+export function Details({ index, map, selection, theme, onSelect }: Props) {
+  const T = THEMES[theme];
+  const go = (id: string) => onSelect({ kind: "node", id }, true);
+  const goDistrict = (id: string) => onSelect({ kind: "district", id }, true);
+
+  // calls between cities and between districts, counted once
+  const flows = useMemo(() => {
+    const city = new Map<string, Map<string, number>>(); // source city -> target city -> n
+    for (const r of map.roads) {
+      if (r.kind !== "calls") continue;
+      const m = city.get(r.source) ?? new Map();
+      m.set(r.target, (m.get(r.target) ?? 0) + r.edges.length);
+      city.set(r.source, m);
+    }
+    return city;
+  }, [map]);
+  const cityRow = (id: string, n: number) => {
+    const c = map.cityById.get(id)!;
+    return { id, label: c.external ? c.label : c.id, color: c.external ? "#94a3b8" : c.color, n };
+  };
+
+  let body: React.ReactNode = null;
+  let header: React.ReactNode = null;
+
+  if (selection?.kind === "road") {
+    const r = map.roads.find((x) => x.id === selection.id);
+    if (r) {
+      header = (
+        <>
+          <h2>{r.source} → {r.target}</h2>
+          <p className="muted">{plural(r.edges.length, r.kind === "imports" ? "import" : "call")}</p>
+        </>
+      );
+      body = (
         <ul>
-          {edge.edges.map((e, i) => (
+          {r.edges.map((e, i) => (
             <li key={i}>
-              <span className="mono">
-                {e.source} → {e.target}
-              </span>
+              <span className="mono">{e.source} → {e.target}</span>
               <span className={`badge ${e.confidence}`}>{e.confidence}</span>
               <Where ev={e.evidence} />
             </li>
           ))}
         </ul>
-      </aside>
-    );
+      );
+    }
+  } else if (selection?.kind === "district") {
+    const d = map.districts.find((x) => x.id === selection.id);
+    if (d) {
+      const inD = (id: string) => map.cityById.get(id)?.district === d.id;
+      const out = new Map<string, number>();
+      const inn = new Map<string, number>();
+      for (const [a, m] of flows) {
+        for (const [b, n] of m) {
+          if (inD(a) && !inD(b)) out.set(b, (out.get(b) ?? 0) + n);
+          if (!inD(a) && inD(b)) inn.set(a, (inn.get(a) ?? 0) + n);
+        }
+      }
+      const sort = (m: Map<string, number>) => [...m].sort((x, y) => y[1] - x[1]).map(([id, n]) => cityRow(id, n));
+      const cities = map.cities.filter((c) => c.district === d.id);
+      header = (
+        <>
+          <h2><Swatch color={d.color} shape="ring" /> {d.name}</h2>
+          <p className="muted">district · {plural(cities.length, "module")} · {cities.reduce((s, c) => s + c.buildings.length, 0)} functions</p>
+        </>
+      );
+      body = (
+        <>
+          <Tally title="Calls out to" rows={sort(out)} color={T.out} onPick={go} />
+          <Tally title="Called from" rows={sort(inn)} color={T.in} onPick={go} />
+        </>
+      );
+    }
+  } else if (selection?.kind === "node") {
+    const node = index.byId.get(selection.id);
+    if (node) {
+      const city = map.cityById.get(node.id);
+      const crumbs = ancestors(index, node.id).reverse().slice(1);
+      const districtOf = map.cityById.get(map.cityOf.get(node.id) ?? "")?.district;
+      const district = map.districts.find((x) => x.id === districtOf);
+      header = (
+        <>
+          <div className="crumbs">
+            {district && (
+              <button className="link" onClick={() => goDistrict(district.id)}>
+                {district.name}
+              </button>
+            )}
+            {crumbs.map((c) => (
+              <button key={c} className="link" onClick={() => go(c)}>
+                {index.byId.get(c)?.name}
+              </button>
+            ))}
+          </div>
+          <h2>{node.name}</h2>
+          <p className="muted">
+            <span className={`kind ${node.kind}`}>{node.kind}</span>
+            {node.path && (
+              <span className="mono">
+                {" "}
+                {node.path}
+                {node.line_start ? `:${node.line_start}-${node.line_end}` : ""}
+              </span>
+            )}
+          </p>
+        </>
+      );
+      if (city) {
+        const out = [...(flows.get(city.id) ?? [])].sort((x, y) => y[1] - x[1]).map(([id, n]) => cityRow(id, n));
+        const inn = [...flows]
+          .filter(([, m]) => m.has(city.id))
+          .map(([a, m]) => cityRow(a, m.get(city.id)!))
+          .sort((x, y) => y.n - x.n);
+        body = (
+          <>
+            <Members index={index} id={node.id} onGo={go} />
+            <Tally title="Calls out to" rows={out} color={T.out} onPick={go} />
+            <Tally title="Called from" rows={inn} color={T.in} onPick={go} />
+          </>
+        );
+      } else {
+        const outCalls = (index.out.get(node.id) ?? []).filter((e) => e.kind === "calls");
+        const unresolved = index.unresolvedBy.get(node.id) ?? [];
+        body = (
+          <>
+            <Code index={index} node={node} />
+            <Members index={index} id={node.id} onGo={go} />
+            <CallsOut index={index} map={map} edges={outCalls} onGo={go} />
+            <UsedBy index={index} map={map} node={node} onGo={go} />
+            {unresolved.length > 0 && (
+              <details className="group">
+                <summary>
+                  Calls it can't name <span className="tcount">{unresolved.length}</span>
+                </summary>
+                <ul>
+                  {unresolved.map((u, i) => (
+                    <li key={i}>
+                      <span className="mono">{u.expression}</span>
+                      <Where ev={u.evidence} />
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>
+        );
+      }
+    }
   }
 
-  const node = selected ? index.byId.get(selected) : undefined;
-  if (!node) {
+  if (!header) {
     const a = index.analysis;
     const calls = a.edges.filter((e) => e.kind === "calls");
-    return (
-      <aside className="details">
+    header = (
+      <>
         <h2>{a.repo}</h2>
         <p className="muted mono">commit {a.commit_sha.slice(0, 12)}</p>
+        <p className="summary">{describeSystem(index, map)}</p>
         <ul className="stats">
           <li>
             {plural(a.nodes.filter((n) => n.kind === "module").length, "module")} and{" "}
             {plural(a.nodes.filter((n) => n.kind === "package").length, "package")}
           </li>
           <li>{a.nodes.filter((n) => n.kind === "class").length} classes</li>
-          <li>{a.nodes.filter((n) => n.kind === "function").length} functions</li>
+          <li>{plural(a.nodes.filter((n) => n.kind === "function").length, "function")}</li>
           <li>
             {calls.filter((e) => e.confidence === "exact").length} exact and{" "}
             {calls.filter((e) => e.confidence === "likely").length} likely calls
@@ -114,18 +608,9 @@ export function Details({ index, selected, edge, onGo }: Props) {
             see its own unnamed calls with the source line.
           </p>
         </details>
-        <p className="help">
-          Each module is a city and each function is a building; taller buildings take part in
-          more calls. Roads carry calls between cities, one lane per pair, and all calls to
-          outside libraries take the highway on the east side. Click a building to light up
-          its calls (blue goes out, orange comes in). Double-click to fly to it. Drag to orbit,
-          scroll to zoom, right-drag to pan. Faint roads carry only <i>likely</i> calls.
-        </p>
         {a.errors.length > 0 && (
-          <section>
-            <h3>
-              Skipped files <span className="count">{a.errors.length}</span>
-            </h3>
+          <details className="explain">
+            <summary>{plural(a.errors.length, "file")} skipped</summary>
             <ul>
               {a.errors.map((e, i) => (
                 <li key={i} className="mono small">
@@ -133,79 +618,34 @@ export function Details({ index, selected, edge, onGo }: Props) {
                 </li>
               ))}
             </ul>
-          </section>
+          </details>
         )}
-      </aside>
+        <p className="help">
+          Click a district, a city or a building to see what it calls and what calls it: the
+          paths light up and dashes run from caller to callee. Double-click to fly there. Drag to
+          orbit, scroll to zoom, right-drag to pan. Hover a road to see where it goes.
+        </p>
+      </>
     );
   }
 
-  const outCalls = (index.out.get(node.id) ?? []).filter((e) => e.kind === "calls");
-  const inCalls = (index.in.get(node.id) ?? []).filter((e) => e.kind === "calls");
-  const outImports = (index.out.get(node.id) ?? []).filter((e) => e.kind === "imports");
-  const inImports = (index.in.get(node.id) ?? []).filter((e) => e.kind === "imports");
-  const unresolved = index.unresolvedBy.get(node.id) ?? [];
-  const kids = index.children.get(node.id) ?? [];
-  const crumbs = ancestors(index, node.id).reverse().slice(1);
-
+  const summary =
+    selection?.kind === "district"
+      ? describeDistrict(index, map, selection.id)
+      : selection?.kind === "node"
+        ? describeNode(index, map, selection.id)
+        : "";
   return (
     <aside className="details">
-      <div className="crumbs">
-        {crumbs.map((c) => (
-          <button key={c} className="link" onClick={() => onGo(c)}>
-            {index.byId.get(c)?.name}
-          </button>
-        ))}
-      </div>
-      <h2>{node.name}</h2>
-      <p className="muted">
-        <span className={`kind ${node.kind}`}>{node.kind}</span>
-        {node.path && (
-          <span className="mono">
-            {" "}
-            {node.path}
-            {node.line_start ? `:${node.line_start}-${node.line_end}` : ""}
-          </span>
-        )}
-      </p>
-      {kids.length > 0 && (
-        <section>
-          <h3>
-            Contains <span className="count">{kids.length}</span>
-          </h3>
-          <ul className="chips">
-            {kids.map((k) => (
-              <li key={k}>
-                <button className={`chip ${index.byId.get(k)?.kind}`} onClick={() => onGo(k)}>
-                  {index.byId.get(k)?.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <EdgeList title="Calls" edges={outCalls} end="target" index={index} onGo={onGo} />
-      <EdgeList title="Called by" edges={inCalls} end="source" index={index} onGo={onGo} />
-      <EdgeList title="Imports" edges={outImports} end="target" index={index} onGo={onGo} />
-      <EdgeList title="Imported by" edges={inImports} end="source" index={index} onGo={onGo} />
-      {unresolved.length > 0 && (
-        <section>
-          <h3>
-            Calls it can't name <span className="count">{unresolved.length}</span>
-          </h3>
-          <ul>
-            {unresolved.map((u, i) => (
-              <li key={i}>
-                <span className="mono">{u.expression}</span>
-                <Where ev={u.evidence} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {header}
+      {summary && <p className="summary">{summary}</p>}
+      <details className="system" open>
+        <summary>System</summary>
+        <TreeSearch index={index} map={map} onSelect={onSelect} />
+        <SystemTree index={index} map={map} selection={selection} onSelect={onSelect} />
+      </details>
+      <Legend theme={theme} />
+      {body}
     </aside>
   );
-}
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
 }

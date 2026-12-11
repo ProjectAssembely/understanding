@@ -20,6 +20,7 @@ export interface GNode {
   line_end: number | null;
   parent: string | null;
   language: string | null;
+  doc?: string | null;
 }
 
 export interface GEdge {
@@ -45,5 +46,7 @@ export interface Analysis {
   findings: unknown[];
   unresolved: Unresolved[];
   errors: string[];
+  /** Text of each analysed file, by path (older analyses have none). */
+  sources?: Record<string, string>;
   schema_version: string;
 }

@@ -89,3 +89,19 @@ def test_syntax_errors_are_reported_not_fatal():
     result = PythonAdapter().parse(files)
     assert any(n.id == "good:f" for n in result.nodes)
     assert any(e.startswith("bad.py: could not parse") for e in result.errors)
+
+
+def test_docstrings_are_kept_as_one_line_summaries():
+    from understanding.adapters.base import SourceFile
+    from understanding.adapters.python import PythonAdapter
+
+    src = (
+        b'"""Tools for widgets.\n\nLonger text that is not kept."""\n\n\n'
+        b'def make(a):\n    """Make a\n    widget."""\n    return a\n\n\n'
+        b"class W:\n    def f(self):\n        return 1\n"
+    )
+    result = PythonAdapter().parse([SourceFile(path="w.py", content=src, commit_sha="x")])
+    docs = {n.id: n.doc for n in result.nodes}
+    assert docs["w"] == "Tools for widgets."
+    assert docs["w:make"] == "Make a widget."
+    assert docs["w:W"] is None

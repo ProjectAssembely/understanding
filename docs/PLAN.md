@@ -62,7 +62,7 @@ Every effect and finding must carry evidence. Anything without a file and line d
 
 ## Milestones
 
-Nine milestones, in order. The viewer comes right after the structure graph, because it is the main benefit and should shape everything after it. A milestone is done only when its exit check passes on the test repos, not when the code exists.
+Ten milestones, in order. The viewer comes right after the structure graph, because it is the main benefit and should shape everything after it. A milestone is done only when its exit check passes on the test repos, not when the code exists.
 
 1. **M0 Repo setup.** README, license, `pyproject.toml`, `src/understanding/`, pytest, ruff, GitHub Actions CI.
    - Exit: `pytest` and `ruff` pass in CI on an empty package.
@@ -73,8 +73,9 @@ Nine milestones, in order. The viewer comes right after the structure graph, bec
 4. **M3 Viewer.** A web page that loads `analysis.json` and lets you zoom from repo to package to module to function, collapsing what you aren't looking at, so a 2,000-node repo stays readable. Click any node for its facts and source lines.
    - Exit: a person new to a 50-file repo can explain what it does and where it starts in under 5 minutes.
 5. **M4 Inputs, outputs and effects.** Detect entry points (`__main__`, console scripts, argparse/click, Flask/FastAPI routes), env vars, file and network access, subprocess, and the security rules below. Show them as an inputs/outputs layer and an effects panel in the viewer.
+   On the map, suspicious or malicious code is painted **red** and likely bugs **orange**, so a repo can be scanned by eye; red and orange are reserved for findings and used nowhere else in the viewer.
    - Exit: every rule has a passing test and a non-matching test; zero findings without evidence.
-6. **M5 Plain-language summaries.** Claude writes a 1 to 3 sentence summary per module and function from the parsed facts and source.
+6. **M5 Plain-language summaries.** The viewer already explains every layer from docstrings and call-graph facts, with no model. M5 adds an opt-in `--summarize` step: with an Anthropic API key set, Claude writes a 1 to 3 sentence summary per module and function from the parsed facts and source.
    - Exit: each summary cites its facts; a spot check of 50 finds no claim the facts don't support; repo text is passed as data and an injection test repo does not change the output.
 7. **M6 Change impact.** Take a diff or PR, map changed lines to functions, walk callers upward, highlight the reach.
    - Exit: on 10 real PRs, the highlighted set includes every function the PR's tests touch.
@@ -82,6 +83,8 @@ Nine milestones, in order. The viewer comes right after the structure graph, bec
    - Exit: a written results table: what Understanding caught, missed and falsely flagged.
 9. **M8 Second language.** JavaScript/TypeScript through tree-sitter, plus the npm rules (install scripts, `Function()`, `atob`).
    - Exit: the same 95% check passes on 3 labeled JS repos, with no change to the viewer.
+10. **M9 Watch a call (dynamic, in the VM).** Run an entry point the repo provides inside the sandbox, record each call with its arguments, return values, exceptions and timings, and replay it on the map hop by hop, so you can see where data changes, where it slows and where it fails or hangs.
+   - Exit: on 3 repos, a recorded run replays with every hop matching the static map or flagged as dynamic dispatch.
 
 ## Security rules for v1
 
