@@ -398,6 +398,35 @@ def outline(f: Facts) -> str:
     return f"Repository: {f.data['repo']}\n" + "\n".join(rows[:400])
 
 
+# How much the reader knows about code, chosen in the viewer. "familiar" is the default the
+# system prompt is written for; the others add a line to the request (not to the system
+# prompt, so the cached system prompt and outline are shared by every level).
+AUDIENCES = ("simple", "familiar", "expert")
+AUDIENCE = {
+    "simple": (
+        "Reader level: simple. This reader has never written code. Use no programming jargon; "
+        "if a technical word cannot be avoided, say what it means in plain words straight away. "
+        "Use an everyday comparison when it makes the idea clearer. Keep sentences very short."
+    ),
+    "familiar": "",
+    "expert": (
+        "Reader level: expert. This reader is a fluent programmer. Use precise technical terms "
+        "without defining them and be terse. Focus on contracts, edge cases, error handling, "
+        "performance and anything non-obvious; skip what the code already makes plain."
+    ),
+}
+
+
+def audience_of(value: object) -> str:
+    """The reader level asked for, or the default when it is missing or unknown."""
+    return value if isinstance(value, str) and value in AUDIENCES else "familiar"
+
+
+def for_reader(prompt: str, audience: str) -> str:
+    extra = AUDIENCE.get(audience_of(audience), "")
+    return f"{prompt}\n\n{extra}" if extra else prompt
+
+
 def build_prompt(f: Facts, nid: str, done: dict[str, dict]) -> str:
     n = f.by_id[nid]
     level = _level(n["kind"])
@@ -971,35 +1000,48 @@ def shortcut(f: Facts, nid: str) -> dict | None:
     }
 
 
-def explain_one(data: dict, provider: Provider, nid: str, force: bool = False) -> dict:
+def explain_one(
+    data: dict, provider: Provider, nid: str, force: bool = False, audience: str = "familiar"
+) -> dict:
     """The layered explanation of one node, written now if the analysis has none. Simple code
-    gets a ready answer with no model call, unless ``force`` asks for the model anyway."""
+    gets a ready answer with no model call, unless ``force`` asks for the model anyway. Only the
+    default reader level is kept in the analysis; other levels are the caller's to keep."""
+    audience = audience_of(audience)
+    keep = audience == "familiar"
     done = data.setdefault("explanations", {})
-    if nid in done and not (force and done[nid].get("model") == NO_AI):
+    if keep and nid in done and not (force and done[nid].get("model") == NO_AI):
         return done[nid]
     f = Facts(data)
     if nid not in f.by_id:
         raise ExplainError(f"unknown node {nid!r}")
     if not force and (quick := shortcut(f, nid)):
-        done[nid] = quick
+        if keep:
+            done[nid] = quick
         return quick
     level = _level(f.by_id[nid]["kind"]) or "function"
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
     out = provider.complete(
-        SYSTEM_PROMPT, cached, build_prompt(f, nid, done), SCHEMAS[level], level
+        SYSTEM_PROMPT,
+        cached,
+        for_reader(build_prompt(f, nid, done), audience),
+        SCHEMAS[level],
+        level,
     )
     out.pop("_tokens", None)
     out["level"] = level
-    done[nid] = out
+    if keep:
+        done[nid] = out
+    else:
+        out["audience"] = audience
     return out
 
 
-def explain_lines(data: dict, provider: Provider, nid: str) -> dict:
+def explain_lines(data: dict, provider: Provider, nid: str, audience: str = "familiar") -> dict:
     f = Facts(data)
     if f.by_id.get(nid, {}).get("kind") not in ("function", "class"):
         raise ExplainError("line by line works on functions and classes")
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
-    prompt = line_prompt(f, nid, data.get("explanations") or {})
+    prompt = for_reader(line_prompt(f, nid, data.get("explanations") or {}), audience)
     out = provider.complete(SYSTEM_PROMPT, cached, prompt, LINE_SCHEMA, "function")
     out.pop("_tokens", None)
     a, b = f.by_id[nid].get("line_start") or 0, f.by_id[nid].get("line_end") or 0
@@ -1024,7 +1066,9 @@ def range_prompt(f: Facts, nid: str, start: int, end: int) -> str:
     )
 
 
-def explain_range(data: dict, provider: Provider, nid: str, start: int, end: int) -> dict:
+def explain_range(
+    data: dict, provider: Provider, nid: str, start: int, end: int, audience: str = "familiar"
+) -> dict:
     """Explain a run of lines picked together (shift-drag in the breakdown)."""
     f = Facts(data)
     n = f.by_id.get(nid)
@@ -1038,14 +1082,18 @@ def explain_range(data: dict, provider: Provider, nid: str, start: int, end: int
         raise ExplainError(f"pick at most {MAX_RANGE_LINES} lines at once")
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
     out = provider.complete(
-        SYSTEM_PROMPT, cached, range_prompt(f, nid, start, end), RANGE_SCHEMA, "function"
+        SYSTEM_PROMPT,
+        cached,
+        for_reader(range_prompt(f, nid, start, end), audience),
+        RANGE_SCHEMA,
+        "function",
     )
     out.pop("_tokens", None)
     out.update(start=start, end=end)
     return out
 
 
-def explain_more(data: dict, provider: Provider, nid: str) -> dict:
+def explain_more(data: dict, provider: Provider, nid: str, audience: str = "familiar") -> dict:
     """More context on request: how a part fits the bigger flow, with a worked example."""
     f = Facts(data)
     n = f.by_id.get(nid)
@@ -1067,12 +1115,15 @@ def explain_more(data: dict, provider: Provider, nid: str) -> dict:
     parts.append(f"<code>\n{f.code(nid)}\n</code>")
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
     # wider context is worth the stronger model
-    out = provider.complete(SYSTEM_PROMPT, cached, "\n\n".join(parts), MORE_SCHEMA, "deep")
+    prompt = for_reader("\n\n".join(parts), audience)
+    out = provider.complete(SYSTEM_PROMPT, cached, prompt, MORE_SCHEMA, "deep")
     out.pop("_tokens", None)
     return out
 
 
-def explain_token(data: dict, provider: Provider, nid: str, line: int, token: str) -> dict:
+def explain_token(
+    data: dict, provider: Provider, nid: str, line: int, token: str, audience: str = "familiar"
+) -> dict:
     f = Facts(data)
     if nid not in f.by_id:
         raise ExplainError(f"unknown node {nid!r}")
@@ -1080,7 +1131,11 @@ def explain_token(data: dict, provider: Provider, nid: str, line: int, token: st
         raise ExplainError("only names can be explained")
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
     out = provider.complete(
-        SYSTEM_PROMPT, cached, token_prompt(f, nid, line, token), TOKEN_SCHEMA, "function"
+        SYSTEM_PROMPT,
+        cached,
+        for_reader(token_prompt(f, nid, line, token), audience),
+        TOKEN_SCHEMA,
+        "function",
     )
     out.pop("_tokens", None)
     return out

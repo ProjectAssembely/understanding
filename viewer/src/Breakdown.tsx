@@ -6,7 +6,7 @@ import { readFlow } from "./flow";
 import { FlowGraph } from "./FlowGraph";
 import { glossary } from "./glossary";
 import { kidWords } from "./kid";
-import { useLevel } from "./level";
+import { explanationFor, keepExplanation, useLevel } from "./level";
 import { useWindowBox } from "./winbox";
 import { highlight, type Tok } from "./highlight";
 import { ask, isLive, NeedKey, onUsage, OverBudget, sendKey, status, type Status, type Usage } from "./live";
@@ -96,7 +96,8 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
   const [st, setSt] = useState<Status | null>(null);
   const [needKey, setNeedKey] = useState(false);
   const [err, setErr] = useState("");
-  const [fn, setFn] = useState<Explanation | null>(index.analysis.explanations?.[node.id] ?? null);
+  const level = useLevel();
+  const [fn, setFn] = useState<Explanation | null>(explanationFor(index.analysis, node.id, level) ?? null);
   const [lines, setLines] = useState<Lines | null>(null);
   const [loading, setLoading] = useState<Set<string>>(new Set());
   const [selLine, setSelLine] = useState<number | null>(null);
@@ -104,7 +105,6 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
   // where the clicked word sits on screen: its meaning floats just above it
   const [tipAt, setTipAt] = useState<{ x: number; y: number; below: boolean } | null>(null);
   // hovering a word for a moment gives its meaning in the plainest words ("like I'm four")
-  const level = useLevel();
   const [peek, setPeek] = useState<{ w: Word; x: number; y: number; below: boolean } | null>(null);
   const peekTimer = useRef<number | undefined>(undefined);
   const unpeek = () => {
@@ -168,19 +168,22 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
   const loadAll = () => {
     setNeedKey(false);
     setErr("");
-    if (!fn) {
+    const have = explanationFor(index.analysis, node.id, level);
+    setFn(have ?? null);
+    setLines(null);
+    if (!have) {
       busy("fn", true);
-      ask({ what: "node", id: node.id })
+      ask({ what: "node", id: node.id, level })
         .then(({ result }) => {
           const e = result as unknown as Explanation;
-          (index.analysis.explanations ??= {})[node.id] = e;
+          keepExplanation(index.analysis, node.id, level, e);
           setFn(e);
         })
         .catch(fail)
         .finally(() => busy("fn", false));
     }
     busy("lines", true);
-    ask({ what: "lines", id: node.id })
+    ask({ what: "lines", id: node.id, level })
       .then(({ result }) => setLines(result as unknown as Lines))
       .catch(fail)
       .finally(() => busy("lines", false));
@@ -196,7 +199,7 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
       })
       .catch(fail);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [node.id]);
+  }, [node.id, level]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -217,7 +220,7 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
     setRangeEx(null);
     if (!isLive || needKey) return;
     busy("range", true);
-    ask({ what: "range", id: node.id, line: s, end: e })
+    ask({ what: "range", id: node.id, line: s, end: e, level })
       .then(({ result }) => setRangeEx(result as unknown as RangeEx))
       .catch(fail)
       .finally(() => busy("range", false));
@@ -468,7 +471,7 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
               <code>{word.token}</code>
               <span>{wd.tag}</span>
             </div>
-            {level === "beginner" ? (
+            {level === "simple" ? (
               <>
                 <div className="word-tip-text">{kidWords(word.token, wd.tag, node.kind)}</div>
                 <div className="word-tip-kid">More: <Rich text={wd.text} /></div>

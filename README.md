@@ -114,7 +114,7 @@ A container is a strong fence, not a perfect one. For code you think is maliciou
 
 With nothing selected, the side panel says what the repo is for (from its manifest and README), lists its main parts and suggests where to start reading: the entry points, the module everything leans on, and the main classes. **Take the tour** walks you through it one stop at a time: what it is, each main part, then how it runs, following the calls from where it starts. The map flies to each stop. Use the arrow keys to step and Esc to stop.
 
-The menu in the top bar sets how much you know about code. **New to code** puts plain words first: it says what each kind of place is, shows the simplest meaning first when you click a word, and keeps the code and the numbers folded until you open them. **Expert** opens everything and shows exact ids.
+The menu in the top bar sets how much you know about code: **Simple**, **Familiar** or **Expert**. Simple puts plain words first: it says what each kind of place is, shows the simplest meaning first when you click a word, and keeps the code and the numbers folded until you open them. Expert opens everything and shows exact ids. With `understanding serve`, the AI also writes for the chosen level: no jargon and everyday comparisons for Simple, terse and technical (contracts, edge cases, performance) for Expert. Each level is a separate answer, cached on its own, so switching back costs nothing; only the Familiar answers are saved into the analysis file.
 
 ### Saved for later
 

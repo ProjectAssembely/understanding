@@ -160,3 +160,30 @@ def test_more_context_on_request(running):
     out = json.loads(body)
     assert code == 200 and set(out["result"]) >= {"summary", "context", "example"}
     assert "asked for more context" in fake.calls[-1][2]
+
+
+def test_each_reader_level_gets_its_own_answer_and_cache(running):
+    helper, base, fake, keys, path = running
+    t = helper.token
+    call(base, "/api/key", {"key": "sk-ant-test123"}, t)
+    nid = "todo.cli:main"
+    for level in ("familiar", "simple", "expert"):
+        code, body = call(base, "/api/explain", {"what": "node", "id": nid, "level": level}, t)
+        assert code == 200 and json.loads(body)["cached"] is False
+    prompts = [c[2] for c in fake.calls if isinstance(c, tuple) and len(c) > 2]
+    asked = [p for p in prompts if p.startswith("Explain this")]
+    assert any("Reader level" not in p for p in asked)
+    assert any("Reader level: simple" in p for p in asked)
+    assert any("Reader level: expert" in p for p in asked)
+    # only the default level is kept in the analysis; the others live in the cache by level
+    saved = json.loads(path.read_text())["explanations"][nid]
+    assert "audience" not in saved
+    keys_ = [k for k in json.loads(helper.cache_path.read_text()) if k.startswith("node|")]
+    assert any(k.endswith("|simple") for k in keys_) and any(k.endswith("|expert") for k in keys_)
+    n = len(fake.calls)
+    for level in ("familiar", "simple", "expert", "nonsense"):
+        code, body = call(base, "/api/explain", {"what": "node", "id": nid, "level": level}, t)
+        assert json.loads(body)["cached"] is True
+    assert len(fake.calls) == n  # every level answered from the cache; unknown = familiar
+    code, body = call(base, "/api/explain", {"what": "more", "id": nid, "level": "simple"}, t)
+    assert code == 200 and any("Reader level: simple" in str(c) for c in fake.calls[n:])
