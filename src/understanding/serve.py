@@ -49,15 +49,19 @@ class Helper:
         self.path = analysis_path
         self.cache_path = analysis_path.with_suffix(".explain-cache.json")
         self.kind = provider
-        self.model = model or (ex.DEFAULT_MODEL if provider == "claude" else ex.OLLAMA_MODEL)
+        defaults = {"claude": ex.DEFAULT_MODEL, "ollama": ex.OLLAMA_MODEL}
+        self.model: str | None = model or defaults.get(provider)
         self.token = secrets.token_hex(16)
         self.lock = threading.Lock()
         self._make_claude = make_claude or self._claude
         self.provider: ex.Provider | None = None
         if provider == "ollama":
-            self.provider = ex.OllamaProvider(self.model, ollama_host)
+            self.provider = ex.OllamaProvider(self.model or ex.OLLAMA_MODEL, ollama_host)
+        elif provider == "claude-code":
+            # raises StopExplaining when Claude Code is not installed
+            self.provider = ex.ClaudeCodeProvider(self.model)
         elif has_claude_credentials():
-            self.provider = self._make_claude(self.model, None)
+            self.provider = self._make_claude(self.model or ex.DEFAULT_MODEL, None)
         try:
             self.cache: dict[str, Any] = json.loads(self.cache_path.read_text("utf-8"))
         except (OSError, ValueError):
@@ -78,16 +82,16 @@ class Helper:
         return {
             "connected": self.provider is not None,
             "provider": self.kind,
-            "model": self.model if self.provider else None,
+            "model": (self.model or "Claude Code default") if self.provider else None,
         }
 
     def set_key(self, key: str) -> dict:
         key = key.strip()
         if self.kind != "claude":
-            raise ex.ExplainError("this helper runs a local model and needs no key")
+            raise ex.ExplainError("this helper needs no key: it does not use the Anthropic API")
         if not key.startswith("sk-ant-") or len(key) > 300 or not key.isprintable():
             raise ex.ExplainError("that does not look like an Anthropic API key (sk-ant-...)")
-        self.provider = self._make_claude(self.model, key)
+        self.provider = self._make_claude(self.model or ex.DEFAULT_MODEL, key)
         return self.status()
 
     def explain(self, req: dict) -> dict:

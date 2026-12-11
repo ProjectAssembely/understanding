@@ -11,7 +11,7 @@ from pathlib import Path
 
 from understanding import __version__
 from understanding.analyze import analyze, snapshot_from_dir
-from understanding.explain import DEFAULT_MODEL, OLLAMA_MODEL
+from understanding.explain import DEFAULT_MODEL, OLLAMA_MODEL, PROVIDERS
 from understanding.ingest.github import IngestError, fetch_github, parse_repo_ref
 from understanding.report import render_html
 from understanding.schema import Confidence, EdgeKind
@@ -47,7 +47,9 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Explain every function, class, module and the whole system in plain language, "
             "grounded on the facts the analyzer found. Claude uses your own credentials "
-            "(`ant auth login`, or ANTHROPIC_API_KEY); Ollama runs a model on this machine."
+            "(`ant auth login`, or ANTHROPIC_API_KEY); claude-code runs your own Claude Code "
+            "sign-in (a Pro or Max plan, for your own use, counted against its limits); "
+            "Ollama runs a model on this machine."
         ),
     )
     explain.add_argument("analysis", nargs="?", default="analysis.json")
@@ -60,7 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     srv.add_argument("analysis", nargs="?", default="analysis.json")
     srv.add_argument("--port", type=int, default=8765)
-    srv.add_argument("--provider", choices=["claude", "ollama"], default="claude")
+    srv.add_argument("--provider", choices=PROVIDERS, default="claude")
     srv.add_argument("--model")
     srv.add_argument("--ollama-host", default="http://localhost:11434")
     srv.add_argument("--no-open", action="store_true", help="do not open a browser")
@@ -74,10 +76,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _ai_options(p: argparse.ArgumentParser) -> None:
     g = p.add_argument_group("AI explanations")
-    g.add_argument("--provider", choices=["claude", "ollama"], default="claude")
+    g.add_argument("--provider", choices=PROVIDERS, default="claude")
     g.add_argument(
         "--model",
-        help=f"model name (default: {DEFAULT_MODEL} for claude, {OLLAMA_MODEL} for ollama)",
+        help=(
+            f"model name (default: {DEFAULT_MODEL} for claude, {OLLAMA_MODEL} for ollama, "
+            "your Claude Code default for claude-code)"
+        ),
     )
     g.add_argument("--ollama-host", default="http://localhost:11434")
     g.add_argument("--workers", type=int, default=4, help="requests in parallel (default 4)")
@@ -95,9 +100,14 @@ def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
     if not total:
         print("  explanations: nothing new to explain (use --force to rewrite)")
         return 0
-    model = args.model or (DEFAULT_MODEL if args.provider == "claude" else OLLAMA_MODEL)
-    where = "with your Anthropic account" if args.provider == "claude" else "on this machine"
-    print(f"  explanations: {total} requests to {model} {where}")
+    model = args.model or {"claude": DEFAULT_MODEL, "ollama": OLLAMA_MODEL}.get(args.provider)
+    where = {
+        "claude": f"to {model} with your Anthropic account",
+        "ollama": f"to {model} on this machine",
+        "claude-code": f"through Claude Code ({model or 'its default model'}), "
+        "counted against your Claude plan's usage limits",
+    }[args.provider]
+    print(f"  explanations: {total} requests {where}")
     if not args.yes:
         if not sys.stdin.isatty():
             print("error: pass --yes to start without a prompt", file=sys.stderr)
@@ -105,11 +115,13 @@ def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
         if input("  start? [y/N] ").strip().lower() not in ("y", "yes"):
             return 1
     try:
-        provider: ex.Provider = (
-            ex.ClaudeProvider(model)
-            if args.provider == "claude"
-            else ex.OllamaProvider(model, args.ollama_host)
-        )
+        provider: ex.Provider
+        if args.provider == "claude":
+            provider = ex.ClaudeProvider(model or DEFAULT_MODEL)
+        elif args.provider == "ollama":
+            provider = ex.OllamaProvider(model or OLLAMA_MODEL, args.ollama_host)
+        else:
+            provider = ex.ClaudeCodeProvider(model)
         counts = ex.explain(
             data,
             provider,
@@ -143,6 +155,7 @@ def _explain_file(args: argparse.Namespace) -> int:
 
 
 def _serve(args: argparse.Namespace) -> int:
+    from understanding import explain as ex
     from understanding.serve import Helper, serve
 
     src = Path(args.analysis)
@@ -154,6 +167,9 @@ def _serve(args: argparse.Namespace) -> int:
     try:
         helper = Helper(data, src, args.provider, args.model, args.ollama_host)
         httpd = serve(helper, args.port)
+    except ex.ExplainError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
     except OSError as e:
         print(f"error: cannot listen on 127.0.0.1:{args.port}: {e}", file=sys.stderr)
         return 1
@@ -162,6 +178,8 @@ def _serve(args: argparse.Namespace) -> int:
     if args.provider == "claude" and not helper.provider:
         print("  no Anthropic credentials found: the page will ask for your API key")
         print("  (it stays in this process's memory only; or run `ant auth login` first)")
+    if args.provider == "claude-code":
+        print("  explanations run through Claude Code on your plan (counts against its limits)")
     print("  press Ctrl+C to stop")
     if not args.no_open:
         webbrowser.open(url)
