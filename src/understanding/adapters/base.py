@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
-from understanding.schema import Edge, Effect, Node, UnresolvedCall
+from understanding.schema import Edge, Effect, EntryPoint, Node, UnresolvedCall
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,7 @@ class ParseResult:
     nodes: list[Node] = field(default_factory=list)
     edges: list[Edge] = field(default_factory=list)
     effects: list[Effect] = field(default_factory=list)
+    entry_points: list[EntryPoint] = field(default_factory=list)
     unresolved: list[UnresolvedCall] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 

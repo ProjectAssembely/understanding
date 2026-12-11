@@ -75,6 +75,7 @@ Ten milestones, in order. The viewer comes right after the structure graph, beca
 5. **M4 Inputs, outputs and effects.** Detect entry points (`__main__`, console scripts, argparse/click, Flask/FastAPI routes), env vars, file and network access, subprocess, and the security rules below. Show them as an inputs/outputs layer and an effects panel in the viewer.
    On the map, suspicious or malicious code is painted **red** and likely bugs **orange**, so a repo can be scanned by eye; red and orange are reserved for findings and used nowhere else in the viewer.
    - Exit: every rule has a passing test and a non-matching test; zero findings without evidence.
+   - Status: analyzer side done (effects, entry points, 11 security rules, 8 bug rules). Measured in `docs/SECURITY_EVAL.md`: 92 of 100 held-out malicious packages caught, 0 of 15 held-out good repos flagged. Viewer side (red and orange on the map, inputs/outputs layer) next.
 6. **M5 Plain-language summaries.** The viewer already explains every layer from docstrings and call-graph facts, with no model. M5 adds an opt-in `understanding explain` step (also `analyze --summarize`), with a pluggable model: Claude with the user's own credentials, a local Ollama model, or none. Grounded on the parsed facts and source, it explains each layer in reading order (purpose, where it fits, inputs, steps, outputs and effects, watch for), bottom-up so overviews build on their parts. First version landed in PR 11; still to do: an evaluation of explanation accuracy against hand-checked samples, and a Batches option for big repos.
    - Exit: each summary cites its facts; a spot check of 50 finds no claim the facts don't support; repo text is passed as data and an injection test repo does not change the output.
 7. **M6 Change impact.** Take a diff or PR, map changed lines to functions, walk callers upward, highlight the reach.
@@ -90,7 +91,7 @@ Ten milestones, in order. The viewer comes right after the structure graph, beca
 
 Not scheduled. Ideas from the person to revisit once the milestones above are further along.
 
-- **Guided tour.** A walk through the repo's streets in reading order, stopping at each main part with its explanation.
+- **Guided tour and use-case traces.** A walk through the repo's streets in reading order, stopping at each main part with its explanation. Grown out to whole executions: pick a use case and follow it from the user's input, through every function it passes, to what comes back, so a reviewer can see a change's path from start to finish and spot where it gets caught or where the logic goes wrong. The static version follows the call graph; the full version builds on M9's recorded runs.
 - **Map wraps.** Alternative looks for the same city, such as a space station, a western town or a sleek minimal style.
 - **Branches as construction sites.** Show a branch's new or changed code as places under construction on the map, so you can see where work is happening before it merges.
 

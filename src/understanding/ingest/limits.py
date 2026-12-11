@@ -23,6 +23,7 @@ class Snapshot:
     files: list[SourceFile] = field(default_factory=list)
     binaries: list[str] = field(default_factory=list)  # listed, not parsed
     skipped: list[str] = field(default_factory=list)  # "path: reason"
+    oversized: list[tuple[str, int]] = field(default_factory=list)  # (path, bytes) too big to read
     metadata: dict = field(default_factory=dict)
 
 
