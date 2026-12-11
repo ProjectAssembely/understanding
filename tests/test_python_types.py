@@ -226,3 +226,69 @@ def test_abstract_annotations_are_not_types():
         )
     )
     assert got["env.get"] is None
+
+
+def test_a_name_holding_a_method_calls_that_method():
+    got = calls(
+        (
+            "m.py",
+            """
+            class Table:
+                def add_row(self): ...
+                @classmethod
+                def make(cls):
+                    t = cls()
+                    add = t.add_row
+                    add()
+                    return t
+            def main(flag):
+                t = Table()
+                add = t.add_row
+                if flag:
+                    add = print
+                add()
+            """,
+        )
+    )
+    assert got["cls"] == "m:Table"  # cls() in a classmethod makes an instance
+    # in make() the name holds Table.add_row; in main() it may hold print instead: unknown
+    proj_calls = calls(
+        ("m.py", "class T:\n    def a(self): ...\ndef f():\n    g = T().a\n    g()\n")
+    )
+    assert proj_calls["g"] == "m:T.a"
+    assert got["add"] is None
+
+
+def test_module_code_under_a_main_guard_is_typed():
+    got = calls(
+        (
+            "m.py",
+            """
+            class Table:
+                def add_column(self): ...
+            if __name__ == "__main__":
+                table = Table()
+                table.add_column()
+            """,
+        )
+    )
+    assert got["table.add_column"] == "m:Table.add_column"
+
+
+def test_objects_own_methods_are_builtin_unless_an_outside_base_may_define_them():
+    got = calls(
+        (
+            "m.py",
+            """
+            import thing
+            class Style:
+                def copy(self):
+                    return self.__new__(Style)
+            class Other(thing.Base):
+                def copy(self):
+                    return self.__reduce__()
+            """,
+        )
+    )
+    assert got["self.__new__"] == "builtin"
+    assert got["self.__reduce__"] != "builtin"
