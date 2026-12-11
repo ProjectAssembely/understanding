@@ -139,10 +139,10 @@ export function App({ analysis }: { analysis: Analysis }) {
         <div className="stage">
           {!navOpen && (
             <button className={`nav-open${awake ? "" : " quiet"}`} onClick={() => setNavOpen(true)} title="Show the system panel" aria-label="Show the system panel">
-              <span className="nav-open-label" aria-hidden>System</span>
               <svg className="burger" viewBox="0 0 20 20" aria-hidden>
                 <path d="M3 4h14M3 8h14M3 12h14M3 16h14" />
               </svg>
+              <span className="nav-open-label" aria-hidden>System</span>
             </button>
           )}
           <div className={`bar-handle${awake ? "" : " show"}`} onPointerEnter={wake} onClick={wake} aria-hidden />
@@ -189,11 +189,11 @@ export function App({ analysis }: { analysis: Analysis }) {
               {theme === "dark" ? "☀" : "☾"}
             </button>
           </div>
-          <div className="layers seg" role="group" aria-label="Show on the map">
-            <button className={showImports ? "on" : ""} aria-pressed={showImports} onClick={() => setShowImports(!showImports)} title="Show which modules import which">
+          <div className="layers" role="group" aria-label="Show on the map">
+            <button className={`layer${showImports ? " on" : ""}`} aria-pressed={showImports} onClick={() => setShowImports(!showImports)} title="Show which modules import which">
               Imports
             </button>
-            <button className={showExternal ? "on" : ""} aria-pressed={showExternal} onClick={() => setShowExternal(!showExternal)} title="Show the outside libraries the code uses">
+            <button className={`layer${showExternal ? " on" : ""}`} aria-pressed={showExternal} onClick={() => setShowExternal(!showExternal)} title="Show the outside libraries the code uses">
               Libraries
             </button>
           </div>

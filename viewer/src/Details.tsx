@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CityMap } from "./city";
 import type { Selection } from "./CityScene";
 import type { Index } from "./model";
@@ -38,7 +38,7 @@ function Swatch({ color, shape = "square" }: { color: string; shape?: "square" |
   return <span className={`sw ${shape}`} style={{ ["--c" as string]: color }} />;
 }
 
-const KIND_COLOR: Record<string, string> = { class: "#fbbf24", function: "#60a5fa", external: "#94a3b8" };
+const KIND_COLOR: Record<string, string> = { class: "#b08d4a", function: "#5a7f99", external: "#9a958a" };
 
 export function SystemTree({ index, map, selection, onSelect }: Omit<Props, "theme">) {
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -150,20 +150,87 @@ export function SystemTree({ index, map, selection, onSelect }: Omit<Props, "the
 export function Legend({ theme }: { theme: ThemeName }) {
   const T = THEMES[theme];
   return (
-    <details className="legend">
-      <summary>Colour key</summary>
+    <div className="legend">
       <ul>
         <li><span className="flowkey" style={{ ["--c" as string]: T.out }} /> calls going out of the selection (dashes run caller → callee)</li>
         <li><span className="flowkey" style={{ ["--c" as string]: T.in }} /> calls coming in to the selection</li>
         <li><span className="sw square" style={{ ["--c" as string]: T.self }} /> the selection itself</li>
-        <li><span className="sw ring" style={{ ["--c" as string]: "#a78bfa" }} /> district: a top-level package, outlined plate</li>
-        <li><span className="sw square" style={{ ["--c" as string]: "#4e79a7" }} /> city: one module; its roads carry its colour</li>
+        <li><span className="sw ring" style={{ ["--c" as string]: "#404c24" }} /> district: a top-level package, outlined plate</li>
+        <li><span className="sw square" style={{ ["--c" as string]: "#4f7390" }} /> city: one module; its roads carry its colour</li>
         <li><span className="sw dot" style={{ ["--c" as string]: KIND_COLOR.class }} /> class: a walled block of method buildings</li>
         <li><span className="sw dot" style={{ ["--c" as string]: KIND_COLOR.function }} /> function: a building on its own green lot, taller when it takes part in more calls</li>
         <li className="shapes">Buildings by shape: <b>square glass tower</b> function · <b>round tower</b> method · <b>low two-step block</b> test · <b>tapered spire</b> special __method__ · <b>small pavilion</b> private _helper · <b>grey warehouse</b> outside library. Frames and bands carry the module's colour.</li>
         <li><span className="faded">faded road</span>: only <i>likely</i> calls (the analyzer could not prove them)</li>
       </ul>
-    </details>
+    </div>
+  );
+}
+
+/** What a building's shape says, decided the same way the map draws it. */
+function shapeOf(name: string, kind: string, external: boolean): string {
+  if (external) return "a grey warehouse: code from an outside library";
+  if (/^test/i.test(name)) return "a low two-step block: a test";
+  if (/^__.*__$/.test(name)) return "a tapered spire: a special __method__ Python calls for you";
+  if (name.startsWith("_")) return "a small pavilion: a private _helper";
+  if (kind === "method") return "a round tower: a method of a class";
+  return "a square glass tower: a function";
+}
+
+/** The colour key, kept at the foot of the right panel. Hover the icon to see what the
+ *  selected place's colour and shape mean, with the full key below it. */
+function KeyBar({ index, map, selection, theme }: { index: Index; map: CityMap; selection: Selection; theme: ThemeName }) {
+  const T = THEMES[theme];
+  let swatch: string | null = null;
+  let meaning: ReactNode = "Nothing is selected. Click a place on the map to see what its colour and shape mean.";
+  if (selection?.kind === "district") {
+    const d = map.districts.find((x) => x.id === selection.id);
+    if (d) {
+      swatch = d.color;
+      meaning = <>A district: the package <b>{d.name}</b>. Its outlined plate carries this colour, and every module in it sits on the plate.</>;
+    }
+  } else if (selection?.kind === "road") {
+    const r = map.roads.find((x) => x.id === selection.id);
+    if (r) {
+      swatch = r.color;
+      meaning = <>A road: {r.edges.length} {r.kind === "imports" ? "imports" : "calls"} from <b>{map.cityById.get(r.source)?.label}</b> to <b>{map.cityById.get(r.target)?.label}</b>. It carries the colour of the module it leaves. A more solid road is used more often{r.likely ? "; this one is faded because the analyzer could only say these calls are likely" : ""}.</>;
+    }
+  } else if (selection?.kind === "node") {
+    const node = index.byId.get(selection.id);
+    const city = map.cityById.get(selection.id) ?? map.cityById.get(map.cityOf.get(selection.id) ?? "");
+    const b = map.buildingById.get(map.buildingOf.get(selection.id) ?? selection.id);
+    if (node && city && map.cityById.has(selection.id)) {
+      swatch = city.color;
+      meaning = <>A city: the module <b>{city.label}</b>. This colour marks its plot, its sign and the roads that leave it.</>;
+    } else if (node && city) {
+      swatch = city.color;
+      const what = node.kind === "class"
+        ? "a walled block: a class, with a building for each method"
+        : shapeOf(node.name, b?.kind ?? node.kind, city.external);
+      meaning = (
+        <>
+          <b>{node.name}</b> is {what}. Its frame carries the colour of <b>{city.label}</b>, the module it lives in. Taller buildings take part in more calls. While it is selected it is outlined in <span className="keyword" style={{ color: T.self }}>amber</span>, its outgoing calls run in <span className="keyword" style={{ color: T.out }}>slate blue</span> and incoming ones in <span className="keyword" style={{ color: T.in }}>chestnut</span>.
+        </>
+      );
+    }
+  }
+  return (
+    <div className="keybar" tabIndex={0} aria-label="Colour key">
+      <svg className="key-icon" viewBox="0 0 20 20" aria-hidden>
+        <circle cx="6" cy="6" r="3.2" fill="#5f7f34" />
+        <circle cx="14" cy="6" r="3.2" fill="#c98b2b" />
+        <circle cx="6" cy="14" r="3.2" fill="#4f7390" />
+        <circle cx="14" cy="14" r="3.2" fill="#8a4b2a" />
+      </svg>
+      <span className="key-title">Colour key</span>
+      {swatch && <span className="key-swatch" style={{ background: swatch }} />}
+      <div className="key-pop" role="tooltip">
+        <div className="key-meaning">
+          {swatch && <span className="key-swatch big" style={{ background: swatch }} />}
+          <span>{meaning}</span>
+        </div>
+        <Legend theme={theme} />
+      </div>
+    </div>
   );
 }
 
@@ -637,7 +704,7 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
             <h2>{node.name}</h2>
             {(node.kind === "function" || node.kind === "class") && (
               <button className="explain-btn" onClick={() => setBreakdown(node.id)} title="Explain this, down to each line and word">
-                ✦ Explain
+                <span className="engraved">Explain</span>
               </button>
             )}
           </div>
@@ -767,8 +834,8 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
         </div>
       )}
       <Explained index={index} id={explainId} />
-      <Legend theme={theme} />
       {body}
+      <KeyBar index={index} map={map} selection={selection} theme={theme} />
       {breakdown && index.byId.get(breakdown) && (
         <Breakdown index={index} node={index.byId.get(breakdown)!} onClose={() => setBreakdown(null)} />
       )}

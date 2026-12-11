@@ -294,14 +294,14 @@ function moveCity(c: City, x: number, z: number) {
 
 // No reds or oranges: those are kept for security findings (red) and bugs (orange).
 const PALETTE = [
-  // natural, calm and still easy to tell apart: sage, slate blue, walnut, lavender, teal,
-  // olive, dusty plum, steel, moss, ochre, stone blue, heather
-  "#5f8f74", "#5f7fa3", "#8c6a4f", "#8577a8", "#4f8a86", "#8d8a4a",
-  "#9a6f8c", "#56768c", "#6f9458", "#a88a4c", "#6d8fae", "#9b7f9f",
+  // earthy and still easy to tell apart: moss, slate blue, ochre, heather, pine, clay,
+  // steel, wheat, bark, teal, olive, dusk blue
+  "#5f7f34", "#4f7390", "#ad7a2f", "#76608a", "#3f6b55", "#9c5e3c",
+  "#5a7a88", "#9a8a4a", "#6e5640", "#4c827a", "#7d8a3e", "#5d6b95",
 ];
 
 /** District colours are kept apart from the first city colours so a plate reads as a group. */
-const DISTRICT_PALETTE = ["#6a5f8f", "#4d7a5f", "#4f6d8f", "#8f7340", "#7f5a75", "#5a7a46", "#46777a"];
+const DISTRICT_PALETTE = ["#404c24", "#4a5e6e", "#6b4a2e", "#3e5a44", "#5e4a62", "#7a6a34", "#3e4437"];
 export function districtColor(i: number): string {
   return DISTRICT_PALETTE[i % DISTRICT_PALETTE.length];
 }
