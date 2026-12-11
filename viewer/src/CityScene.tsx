@@ -28,6 +28,9 @@ interface Props {
   onSelect: (s: Selection) => void;
   theme: ThemeName;
   shape: Shape;
+  /** Less view: signs ranked by how much the rest of the repo uses them (fewer at once), and a
+   *  selection fades everything it doesn't touch and drops the unrelated signs. */
+  less: boolean;
   /** Outside libraries are on the map (the globe always shows them, greyed until this is on). */
   libraries: boolean;
   /** Icons over the places with security findings (red) and likely bugs (orange). */
@@ -588,12 +591,13 @@ interface Lab {
   sign: boolean;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect, theme, shape, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
     setImpact: (on: boolean) => void;
     setTrace: (on: boolean) => void;
+    setLess: (on: boolean) => void;
     setTraceStep: (i: number | null) => void;
     fly: (to: string) => void;
     resize: () => void;
@@ -602,6 +606,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   onSelectRef.current = onSelect;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
+  const lessRef = useRef(less);
+  lessRef.current = less;
   const impactRef = useRef(showImpact);
   impactRef.current = showImpact;
   const onPeekRef = useRef(onPeek);
@@ -1107,9 +1113,24 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const signK = THREE.MathUtils.clamp(1 - (signCount - 25) / 160, 0.66, 1);
     layer.style.setProperty("--sign-k", signK.toFixed(3));
     for (const d of map.districts) makeLab(d.name, "district", d.x + 4, 0.3, d.labelZ, 500, d.color);
+    // a module sign's rank: by size (More), or by how many calls come in from other modules (Less)
+    const callsIn = new Map<string, number>();
+    for (const r of map.roads) if (r.source !== r.target) callsIn.set(r.target, (callsIn.get(r.target) ?? 0) + r.edges.length);
+    const maxIn = Math.max(1, ...callsIn.values());
+    const cityRank = new Map<Lab, { size: number; used: number }>();
     for (const { city: c, at } of cityLabels) {
-      makeLab(c.label, c.external ? (libraries ? "city ext" : "city ext off") : "city", at[0], 0.3, at[1], 10 + Math.min(80, (c.w * c.d) / 8), c.external ? "#8a7356" : c.color).id = c.id;
+      const size = 10 + Math.min(80, (c.w * c.d) / 8);
+      const used = 10 + (80 * Math.log2(1 + (callsIn.get(c.id) ?? 0))) / Math.log2(1 + maxIn) + size / 100;
+      const lab = makeLab(c.label, c.external ? (libraries ? "city ext" : "city ext off") : "city", at[0], 0.3, at[1], size, c.external ? "#8a7356" : c.color);
+      lab.id = c.id;
+      cityRank.set(lab, { size, used });
     }
+    const rankCities = () => {
+      for (const [lab, r] of cityRank) lab.pri = lessRef.current ? r.used : r.size;
+    };
+    rankCities();
+    // Less view with something picked: only the signs of the modules it touches stay up
+    let related: Set<string> | null = null;
     // with Findings on, only flagged places keep a name up: flagged buildings get a label in
     // their finding's colour, and only modules with something flagged inside keep their sign
     const flagged = showFindings ? flaggedPlaces(index, map) : new Map<string, Category>();
@@ -1149,7 +1170,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const order = labs.filter((l) => l.on).sort((a, b) => b.pri - a.pri);
       // and only so many module signs at once: about one per 40 000 square pixels of map,
       // a few more when they are smaller; the biggest modules win, the rest show as you zoom in
-      const cityBudget = Math.max(12, Math.round((w * h) / 40000 / signK));
+      const cityBudget = lessRef.current ? 15 : Math.max(12, Math.round((w * h) / 40000 / signK));
       let citiesShown = 0;
       for (const l of labs) if (!l.on) l.el.style.display = "none";
       for (const l of order) {
@@ -1171,7 +1192,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           l.h = l.el.offsetHeight;
           l.el.style.visibility = "";
         }
-        if (l.sign && showFindings && !(l.id && flaggedCities.has(l.id))) {
+        if (l.sign && ((showFindings && !(l.id && flaggedCities.has(l.id))) || (l.city && related && !(l.id && related.has(l.id))))) {
           l.el.style.display = "none";
           continue;
         }
@@ -1375,6 +1396,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     let currentSelection: Selection = null;
     const setSelection = (s: Selection) => {
       currentSelection = s;
+      related = null;
       lit = []; // every building is about to be reset
       clearGroup(highlight);
       for (const l of buildingLabs.values()) l.on = false;
@@ -1403,7 +1425,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           lab.pri = 900 + (cat === "malicious" ? 60 : cat === "bug" ? 30 : 0);
         }
       }
-      const glass = (keep: Set<string>) => {
+      const fade = (keep: Set<string>) => {
         for (const [id, parts] of buildingParts) {
           if (keep.has(id)) continue;
           for (const { mat, ground } of parts) {
@@ -1413,13 +1435,23 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           }
         }
       };
+      // a selection fades the rest only in the Less view; change impact and runs always do
+      const glass = (keep: Set<string>) => {
+        if (!lessRef.current) return;
+        fade(keep);
+        related = new Set<string>();
+        for (const b of keep) {
+          const c = map.cityById.has(b) ? b : map.cityOf.get(b);
+          if (c) related.add(c);
+        }
+      };
       const glow = (ids: Iterable<string>) => {
         for (const id of ids) for (const { mat } of buildingParts.get(id) ?? []) mat.emissive.copy(SELF).multiplyScalar(0.35);
       };
       if (!s) {
         setRoads(null);
-        if (impactRef.current && iv) showImpactView(glass);
-        else if (traceRef.current && tv) showTraceView(glass);
+        if (impactRef.current && iv) showImpactView(fade);
+        else if (traceRef.current && tv) showTraceView(fade);
         showStep(stepRef.current);
         return;
       }
@@ -1519,6 +1551,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         if (own.size === 1) for (const b of own) buildingLabs.get(b) && (buildingLabs.get(b)!.pri = 3000);
       }
       glass(new Set([...own, ...touched]));
+      if (city) (related as Set<string> | null)?.add(id);
       glow(own);
     };
 
@@ -1607,6 +1640,11 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       setSelection,
       setImpact: (on: boolean) => {
         impactRef.current = on;
+        setSelection(currentSelection);
+      },
+      setLess: (on: boolean) => {
+        lessRef.current = on;
+        rankCities();
         setSelection(currentSelection);
       },
       setTrace: (on: boolean) => {
@@ -1939,6 +1977,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   useEffect(() => {
     api.current?.setTrace(showTrace);
   }, [showTrace]);
+
+  useEffect(() => {
+    api.current?.setLess(less);
+  }, [less]);
 
   useEffect(() => {
     api.current?.setTraceStep(traceStep);
