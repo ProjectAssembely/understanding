@@ -117,6 +117,9 @@ class Helper:
         token = str(req.get("token") or "")
         end = int(req.get("end") or 0)
         force = bool(req.get("force"))
+        # the reader level from the viewer; each level is its own answer, cached on its own
+        audience = ex.audience_of(req.get("level"))
+        per = "" if audience == "familiar" else f"|{audience}"
         if what not in ("node", "lines", "token", "range", "more"):
             raise ex.ExplainError("ask for node, lines, range, more or token")
         if nid not in self.facts.by_id:
@@ -125,12 +128,13 @@ class Helper:
         # so a re-analysis keeps answers for unchanged code and drops them for changed code
         digest = self.facts.digest(nid)
         if what == "node":
-            key = f"node|{digest}"
+            key = f"node|{digest}{per}"
         else:
             at = self.facts.by_id[nid].get("line_start") or 0
             key = f"{what}|{digest}@{at}|{line}|{token}" + (f"|{end}" if what == "range" else "")
+            key += per
         done = self.data.setdefault("explanations", {})
-        if what == "node" and not force:
+        if what == "node" and not force and not per:
             if nid in done:
                 return {"result": done[nid], "cached": True}
             if key in self.cache:
@@ -143,15 +147,15 @@ class Helper:
         provider = Budgeted(self.provider, self.budget)
         try:
             if what == "node":
-                result = ex.explain_one(self.data, provider, nid, force=force)
+                result = ex.explain_one(self.data, provider, nid, force, audience)
             elif what == "lines":
-                result = ex.explain_lines(self.data, provider, nid)
+                result = ex.explain_lines(self.data, provider, nid, audience)
             elif what == "more":
-                result = ex.explain_more(self.data, provider, nid)
+                result = ex.explain_more(self.data, provider, nid, audience)
             elif what == "range":
-                result = ex.explain_range(self.data, provider, nid, line, end)
+                result = ex.explain_range(self.data, provider, nid, line, end, audience)
             else:
-                result = ex.explain_token(self.data, provider, nid, line, token)
+                result = ex.explain_token(self.data, provider, nid, line, token, audience)
         except OverBudget:
             raise
         except ex.StopExplaining:
@@ -159,7 +163,7 @@ class Helper:
                 self.provider = None  # the key was refused: ask for another
             raise
         with self.lock:
-            if what == "node":
+            if what == "node" and not per:
                 self.path.write_text(json.dumps(self.data, indent=1), encoding="utf-8")
             if what != "node" or result.get("model") != ex.NO_AI:
                 self.cache[key] = result

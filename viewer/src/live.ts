@@ -1,3 +1,4 @@
+import type { Level } from "./level";
 // Talking to the helper started by `understanding serve`. A map opened as a plain file has no
 // helper (and its page is not allowed to connect anywhere), so every call here is optional.
 
@@ -48,12 +49,18 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 export const status = () => call<Status>("/api/status");
 export const sendKey = (key: string) => call<Status>("/api/key", { key });
 
-export type Ask =
-  | { what: "node"; id: string; force?: boolean }
-  | { what: "lines"; id: string }
-  | { what: "token"; id: string; line: number; token: string }
-  | { what: "range"; id: string; line: number; end: number }
-  | { what: "more"; id: string };
+/** The reader level, for the AI: each level gets its own answer, cached on its own. */
+type ForReader = { level?: Level };
+
+export type Ask = ForReader &
+  (
+    | { what: "node"; id: string; force?: boolean }
+    | { what: "lines"; id: string }
+    | { what: "token"; id: string; line: number; token: string }
+    | { what: "range"; id: string; line: number; end: number }
+    | { what: "more"; id: string }
+  );
+
 
 const memo = new Map<string, Promise<{ result: Record<string, unknown>; cached: boolean }>>();
 export function ask(a: Ask) {

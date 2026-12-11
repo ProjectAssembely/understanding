@@ -1,17 +1,18 @@
-// How much the person knows about code: it sets how much the panels show at once and how
-// plainly things are put. Beginner hides the numbers and the code until asked and says what
-// each kind of thing is; expert opens everything and shows exact names.
+// How much the person knows about code: it sets how much the panels show at once, how plainly
+// things are put, and how the AI writes its explanations. Simple hides the numbers and the code
+// until asked and says what each kind of thing is; expert opens everything and shows exact names.
 import { createContext, useContext } from "react";
+import type { Analysis, Explanation } from "./types";
 
-export type Level = "beginner" | "standard" | "expert";
+export type Level = "simple" | "familiar" | "expert";
 
 export const LEVELS: { id: Level; label: string; hint: string }[] = [
-  { id: "beginner", label: "New to code", hint: "Plain words first; code and numbers stay folded until you open them" },
-  { id: "standard", label: "Some code", hint: "The usual view" },
-  { id: "expert", label: "Expert", hint: "Everything open, with exact names and ids" },
+  { id: "simple", label: "Simple", hint: "Plain words and no jargon, in the panels and in the AI's explanations; code and numbers stay folded until you open them" },
+  { id: "familiar", label: "Familiar", hint: "The usual view, for someone who has read some code" },
+  { id: "expert", label: "Expert", hint: "Everything open, with exact names and ids; the AI's explanations are terse and technical" },
 ];
 
-export const LevelContext = createContext<Level>("standard");
+export const LevelContext = createContext<Level>("familiar");
 export const useLevel = () => useContext(LevelContext);
 
 /** What each kind of place is, in plain words, for people new to code. */
@@ -29,9 +30,11 @@ export const KIND_PLAIN: Record<string, string> = {
 export function savedLevel(): Level {
   try {
     const v = localStorage.getItem("understanding.level");
-    return v === "beginner" || v === "expert" ? v : "standard";
+    // earlier names: beginner was simple, standard was familiar
+    if (v === "simple" || v === "beginner") return "simple";
+    return v === "expert" ? "expert" : "familiar";
   } catch {
-    return "standard";
+    return "familiar";
   }
 }
 
@@ -41,4 +44,18 @@ export function storeLevel(l: Level): void {
   } catch {
     /* kept for this visit only */
   }
+}
+
+// explanations written for a level other than the default; the analysis file keeps only those
+// for the default level (familiar)
+const byLevel = new Map<string, Explanation>();
+
+/** The explanation of a part already written for this reader level, if there is one. */
+export function explanationFor(analysis: Analysis, id: string, level: Level): Explanation | undefined {
+  return level === "familiar" ? analysis.explanations?.[id] : byLevel.get(`${level}|${id}`);
+}
+
+export function keepExplanation(analysis: Analysis, id: string, level: Level, e: Explanation): void {
+  if (level === "familiar") (analysis.explanations ??= {})[id] = e;
+  else byLevel.set(`${level}|${id}`, e);
 }

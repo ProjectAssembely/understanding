@@ -16,7 +16,7 @@ import { createPortal } from "react-dom";
 import { SaveControl } from "./Tray";
 import { NeighbourMap } from "./MiniMap";
 import { overview } from "./overview";
-import { KIND_PLAIN, useLevel } from "./level";
+import { explanationFor, KIND_PLAIN, keepExplanation, useLevel } from "./level";
 import type { TrayItem } from "./tray";
 import type { Evidence, Explanation, GEdge, GNode } from "./types";
 
@@ -577,7 +577,7 @@ function Code({ index, node }: { index: Index; node: GNode }) {
   const LIMIT = 400;
   const lines = all.slice(node.line_start - 1, Math.min(end, node.line_start - 1 + LIMIT));
   return (
-    <details className="codebox" open={level === "expert" || (level === "standard" && node.kind === "function")}>
+    <details className="codebox" open={level === "expert" || (level === "familiar" && node.kind === "function")}>
       <summary>
         Code <span className="tcount">{node.path}:{node.line_start}-{end}</span>
       </summary>
@@ -846,19 +846,20 @@ const SECTIONS: Record<string, [string, string][]> = {
  *  one each press). */
 export function Explained({ index, id, askAt }: { index: Index; id: string | null; askAt: number }) {
   const all = index.analysis.explanations;
-  const [fetched, setFetched] = useState<Record<string, Explanation>>({});
+  const level = useLevel();
+  const [, setFetched] = useState(0);
   const [state, setState] = useState<"idle" | "busy" | "key" | string>("idle");
   const handled = useRef(askAt);
-  useEffect(() => setState("idle"), [id]);
-  const e: Explanation | undefined = id ? (all?.[id] ?? fetched[id]) : undefined;
+  useEffect(() => setState("idle"), [id, level]);
+  // written for the chosen reader level: switching level shows that level's answer, if any
+  const e: Explanation | undefined = id ? explanationFor(index.analysis, id, level) : undefined;
   const go = () => {
     if (!id) return;
     setState("busy");
-    ask({ what: "node", id })
+    ask({ what: "node", id, level })
       .then(({ result }) => {
-        const ex = result as unknown as Explanation;
-        (index.analysis.explanations ??= {})[id] = ex;
-        setFetched((f) => ({ ...f, [id]: ex }));
+        keepExplanation(index.analysis, id, level, result as unknown as Explanation);
+        setFetched((n) => n + 1);
         setState("idle");
       })
       .catch((err) => setState(err instanceof NeedKey ? "key" : String(err.message ?? err)));
@@ -869,7 +870,7 @@ export function Explained({ index, id, askAt }: { index: Index; id: string | nul
     if (!e && id && isLive) go();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askAt]);
-  if (e) return <ExplanationCard e={e} id={id ?? undefined} />;
+  if (e) return <ExplanationCard key={level} e={e} id={id ?? undefined} />;
   if (!id) return null;
   if (state === "key") return <KeyBox onDone={go} />;
   if (state === "busy") return <p className="muted ex-wait">Writing an explanation…</p>;
@@ -893,6 +894,7 @@ type More = { summary: string; context: string; example: string };
 export function ExplanationCard({ e: given, id, lead = true }: { e: Explanation; id?: string; lead?: boolean }) {
   // simple code is answered by the analyzer with no model; the reader can still ask the AI
   const [asked, setAsked] = useState<Explanation | null>(null);
+  const level = useLevel();
   const e = asked ?? given;
   const rows = (SECTIONS[e.level] ?? SECTIONS.function)
     .map(([k, label]) => [k, label, filled(e[k])] as const)
@@ -910,7 +912,7 @@ export function ExplanationCard({ e: given, id, lead = true }: { e: Explanation;
   const askAI = () => {
     if (!id) return;
     setState("busy-ai");
-    ask({ what: "node", id, force: true })
+    ask({ what: "node", id, force: true, level })
       .then(({ result }) => {
         Object.assign(given, result); // keep it for this session, as the helper keeps it on disk
         setAsked(result as unknown as Explanation);
@@ -922,7 +924,7 @@ export function ExplanationCard({ e: given, id, lead = true }: { e: Explanation;
     setOpen("more");
     if (more) return;
     setState("busy");
-    ask({ what: "more", id })
+    ask({ what: "more", id, level })
       .then(({ result }) => (setMore(result as unknown as More), setState("")))
       .catch((err) => setState(String(err.message ?? err)));
   };
@@ -1036,7 +1038,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
         <>
           <h2>{r.source} → {r.target}</h2>
           <p className="muted">{plural(r.edges.length, r.kind === "imports" ? "import" : "call")}</p>
-          {level === "beginner" && <p className="plain">{KIND_PLAIN.road}</p>}
+          {level === "simple" && <p className="plain">{KIND_PLAIN.road}</p>}
         </>
       );
       body = (
@@ -1069,7 +1071,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
         <>
           <h2><Swatch color={d.color} shape="ring" /> {d.name}</h2>
           <p className="muted">district · {plural(cities.length, "module")} · {cities.reduce((s, c) => s + c.buildings.length, 0)} functions</p>
-          {level === "beginner" && <p className="plain">{KIND_PLAIN.district}</p>}
+          {level === "simple" && <p className="plain">{KIND_PLAIN.district}</p>}
         </>
       );
       body = (
@@ -1114,7 +1116,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
               </span>
             )}
           </p>
-          {level === "beginner" && KIND_PLAIN[node.kind] && <p className="plain">{KIND_PLAIN[node.kind]}</p>}
+          {level === "simple" && KIND_PLAIN[node.kind] && <p className="plain">{KIND_PLAIN[node.kind]}</p>}
           {level === "expert" && <p className="muted mono small">{node.id}</p>}
         </>
       );
@@ -1166,7 +1168,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
   if (!header) {
     const a = index.analysis;
     // background reading sits at the foot of the panel, just above the colour key
-    foot = level === "beginner" ? null : (
+    foot = level === "simple" ? null : (
       <div className="panel-foot">
         <details className="explain">
           <summary>Why are some calls unnamed?</summary>
@@ -1203,7 +1205,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
         </div>
         <p className="muted mono">commit {a.commit_sha.slice(0, 12)}</p>
         <RepoOverview index={index} map={map} onGo={go} onDistrict={goDistrict} onTour={onTour} />
-        {level !== "beginner" && (
+        {level !== "simple" && (
         <details className="explain" open={level === "expert"}>
           <summary>In numbers</summary>
           <p className="summary">{describeSystem(index, map)}</p>
