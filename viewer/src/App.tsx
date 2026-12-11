@@ -3,6 +3,8 @@ import { buildCityMap } from "./city";
 import { CityScene, type Selection } from "./CityScene";
 import { MiniMap } from "./MiniMap";
 import { TrayPanel } from "./Tray";
+import { TourCard } from "./Tour";
+import { buildTour } from "./tour";
 import { loadTray, saveTray, type TrayItem } from "./tray";
 import { Details, SystemTree, TreeSearch } from "./Details";
 import { buildIndex, search } from "./model";
@@ -83,6 +85,8 @@ export function App({ analysis }: { analysis: Analysis }) {
   // the saved-for-later tray, kept in this browser per repo
   const [tray, setTrayItems] = useState<TrayItem[]>(() => loadTray(analysis.repo));
   const [trayOpen, setTrayOpen] = useState(false);
+  // the guided tour: a stop index while it runs
+  const [tourAt, setTourAt] = useState<number | null>(null);
   const setTray = (items: TrayItem[]) => {
     setTrayItems(items);
     saveTray(analysis.repo, items);
@@ -125,6 +129,17 @@ export function App({ analysis }: { analysis: Analysis }) {
     select({ kind: "node", id }, true);
     setQuery("");
   };
+  const tour = useMemo(() => (tourAt === null ? [] : buildTour(index, map)), [index, map, tourAt === null]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tourGo = (i: number, stops = tour) => {
+    const st = stops[i];
+    if (!st) return;
+    setTourAt(i);
+    if (st.at === "home") {
+      select(null);
+      flyTo("home");
+    } else select(st.at, true);
+  };
+  const startTour = () => tourGo(0, buildTour(index, map));
 
   // wake the toolbar when the pointer comes near the top edge of the map
   const onStageMove = (e: React.PointerEvent<HTMLElement>) => {
@@ -271,8 +286,9 @@ export function App({ analysis }: { analysis: Analysis }) {
             <TrayPanel index={index} items={tray} onChange={setTray} onGo={(s) => select(s)} onClose={() => setTrayOpen(false)} />
           </div>
         )}
+        {tourAt !== null && tour.length > 0 && <TourCard stops={tour} at={tourAt} onAt={(i) => tourGo(i)} onClose={() => setTourAt(null)} />}
         {peek && <MiniMap index={index} id={peek.id} x={peek.x} y={peek.y} theme={theme} />}
-        <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} showTrace={showTrace} traceStep={traceStep} onTraceStep={setTraceStep} tray={tray} onTrayAdd={(t) => setTray([...tray, t])} />
+        <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} showTrace={showTrace} traceStep={traceStep} onTraceStep={setTraceStep} tray={tray} onTrayAdd={(t) => setTray([...tray, t])} onTour={startTour} />
       </main>
     </div>
   );

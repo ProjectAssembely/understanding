@@ -29,14 +29,20 @@ interface Props {
   onTraceStep?: (i: number | null) => void;
   tray?: TrayItem[];
   onTrayAdd?: (t: TrayItem) => void;
+  onTour?: () => void;
 }
 
 /** With nothing selected: what the repo is for, its main parts and where to start reading. */
-function RepoOverview({ index, map, onGo, onDistrict }: { index: Index; map: CityMap; onGo: (id: string) => void; onDistrict: (id: string) => void }) {
+function RepoOverview({ index, map, onGo, onDistrict, onTour }: { index: Index; map: CityMap; onGo: (id: string) => void; onDistrict: (id: string) => void; onTour?: () => void }) {
   const ov = useMemo(() => overview(index, map), [index, map]);
   const name = (id: string) => index.byId.get(id)?.name ?? id;
   return (
     <section className="overview">
+      {onTour && (
+        <button className="save-btn tour-start" onClick={onTour} title="A walk through the repo: what it is, its main parts, then how it runs (arrow keys step, Esc ends)">
+          Take the tour
+        </button>
+      )}
       {ov.purpose.length > 0 && (
         <>
           <div className="facts-label">What it is</div>
@@ -972,7 +978,7 @@ export function ExplanationCard({ e: given, id, lead = true }: { e: Explanation;
   );
 }
 
-export function Details({ index, map, selection, theme, onSelect, showImpact, showTrace, traceStep = null, onTraceStep, tray = [], onTrayAdd }: Props) {
+export function Details({ index, map, selection, theme, onSelect, showImpact, showTrace, traceStep = null, onTraceStep, tray = [], onTrayAdd, onTour }: Props) {
   const T = THEMES[theme];
   const [breakdown, setBreakdown] = useState<string | null>(null);
   const [askAt, setAskAt] = useState(0);
@@ -1187,7 +1193,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
           {explainButton("repo", "repo")}
         </div>
         <p className="muted mono">commit {a.commit_sha.slice(0, 12)}</p>
-        <RepoOverview index={index} map={map} onGo={go} onDistrict={goDistrict} />
+        <RepoOverview index={index} map={map} onGo={go} onDistrict={goDistrict} onTour={onTour} />
         <details className="explain">
           <summary>In numbers</summary>
           <p className="summary">{describeSystem(index, map)}</p>
