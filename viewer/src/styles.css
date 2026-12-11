@@ -765,3 +765,23 @@ html[data-theme="light"] .stage > .nav-open:hover, html[data-theme="light"] .lay
 /* skill level */
 .toolbar select.level { height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid rgb(120 95 60 / 0.25); background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
 .details .plain { margin: 2px 0 8px; padding: 6px 10px; border-radius: 8px; background: rgb(162 172 148 / 0.18); font-size: 14px; }
+
+/* the right panel as a floating pane of the top bar's frosted glass, only slightly see-through:
+   white glass by day, dark glass by night, with the top bar's edge, shadow and writing */
+.details {
+  top: 12px; bottom: 12px; right: 12px; width: calc(var(--detw, 420px) - 12px);
+  border-radius: 14px; border: 1px solid var(--glass-line);
+  backdrop-filter: blur(22px) saturate(170%); -webkit-backdrop-filter: blur(22px) saturate(170%);
+  --glass-line: rgb(170 200 230 / 0.14);
+  --panel: rgb(30 34 41 / 0.9); --panel-solid: #1f232a; --panel2: rgb(170 200 230 / 0.07);
+  --text: #e6ecf3; --muted: #aab6c3; --faint: #7c8896; --line: rgb(170 200 230 / 0.14);
+  background: var(--panel); color: var(--text);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+html[data-theme="light"] .details {
+  --glass-line: rgb(0 0 0 / 0.08);
+  --panel: rgb(255 255 255 / 0.86); --panel-solid: #f6f6f7; --panel2: rgb(0 0 0 / 0.035);
+  --text: #1d1d1f; --muted: #6e6e73; --faint: #8e8e93; --line: rgb(0 0 0 / 0.08);
+  background: var(--panel); color: var(--text);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.8);
+}
