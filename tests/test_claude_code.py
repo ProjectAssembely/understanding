@@ -124,11 +124,12 @@ def test_helper_is_connected_and_wants_no_key(tmp_path, monkeypatch):
     path = tmp_path / "analysis.json"
     path.write_text(json.dumps(data))
     h = Helper(data, path, provider="claude-code")
-    assert h.status() == {
-        "connected": True,
-        "provider": "claude-code",
-        "model": "Claude Code default",
-    }
+    st = h.status()
+    assert (st["connected"], st["provider"], st["model"]) == (
+        True,
+        "claude-code",
+        "Claude Code default",
+    )
     with pytest.raises(ex.ExplainError, match="needs no key"):
         h.set_key("sk-ant-abc")
     res = h.explain({"what": "node", "id": "todo.cli:main"})

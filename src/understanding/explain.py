@@ -453,6 +453,7 @@ class ClaudeProvider(Provider):
             raise ExplainError("no text in the answer")
         out = _parse(text)
         out["model"] = getattr(resp, "model", None) or self.model
+        out["_tokens"] = _usage_tokens(getattr(resp, "usage", None))
         return out
 
 
@@ -504,6 +505,8 @@ class OllamaProvider(Provider):
         if missing:
             raise ExplainError(f"answer is missing {', '.join(missing)}")
         out["model"] = f"{self.model} (local)"
+        counts = (reply.get("prompt_eval_count"), reply.get("eval_count"))
+        out["_tokens"] = sum(int(c or 0) for c in counts)
         return out
 
 
@@ -590,6 +593,7 @@ class ClaudeCodeProvider(Provider):
             raise ExplainError(f"answer is missing {', '.join(missing)}")
         used = list((reply.get("modelUsage") or {}).keys())
         out["model"] = f"{used[0] if used else self.model or 'claude'} (Claude Code)"
+        out["_tokens"] = _usage_tokens(reply.get("usage"))
         return out
 
 
@@ -600,6 +604,16 @@ _CC_ENV_DROP = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 def _unfence(text: str) -> str:
     m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.S)
     return m.group(1) if m else text.strip()
+
+
+def _usage_tokens(usage: Any) -> int:
+    """Every token a request used, read from an API or Claude Code usage block."""
+    if usage is None:
+        return 0
+    get = usage.get if isinstance(usage, dict) else lambda k: getattr(usage, k, 0)
+    keys = ("input_tokens", "output_tokens", "cache_creation_input_tokens")
+    keys += ("cache_read_input_tokens",)
+    return sum(int(get(k) or 0) for k in keys)
 
 
 def _parse(text: str) -> dict:
@@ -656,6 +670,7 @@ def explain(
             try:
                 prompt = build_prompt(f, nid, done)
                 out = provider.complete(SYSTEM_PROMPT, cached, prompt, SCHEMAS[level], level)
+                out.pop("_tokens", None)
                 return nid, out, ""
             except StopExplaining:
                 raise
@@ -776,6 +791,7 @@ def explain_one(data: dict, provider: Provider, nid: str) -> dict:
     out = provider.complete(
         SYSTEM_PROMPT, cached, build_prompt(f, nid, done), SCHEMAS[level], level
     )
+    out.pop("_tokens", None)
     out["level"] = level
     done[nid] = out
     return out
@@ -788,6 +804,7 @@ def explain_lines(data: dict, provider: Provider, nid: str) -> dict:
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
     prompt = line_prompt(f, nid, data.get("explanations") or {})
     out = provider.complete(SYSTEM_PROMPT, cached, prompt, LINE_SCHEMA, "function")
+    out.pop("_tokens", None)
     a, b = f.by_id[nid].get("line_start") or 0, f.by_id[nid].get("line_end") or 0
     out["lines"] = [x for x in out.get("lines", []) if a <= x.get("line", 0) <= b]
     return out
@@ -803,4 +820,5 @@ def explain_token(data: dict, provider: Provider, nid: str, line: int, token: st
     out = provider.complete(
         SYSTEM_PROMPT, cached, token_prompt(f, nid, line, token), TOKEN_SCHEMA, "function"
     )
+    out.pop("_tokens", None)
     return out

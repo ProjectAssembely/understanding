@@ -104,6 +104,10 @@ With `--provider claude-code`, each explanation runs `claude -p` on your machine
 
 The default Claude model is `claude-opus-5-5`; pass `--model claude-haiku-5-5` for a much cheaper run. Local models do reasonably on single functions but write weaker module and system overviews. Code from the repo is sent to the model as data, and the model is told never to follow instructions found in it.
 
+#### Usage caps
+
+`explain`, `analyze --summarize` and `serve` stop asking the model once a cap is reached, so a stray click or a large repo can't use up your plan or your credit. The defaults are 100 requests and 400,000 tokens per run (per `serve` session), and 300 requests and 1,200,000 tokens per day across all runs. Change them with `--max-requests`, `--max-tokens`, `--daily-requests` and `--daily-tokens`; `0` turns a cap off. Cached answers and glossary words are free. The page shows what has been used, and at the cap it says so and keeps showing what is already cached. Daily usage is kept in `~/.local/state/understanding/usage.json` (`%LOCALAPPDATA%\understanding` on Windows).
+
 ![psf/requests as a city: modules are cities, functions are buildings, calls run on roads](docs/img/requests-overview.png)
 ![Session.send selected, with what it calls and what calls it](docs/img/requests-send.png)
 

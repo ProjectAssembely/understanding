@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ExplanationCard } from "./Details";
 import { glossary } from "./glossary";
 import { highlight, type Tok } from "./highlight";
-import { ask, isLive, NeedKey, sendKey, status, type Status } from "./live";
+import { ask, isLive, NeedKey, onUsage, OverBudget, sendKey, status, type Status, type Usage } from "./live";
 import type { Index } from "./model";
 import type { Explanation, GNode } from "./types";
 
@@ -52,6 +52,27 @@ export function KeyBox({ onDone }: { onDone: () => void }) {
   );
 }
 
+/** How much of today's cap is used, and this session's, in one small line. */
+function UsageMeter({ u }: { u: Usage }) {
+  const k = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n.toLocaleString());
+  const cap = (n: number) => (n ? k(n) : "no cap");
+  const pct = u.caps.daily_tokens ? u.today.tokens / u.caps.daily_tokens : 0;
+  return (
+    <span
+      className={`usage${pct > 0.8 ? " high" : ""}`}
+      title={
+        `This session: ${u.session.requests} of ${cap(u.caps.session_requests)} requests, ` +
+        `${k(u.session.tokens)} of ${cap(u.caps.session_tokens)} tokens.\n` +
+        `Today: ${u.today.requests} of ${cap(u.caps.daily_requests)} requests, ` +
+        `${k(u.today.tokens)} of ${cap(u.caps.daily_tokens)} tokens.\n` +
+        "Answers already written are free. Change the caps with --max-tokens, --daily-tokens and friends."
+      }
+    >
+      today {k(u.today.tokens)} / {cap(u.caps.daily_tokens)} tokens
+    </span>
+  );
+}
+
 type Word = { line: number; token: string; kind: Tok["k"] };
 type Lines = { overview: string; lines: { line: number; text: string }[] };
 type WordEx = { summary?: string; meaning: string; here: string; related: string[] };
@@ -73,6 +94,14 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
   const [word, setWord] = useState<Word | null>(null);
   const [wordEx, setWordEx] = useState<WordEx | null>(null);
   const [notes, setNotes] = useState(true);
+  const [usage, setUsage] = useState<Usage | null>(null);
+  const [capped, setCapped] = useState("");
+  useEffect(() => {
+    const off = onUsage(setUsage);
+    return () => {
+      off();
+    };
+  }, []);
 
   const text = node.path ? index.analysis.sources?.[node.path] : undefined;
   const start = node.line_start ?? 1;
@@ -89,6 +118,7 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
     });
   const fail = (e: unknown) => {
     if (e instanceof NeedKey) setNeedKey(true);
+    else if (e instanceof OverBudget) setCapped(e.message);
     else setErr(String((e as Error).message ?? e));
   };
 
@@ -166,9 +196,15 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
               </label>
             )}
             {st?.model && <span className="tcount">{st.model}</span>}
+            {(usage ?? st?.usage) && <UsageMeter u={(usage ?? st?.usage)!} />}
             <button className="icon round" onClick={onClose} aria-label="Close">✕</button>
           </div>
         </div>
+        {capped && (
+          <div className="bd-capped" role="status">
+            <b>Usage cap reached.</b> {capped}
+          </div>
+        )}
         <div className="bd-body">
           <div className="bd-code">
             {!text && <p className="muted">No source in this analysis.</p>}

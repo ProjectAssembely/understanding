@@ -452,3 +452,8 @@ html[data-theme="light"] {
 .stage > .nav-open { padding: 4px; }
 .stage > .nav-open .burger { filter: drop-shadow(0 1px 1.5px color-mix(in srgb, var(--bg) 80%, transparent)); }
 .stage > .nav-open:hover, .layers .layer:not(.on):hover { background: none; color: var(--accent); }
+
+/* usage cap */
+.usage { font-size: 12px; color: var(--muted); padding: 2px 8px; border-radius: 999px; background: var(--seg-bg); white-space: nowrap; cursor: help; }
+.usage.high { color: #fff; background: #a86f1e; }
+.bd-capped { margin: 0 18px 10px; padding: 9px 12px; border-radius: 9px; background: color-mix(in srgb, #c98b2b 18%, var(--panel-solid)); border: 1px solid color-mix(in srgb, #c98b2b 45%, transparent); font-size: 14px; }
