@@ -412,13 +412,7 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
               </p>
             )}
 
-            {(fn || lines) && (
-              <details className="bd-more">
-                <summary>More about it</summary>
-                {lines?.overview && <p className="bd-say"><Rich text={lines.overview} /></p>}
-                {fn && <ExplanationCard e={fn} />}
-              </details>
-            )}
+            {fn && <ExplanationCard e={fn} id={node.id} lead={false} />}
           </div>
         </div>
       </div>
