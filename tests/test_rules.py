@@ -330,3 +330,14 @@ def test_reaching_system_through_os_by_name_still_flags():
 def test_junk_branches_still_flag():
     body = "".join(f"if {i} == {i + 1}:\n    pass\n" for i in range(25))
     assert hits(run({**PKG, "pkg/a.py": body}), "SEC-OBFUSCATED")
+
+
+def test_a_scanners_own_patterns_are_not_secrets_or_commands():
+    src = (
+        "import re\n"
+        "WALLET = re.compile(r'\\bwallet\\.dat\\b[/\\\\]')\n"
+        "SHELL = re.compile(r'\\b(nc|ncat)\\b[^\\n]*\\s-e\\s*/bin/sh')\n"
+    )
+    a = run({"pkg/scan.py": src})
+    assert not hits(a, "SEC-SECRETS", flagging=False)
+    assert not hits(a, "SEC-DOWNLOAD-RUN", flagging=False)
