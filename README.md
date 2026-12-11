@@ -58,11 +58,13 @@ Measured against [DataDog's malicious-package dataset](https://github.com/DataDo
 | Understanding | 92 / 100 | 0 / 15 |
 | GuardDog, threat rules | 82 / 100 | 8 / 15 |
 
-A larger false-alarm test on 300 popular Python repos is under way and will be added to that page. No scanner can prove a repo is safe: code fetched at run time, later dependency updates and well-hidden logic can all slip past static rules. Findings are reasons to read the code, not verdicts.
+On 300 popular Python repos, 14 of the 100 held out from tuning were flagged, about half of them for code that deserves a look anyway (tools that talk to bare IP addresses, a security scanner that uses a request catcher). JavaScript and TypeScript get the same treatment plus npm rules (install scripts and what they run, `eval` of decoded text, obfuscators); on held-out sets they caught 62 of 100 malicious npm packages, most misses being registry spam with no harmful code, and flagged 4 of 60 popular JS/TS repos.
+
+No scanner can prove a repo is safe: code fetched at run time, later dependency updates and well-hidden logic can all slip past static rules. Findings are reasons to read the code, not verdicts.
 
 ### Accuracy of the map
 
-On a hand-labelled benchmark of 180 call sites across six real repos (requests, flask, click, httpx, starlette, httpie), the Python adapter named the right function every time it named one, and named 95.6% of the calls a reader could name. See [docs/ACCURACY.md](docs/ACCURACY.md). When the analyzer can't prove where a call goes, it leaves the call unnamed rather than guess.
+On a hand-labelled benchmark of 180 call sites across six real repos (requests, flask, click, httpx, starlette, httpie), the Python adapter named the right function every time it named one, and named 95.6% of the calls a reader could name. The JavaScript and TypeScript adapter, on 90 hand-labelled call sites in express, axios and ky, was also never wrong and named 91.3%. See [docs/ACCURACY.md](docs/ACCURACY.md). When the analyzer can't prove where a call goes, it leaves the call unnamed rather than guess.
 
 ## Install and use
 
@@ -116,13 +118,13 @@ Done:
 - The city map: flat and globe, day and night, layers, search, System tree, details panel.
 - Plain-language explanations with Claude, Claude Code or Ollama, the breakdown view, usage caps and token savers.
 - Effects, entry points, security rules and bug rules, shown on the map and measured against DataDog's dataset.
+- A false-alarm test on 300 popular Python repos, and the rules tuned on it.
+- JavaScript and TypeScript, through the same language-neutral adapter, with npm rules and a hand-labelled benchmark.
 
 Next:
 
-1. **False-alarm test on 300 popular Python repos**, then tune the rules that misfire.
-2. **JavaScript and TypeScript**, through the same language-neutral adapter, with npm rules (install scripts, `Function()`, `atob`) and a hand-labelled benchmark of their own.
-3. **Change impact.** Take a diff or pull request, find the functions it changes, and light up everything that depends on them.
-4. **Watch a call.** Run an entry point inside a disposable VM, record each call with its arguments, results and timings, and replay it on the map hop by hop, to see where data changes, where it slows and where it fails.
+1. **Change impact.** Take a diff or pull request, find the functions it changes, and light up everything that depends on them.
+2. **Watch a call.** Run an entry point inside a disposable VM, record each call with its arguments, results and timings, and replay it on the map hop by hop, to see where data changes, where it slows and where it fails.
 
 Ideas for later:
 

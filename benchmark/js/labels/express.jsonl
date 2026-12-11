@@ -1,0 +1,30 @@
+{"path": "lib/application.js", "line": 155, "col": 9, "call": "this.get", "expected": "unknown", "checked": true}
+{"path": "lib/application.js", "line": 161, "col": 4, "call": "res.setHeader", "expected": "unknown", "checked": true}
+{"path": "lib/application.js", "line": 225, "col": 4, "call": "debug", "expected": "unknown", "checked": true}
+{"path": "lib/application.js", "line": 499, "col": 4, "call": "route[methods[i]].apply", "expected": "unknown", "checked": true}
+{"path": "lib/application.js", "line": 553, "col": 21, "call": "this.get", "expected": "unknown", "checked": true}
+{"path": "lib/request.js", "line": 240, "col": 9, "call": "queryparse", "expected": "unknown", "checked": true}
+{"path": "lib/request.js", "line": 301, "col": 14, "call": "this.app.get", "expected": "unknown", "checked": true}
+{"path": "lib/request.js", "line": 313, "col": 6, "call": "header.substring(0, index).trim", "expected": "builtin", "checked": true}
+{"path": "lib/request.js", "line": 357, "col": 0, "call": "defineGetter", "expected": "request:defineGetter", "checked": true}
+{"path": "lib/request.js", "line": 419, "col": 14, "call": "this.app.get", "expected": "unknown", "checked": true}
+{"path": "lib/response.js", "line": 191, "col": 6, "call": "this.set", "expected": "response:res.header", "checked": true}
+{"path": "lib/response.js", "line": 200, "col": 4, "call": "this.removeHeader", "expected": "ext:http.ServerResponse.removeHeader", "checked": true}
+{"path": "lib/response.js", "line": 276, "col": 4, "call": "this.set", "expected": "response:res.header", "checked": true}
+{"path": "lib/response.js", "line": 290, "col": 15, "call": "callback.replace", "expected": "builtin", "checked": true}
+{"path": "lib/response.js", "line": 307, "col": 9, "call": "this.send", "expected": "response:res.send", "checked": true}
+{"path": "lib/response.js", "line": 329, "col": 2, "call": "this.type", "expected": "response:res.type", "checked": true}
+{"path": "lib/response.js", "line": 409, "col": 21, "call": "done", "expected": "unknown", "checked": true}
+{"path": "lib/response.js", "line": 414, "col": 6, "call": "next", "expected": "unknown", "checked": true}
+{"path": "lib/response.js", "line": 461, "col": 53, "call": "basename", "expected": "ext:path.basename", "checked": true}
+{"path": "lib/response.js", "line": 588, "col": 29, "call": "normalizeType", "expected": "utils:normalizeType", "checked": true}
+{"path": "lib/response.js", "line": 612, "col": 14, "call": "extname", "expected": "ext:path.extname", "checked": true}
+{"path": "lib/response.js", "line": 615, "col": 2, "call": "this.set", "expected": "response:res.header", "checked": true}
+{"path": "lib/response.js", "line": 679, "col": 10, "call": "Array.isArray", "expected": "builtin", "checked": true}
+{"path": "lib/response.js", "line": 827, "col": 4, "call": "deprecate", "expected": "unknown", "checked": true}
+{"path": "lib/response.js", "line": 973, "col": 4, "call": "setImmediate", "expected": "builtin", "checked": true}
+{"path": "lib/utils.js", "line": 29, "col": 18, "call": "METHODS.map", "expected": "ext:http.METHODS.map", "checked": true}
+{"path": "lib/utils.js", "line": 108, "col": 16, "call": "str.slice(splitIndex + 1, endIndex).trim", "expected": "unknown", "checked": true}
+{"path": "lib/view.js", "line": 61, "col": 10, "call": "new Error", "expected": "builtin", "checked": true}
+{"path": "lib/view.js", "line": 116, "col": 15, "call": "basename", "expected": "ext:path.basename", "checked": true}
+{"path": "lib/view.js", "line": 154, "col": 13, "call": "callback.apply", "expected": "unknown", "checked": true}

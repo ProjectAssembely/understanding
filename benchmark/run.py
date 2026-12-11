@@ -1,4 +1,7 @@
-"""Accuracy benchmark for the Python adapter's call resolution.
+"""Accuracy benchmark for the language adapters' call resolution.
+
+``python benchmark/run.py`` scores the Python adapter on ``repos.json`` and ``labels/``;
+``--suite js`` scores the JavaScript/TypeScript adapter on ``js/repos.json`` and ``js/labels/``.
 
 Each repo in ``repos.json`` is pinned to a commit. ``labels/<name>.jsonl`` holds hand-checked
 call sites, drawn at random from the repo's own package code: where the call is and what it
@@ -25,6 +28,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent / "src"))
 
+from understanding.adapters.javascript import JavaScriptAdapter  # noqa: E402
+from understanding.adapters.javascript import _Project as _JsProject  # noqa: E402
 from understanding.adapters.python import _Project  # noqa: E402
 from understanding.analyze import snapshot_from_dir  # noqa: E402
 from understanding.ingest.limits import Limits  # noqa: E402
@@ -48,16 +53,22 @@ def checkout(repo: dict, cache: Path) -> Path:
     return dest
 
 
-def run_project(root: Path) -> _Project:
+SUITE = ROOT  # the folder holding repos.json and labels/; js/ for --suite js
+
+
+def run_project(root: Path):
     snap = snapshot_from_dir(root, Limits(max_files=20_000, max_total_bytes=400_000_000))
-    files = [f for f in snap.files if f.path.endswith(".py")]
-    proj = _Project(files)
+    if SUITE.name == "js":
+        js = JavaScriptAdapter()
+        proj = _JsProject([f for f in snap.files if js.handles(f.path)])
+    else:
+        proj = _Project([f for f in snap.files if f.path.endswith(".py")])
     proj.run()
     return proj
 
 
 def load_labels(name: str) -> list[dict]:
-    path = ROOT / "labels" / f"{name}.jsonl"
+    path = SUITE / "labels" / f"{name}.jsonl"
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
@@ -115,7 +126,7 @@ def score(repo: dict, proj: _Project) -> dict:
 
 
 def draft(repo: dict, proj: _Project, n: int) -> None:
-    path = ROOT / "labels" / f"{repo['name']}.jsonl"
+    path = SUITE / "labels" / f"{repo['name']}.jsonl"
     if path.exists():
         return
     in_pkg = sorted(s for s in proj.call_log if s[0].startswith(repo["sample"]))
@@ -133,8 +144,11 @@ def main() -> None:
     ap.add_argument("--draft", type=int, default=0)
     ap.add_argument("--only", default="")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--suite", choices=("python", "js"), default="python")
     args = ap.parse_args()
-    repos = json.loads((ROOT / "repos.json").read_text())
+    global SUITE
+    SUITE = ROOT / "js" if args.suite == "js" else ROOT
+    repos = json.loads((SUITE / "repos.json").read_text())
     results = {}
     for repo in repos:
         if args.only and repo["name"] != args.only:

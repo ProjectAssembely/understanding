@@ -93,6 +93,11 @@ Not scheduled. Ideas from the person to revisit once the milestones above are fu
 
 - **Guided tour and use-case traces.** A walk through the repo's streets in reading order, stopping at each main part with its explanation. Grown out to whole executions: pick a use case and follow it from the user's input, through every function it passes, to what comes back, so a reviewer can see a change's path from start to finish and spot where it gets caught or where the logic goes wrong. The static version follows the call graph; the full version builds on M9's recorded runs.
 - **Map wraps.** Alternative looks for the same city, such as a space station, a western town or a sleek minimal style.
+- **Whole-repo overview by default.** With nothing selected, the side panel explains the whole repository: what it is for, its main parts and where to start reading.
+- **Skill levels.** A setting from beginner to advanced that changes how deep explanations go, how much jargon they use and how much the screen shows at once, for people who know nothing about code through to experts.
+- **Explain it like I'm four.** In the Explain views, hovering over a name gives a very simple definition, in the plainest words possible (pairs with the beginner level).
+- **Neighbourhood mini-map.** Hovering over a class or function shows a small map of the parts around it and how it talks to them.
+- **Saved-for-later tray.** A side catalogue where the user saves things ("save that") while exploring: parts to fix, ideas to add, questions. Later the whole tray can be handed to an agent to work through, grouped and ordered so the work is done as efficiently as possible, with suggestions of what to fix or add.
 - **Branches as construction sites.** Show a branch's new or changed code as places under construction on the map, so you can see where work is happening before it merges.
 
 ## Security rules for v1
