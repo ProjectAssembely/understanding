@@ -582,3 +582,124 @@ def explain(
             progress(f"  {level}: {counts['written']} written, {counts['failed']} skipped so far")
             save(data)
     return counts
+
+
+# ---------------------------------------------------------------------------------------------
+# Deeper breakdowns, asked for one at a time from the viewer through `understanding serve`:
+# a function line by line, then one word on one line.
+
+LINE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "overview": {"type": "string"},
+        "lines": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"line": {"type": "integer"}, "text": {"type": "string"}},
+                "required": ["line", "text"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["overview", "lines"],
+    "additionalProperties": False,
+}
+
+TOKEN_SCHEMA = _schema(meaning=_S, here=_S, related=_LIST)
+
+
+def line_prompt(f: Facts, nid: str, done: dict[str, dict]) -> str:
+    n = f.by_id[nid]
+    parts = [
+        f"Explain {f.label(nid)} (id {nid}) line by line for someone new to the code.",
+        "overview: two sentences on how the code is organised. lines: one entry for every line "
+        "that does something (skip blank lines, lone brackets and lines inside a docstring), "
+        "using the line numbers shown. Say what the line does and why, in plain words; "
+        "mention the names it uses by their exact spelling. Group a multi-line statement "
+        "under its first line.",
+        f"<facts>\n{f.facts(nid)}\n</facts>",
+    ]
+    if nid in done:
+        parts.append(f"<parts>\nIts summary: {done[nid]['summary']}\n</parts>")
+    if n.get("doc"):
+        parts.append(f"<docstring>\n{n['doc']}\n</docstring>")
+    parts.append(f"<code>\n{f.code(nid)}\n</code>")
+    return "\n\n".join(parts)
+
+
+def token_prompt(f: Facts, nid: str, line: int, token: str) -> str:
+    n = f.by_id[nid]
+    text = (f.data.get("sources") or {}).get(n.get("path") or "", "").splitlines()
+    here = text[line - 1] if 0 < line <= len(text) else ""
+    # what the analyzer knows about this name: calls on this line that it resolved
+    known = []
+    for e in f.data["edges"]:
+        ev = e["evidence"]
+        if (
+            e["kind"] == "calls"
+            and ev["path"] == n.get("path")
+            and ev["line"] == line
+            and f.by_id.get(e["target"], {}).get("name") == token
+        ):
+            t = f.by_id[e["target"]]
+            known.append(
+                f"{token} here is {f.label(t['id'])} in {f.module_of(t['id'])}"
+                + (f": {t['doc']}" if t.get("doc") else "")
+            )
+    return "\n\n".join(
+        [
+            f"Explain the word {token!r} on line {line} of {f.label(nid)} (id {nid}).",
+            "meaning: what this word is in general (a Python keyword, a built-in, a parameter, "
+            "a variable, a function of this repo, a library name). here: what it means and does "
+            "on this exact line. related: up to 4 other names in the code that go with it.",
+            "<facts>\n"
+            + ("\n".join(known) or "The analyzer has nothing specific on it.")
+            + "\n</facts>",
+            f"<code>\n{line:>5} {here}\n</code>",
+            f"<code>\n{f.code(nid)}\n</code>",
+        ]
+    )
+
+
+def explain_one(data: dict, provider: Provider, nid: str) -> dict:
+    """The layered explanation of one node, written now if the analysis has none."""
+    done = data.setdefault("explanations", {})
+    if nid in done:
+        return done[nid]
+    f = Facts(data)
+    if nid not in f.by_id:
+        raise ExplainError(f"unknown node {nid!r}")
+    level = _level(f.by_id[nid]["kind"]) or "function"
+    cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
+    out = provider.complete(
+        SYSTEM_PROMPT, cached, build_prompt(f, nid, done), SCHEMAS[level], level
+    )
+    out["level"] = level
+    done[nid] = out
+    return out
+
+
+def explain_lines(data: dict, provider: Provider, nid: str) -> dict:
+    f = Facts(data)
+    if f.by_id.get(nid, {}).get("kind") not in ("function", "class"):
+        raise ExplainError("line by line works on functions and classes")
+    cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
+    prompt = line_prompt(f, nid, data.get("explanations") or {})
+    out = provider.complete(SYSTEM_PROMPT, cached, prompt, LINE_SCHEMA, "function")
+    a, b = f.by_id[nid].get("line_start") or 0, f.by_id[nid].get("line_end") or 0
+    out["lines"] = [x for x in out.get("lines", []) if a <= x.get("line", 0) <= b]
+    return out
+
+
+def explain_token(data: dict, provider: Provider, nid: str, line: int, token: str) -> dict:
+    f = Facts(data)
+    if nid not in f.by_id:
+        raise ExplainError(f"unknown node {nid!r}")
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,80}", token):
+        raise ExplainError("only names can be explained")
+    cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
+    out = provider.complete(
+        SYSTEM_PROMPT, cached, token_prompt(f, nid, line, token), TOKEN_SCHEMA, "function"
+    )
+    return out

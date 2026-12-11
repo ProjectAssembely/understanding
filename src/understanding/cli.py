@@ -54,6 +54,17 @@ def build_parser() -> argparse.ArgumentParser:
     explain.add_argument("--html", metavar="FILE", help="also write the interactive map to FILE")
     _ai_options(explain)
 
+    srv = sub.add_parser(
+        "serve",
+        help="Open the map with live explanations (a helper on 127.0.0.1 holds your key).",
+    )
+    srv.add_argument("analysis", nargs="?", default="analysis.json")
+    srv.add_argument("--port", type=int, default=8765)
+    srv.add_argument("--provider", choices=["claude", "ollama"], default="claude")
+    srv.add_argument("--model")
+    srv.add_argument("--ollama-host", default="http://localhost:11434")
+    srv.add_argument("--no-open", action="store_true", help="do not open a browser")
+
     view = sub.add_parser("view", help="Turn an analysis.json into the interactive map.")
     view.add_argument("analysis", nargs="?", default="analysis.json")
     view.add_argument("-o", "--output", default=None, help="HTML file (default: next to the JSON)")
@@ -131,6 +142,38 @@ def _explain_file(args: argparse.Namespace) -> int:
     return code
 
 
+def _serve(args: argparse.Namespace) -> int:
+    from understanding.serve import Helper, serve
+
+    src = Path(args.analysis)
+    try:
+        data = json.loads(src.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"error: cannot read {src}: {e}", file=sys.stderr)
+        return 1
+    try:
+        helper = Helper(data, src, args.provider, args.model, args.ollama_host)
+        httpd = serve(helper, args.port)
+    except OSError as e:
+        print(f"error: cannot listen on 127.0.0.1:{args.port}: {e}", file=sys.stderr)
+        return 1
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/"
+    print(f"  map with live explanations: {url}")
+    if args.provider == "claude" and not helper.provider:
+        print("  no Anthropic credentials found: the page will ask for your API key")
+        print("  (it stays in this process's memory only; or run `ant auth login` first)")
+    print("  press Ctrl+C to stop")
+    if not args.no_open:
+        webbrowser.open(url)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
 def _write_html(data: dict, html_path: Path, open_it: bool) -> None:
     html_path.write_text(render_html(data), encoding="utf-8")
     print(f"  map: {html_path}")
@@ -206,6 +249,8 @@ def main(argv: list[str] | None = None) -> int:
         return _fetch(args.repo)
     if args.command == "view":
         return _view(args.analysis, args.output, not args.no_open)
+    if args.command == "serve":
+        return _serve(args)
     if args.command == "explain":
         return _explain_file(args)
     return _analyze(args)

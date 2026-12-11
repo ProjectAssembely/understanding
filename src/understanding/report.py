@@ -9,7 +9,12 @@ from typing import Any
 PLACEHOLDER = '<script id="understanding-data" type="application/json">null</script>'
 
 
-def render_html(analysis: dict[str, Any]) -> str:
+CSP_STATIC = "img-src data:; font-src data:; worker-src blob:"
+
+
+def render_html(analysis: dict[str, Any], live_token: str | None = None) -> str:
+    """The map as one HTML file. With ``live_token`` the page may talk to the local helper
+    started by ``understanding serve`` (same origin only); a saved file never can."""
     template = (
         resources.files("understanding").joinpath("viewer_dist/index.html").read_text("utf-8")
     )
@@ -26,4 +31,12 @@ def render_html(analysis: dict[str, Any]) -> str:
         .replace("\u2029", "\\u2029")
     )
     block = f'<script id="understanding-data" type="application/json">{data}</script>'
-    return template.replace(PLACEHOLDER, block)
+    html = template.replace(PLACEHOLDER, block)
+    if live_token is not None:
+        if not live_token.isalnum():
+            raise ValueError("token must be letters and digits")
+        html = html.replace(CSP_STATIC, CSP_STATIC + "; connect-src 'self'", 1)
+        html = html.replace(
+            "</head>", f'<meta name="understanding-live" content="{live_token}" />\n</head>', 1
+        )
+    return html

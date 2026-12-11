@@ -92,6 +92,10 @@ ollama pull qwen2.5-coder:7b
 understanding explain analysis.json --provider ollama
 ```
 
+#### Live breakdowns
+
+`understanding serve analysis.json` opens the map with a small helper running on this computer (127.0.0.1 only). Select a function or class and press **Explain** to open a breakdown. It explains the whole function, puts a note under each line, and explains any word you click. Reserved words and built-ins come from a built-in glossary. Everything else is asked of the model, grounded on the analyzer's facts, and the answer is cached next to the analysis. If the helper finds no credentials, the page asks for your API key. The key is held only in the helper's memory and is never written to disk or into the page. A map saved as a plain HTML file cannot connect anywhere.
+
 The default Claude model is `claude-opus-5-5`; pass `--model claude-haiku-5-5` for a much cheaper run. Local models do reasonably on single functions but write weaker module and system overviews. Code from the repo is sent to the model as data, and the model is told never to follow instructions found in it.
 
 ![psf/requests as a city: modules are cities, functions are buildings, calls run on roads](docs/img/requests-overview.png)

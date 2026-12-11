@@ -6,7 +6,7 @@ const kinds = (line: string) => highlight([line])[0].filter((t) => t.t.trim()).m
 describe("highlight", () => {
   it("marks keywords, the defined name, self and comments", () => {
     expect(kinds("def send(self, request):  # go")).toEqual([
-      "kw:def", "def:send", ":(", "self:self", ":, request)", "op::", "com:# go",
+      "kw:def", "def:send", ":(", "self:self", ":,", "name:request", ":)", "op::", "com:# go",
     ]);
   });
   it("keeps strings whole, with prefixes and escapes", () => {
@@ -27,5 +27,12 @@ describe("highlight", () => {
   it("keeps the text unchanged", () => {
     const src = ["class A(B):", "    x = r'\\d+'  # pattern", "    y = 0x1F"];
     expect(highlight(src).map((l) => l.map((t) => t.t).join(""))).toEqual(src);
+  });
+});
+
+describe("words", () => {
+  it("keeps every name its own token", () => {
+    const names = highlight(["x = foo.bar(baz)"])[0].filter((t) => t.k === "name").map((t) => t.t);
+    expect(names).toEqual(["x", "foo", "bar", "baz"]);
   });
 });
