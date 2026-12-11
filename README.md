@@ -74,9 +74,9 @@ understanding analyze owner/repo --open   # also write analysis.html and open th
 understanding view analysis.json          # rebuild the map from an existing analysis
 ```
 
-The map is one self-contained HTML file: no server, works offline, safe to share.
+The map is one self-contained HTML file: no server, works offline, safe to share. Each module is a city and each function a building (taller = more calls). Calls between cities run on right-angle roads, one lane per pair of cities, and every call to an outside library takes the highway to the outside district.
 
-![psf/requests at package level](docs/img/requests-overview.png)
+![psf/requests as a city: modules are cities, functions are buildings, calls run on roads](docs/img/requests-overview.png)
 ![Session.send selected, with what it calls and what calls it](docs/img/requests-send.png)
 
 ### Working on the viewer

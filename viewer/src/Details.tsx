@@ -101,9 +101,11 @@ export function Details({ index, selected, edge, onGo }: Props) {
           <li>{a.unresolved.length} calls the analyzer could not name</li>
         </ul>
         <p className="help">
-          Click a box to see what it calls and what calls it. Double-click a box with a{" "}
-          <b>+</b> to open it. Dashed lines are <i>likely</i> calls, inferred from types;
-          solid lines are <i>exact</i>.
+          Each module is a city and each function is a building; taller buildings take part in
+          more calls. Roads carry calls between cities, one lane per pair, and all calls to
+          outside libraries take the highway on the east side. Click a building to light up
+          its calls (blue goes out, orange comes in). Double-click to fly to it. Drag to orbit,
+          scroll to zoom, right-drag to pan. Faint roads carry only <i>likely</i> calls.
         </p>
         {a.errors.length > 0 && (
           <section>

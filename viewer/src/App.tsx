@@ -1,51 +1,39 @@
 import { useMemo, useState } from "react";
+import { buildCityMap } from "./city";
+import { CityScene, type Selection } from "./CityScene";
 import { Details } from "./Details";
-import { Graph } from "./Graph";
-import { buildIndex, computeView, REPO, reveal, search, type Index } from "./model";
+import { buildIndex, search, type ViewEdge } from "./model";
 import type { Analysis, EdgeKind } from "./types";
-
-function initialExpanded(index: Index): Set<string> {
-  // Open the repo's top-level packages so the first screen shows modules, not one box.
-  const top = index.children.get(REPO) ?? [];
-  return new Set(top.filter((id) => index.byId.get(id)?.kind === "package"));
-}
 
 export function App({ analysis }: { analysis: Analysis }) {
   const index = useMemo(() => buildIndex(analysis), [analysis]);
-  const [expanded, setExpanded] = useState(() => initialExpanded(index));
-  const [selected, setSelected] = useState<string | null>(null);
-  const [showExternal, setShowExternal] = useState(false);
+  const [showExternal, setShowExternal] = useState(true);
   const [showImports, setShowImports] = useState(false);
+  const [selection, setSelection] = useState<Selection>(null);
+  const [fly, setFly] = useState<{ to: string; n: number } | null>(null);
   const [query, setQuery] = useState("");
-  const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
 
-  const view = useMemo(() => {
+  const map = useMemo(() => {
     const kinds = new Set<EdgeKind>(["calls"]);
     if (showImports) kinds.add("imports");
-    return computeView(index, { expanded, edgeKinds: kinds, showExternal });
-  }, [index, expanded, showExternal, showImports]);
+    return buildCityMap(index, { edgeKinds: kinds, showExternal });
+  }, [index, showExternal, showImports]);
 
-  const selectedEdge = selected ? (view.edges.find((e) => e.id === selected) ?? null) : null;
   const results = useMemo(() => search(index, query), [index, query]);
-
-  const toggle = (id: string) =>
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const flyTo = (to: string) => setFly((f) => ({ to, n: (f?.n ?? 0) + 1 }));
 
   const go = (id: string) => {
     if (index.byId.get(id)?.kind === "external") setShowExternal(true);
-    setExpanded((prev) => reveal(index, prev, id));
-    setSelected(id);
-    setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }));
+    setSelection({ kind: "node", id });
+    flyTo(id);
     setQuery("");
   };
 
-  const expandAll = () =>
-    setExpanded(new Set(analysis.nodes.filter((n) => n.kind !== "external").map((n) => n.id)));
+  let edge: ViewEdge | null = null;
+  if (selection?.kind === "road") {
+    const r = map.roads.find((x) => x.id === selection.id);
+    if (r) edge = { id: r.id, source: r.source, target: r.target, kind: r.kind, edges: r.edges, allLikely: r.likely };
+  }
 
   return (
     <div className="app">
@@ -71,26 +59,23 @@ export function App({ analysis }: { analysis: Analysis }) {
           )}
         </div>
         <label>
-          <input type="checkbox" checked={showImports} onChange={(e) => setShowImports(e.target.checked)} />{" "}
-          imports
+          <input type="checkbox" checked={showImports} onChange={(e) => setShowImports(e.target.checked)} /> imports
         </label>
         <label>
-          <input
-            type="checkbox"
-            checked={showExternal}
-            onChange={(e) => setShowExternal(e.target.checked)}
-          />{" "}
+          <input type="checkbox" checked={showExternal} onChange={(e) => setShowExternal(e.target.checked)} />{" "}
           outside libraries
         </label>
-        <button onClick={expandAll}>Open all</button>
-        <button onClick={() => setExpanded(initialExpanded(index))}>Reset</button>
-        {selected && index.byId.get(selected)?.kind !== undefined && (index.children.get(selected)?.length ?? 0) > 0 && (
-          <button onClick={() => toggle(selected)}>{expanded.has(selected) ? "Close" : "Open"} selected</button>
-        )}
+        <button onClick={() => flyTo("home")}>Reset view</button>
+        <button onClick={() => flyTo("top")}>Top view</button>
       </header>
       <main>
-        <Graph view={view} selected={selected} focus={focus} onSelect={setSelected} onToggle={toggle} />
-        <Details index={index} selected={selected} edge={selectedEdge} onGo={go} />
+        <CityScene map={map} index={index} selection={selection} fly={fly} onSelect={setSelection} />
+        <Details
+          index={index}
+          selected={selection?.kind === "node" ? selection.id : null}
+          edge={edge}
+          onGo={go}
+        />
       </main>
     </div>
   );
