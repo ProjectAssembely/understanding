@@ -1124,9 +1124,9 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         x >= insetsRef.current.left && y >= 58 && x + lw <= w - insetsRef.current.right && y + lh <= h &&
         !taken.some(([tx, ty, tw, th]) => x < tx + tw + 3 && tx < x + lw + 3 && y < ty + th + 2 && ty < y + lh + 2);
       const order = labs.filter((l) => l.on).sort((a, b) => b.pri - a.pri);
-      // and only so many module signs at once: about one per 26 000 square pixels of map,
+      // and only so many module signs at once: about one per 40 000 square pixels of map,
       // a few more when they are smaller; the biggest modules win, the rest show as you zoom in
-      const cityBudget = Math.max(12, Math.round((w * h) / 26000 / signK));
+      const cityBudget = Math.max(12, Math.round((w * h) / 40000 / signK));
       let citiesShown = 0;
       for (const l of labs) if (!l.on) l.el.style.display = "none";
       for (const l of order) {
@@ -1149,14 +1149,11 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           l.el.style.visibility = "";
         }
         if (l.sign) {
-          // a sign stands on a post planted in its place: a short post, or a taller one to
-          // clear a neighbour
-          const posts = [SIGN_POST, SIGN_POST + l.h + 6, SIGN_POST + 2 * (l.h + 6)];
-          const post = posts.find((p) => free(sx - l.w / 2, sy - l.h - p, l.w, l.h)) ?? (l.pri >= 3000 ? posts[0] : null);
-          if (post == null) {
-            l.el.style.display = "none";
-            continue;
-          }
+          // a sign stands on a short post planted in its place. Signs never hop to a taller post or hide to dodge each other: that made them jump
+          // about while the view moved. They keep one short post and may overlap; the bigger
+          // place's sign sits on top, and a selected one above all
+          const post = SIGN_POST;
+          l.el.style.zIndex = String(l.pri >= 3000 ? 300 : l.city ? 10 + Math.round(l.pri) : 200);
           if (l.city && l.pri < 3000) {
             if (citiesShown >= cityBudget) {
               l.el.style.display = "none";
