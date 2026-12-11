@@ -34,6 +34,46 @@ interface Props {
 // gaps stay apart at any zoom and nothing flickers
 const Y = { ground: -0.03, plate: 0, street: 0.01, plot: 0.03, road: 0.05, block: 0.06, text: 0.075, base: 0.08, flow: 0.18 };
 
+/** A glass globe for the day map: sky cyan, clearer where you look straight through it and
+ *  brighter toward its rim, with a soft highlight from the sun at the upper left. */
+function glassMaterial(tint: string) {
+  const c = new THREE.Color(tint);
+  return new THREE.ShaderMaterial({
+    uniforms: { tint: { value: new THREE.Vector3(c.r, c.g, c.b) } },
+    vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec3 vN; varying vec3 vV;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: `
+      #include <common>
+      #include <logdepthbuf_pars_fragment>
+      uniform vec3 tint; varying vec3 vN; varying vec3 vV;
+      void main() {
+        #include <logdepthbuf_fragment>
+        vec3 n = normalize(vN); vec3 v = normalize(vV);
+        float facing = clamp(dot(n, v), 0.0, 1.0);
+        float rim = pow(1.0 - facing, 2.5);
+        vec3 sun = normalize(vec3(-0.5, 0.8, 0.6));
+        float spec = pow(max(dot(reflect(-sun, n), v), 0.0), 90.0);
+        float sheen = pow(max(dot(reflect(-sun, n), v), 0.0), 8.0) * 0.12;
+        vec3 col = tint * (0.78 + 0.22 * facing);
+        col = mix(col, vec3(0.92, 0.98, 1.0), rim * 0.65);
+        col += vec3(1.0) * (spec * 0.85 + sheen);
+        gl_FragColor = vec4(col, 0.55 + 0.4 * rim);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+  });
+}
+
 /** A few soft flat-bottomed clouds on a clear canvas, wrapped at the sides so they can drift. */
 function cloudTexture() {
   const c = document.createElement("canvas");
@@ -156,84 +196,6 @@ function starField(radius: number) {
     group.add(pts);
   }
   return group;
-}
-
-/** Living grass for the day map: rolling hills seen from above. Deep forest green in the
- *  valleys, yellow-green on the sunlit slopes and a hint of pale mist on the highest tops.
- *  Smooth and slow, never speckled. It tiles, so any size of ground can use it. */
-let meadowTex: THREE.CanvasTexture | null = null;
-function meadow() {
-  if (meadowTex) return meadowTex;
-  const N = 256;
-  const P = 4; // noise cells across one tile (the noise wraps, so the tile does too)
-  const hash = (x: number, y: number, m: number) => {
-    let h = (((x % m) + m) % m) * 374761393 + (((y % m) + m) % m) * 668265263;
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-  };
-  const noise = (x: number, y: number, f: number) => {
-    const xs = x * f;
-    const ys = y * f;
-    const xi = Math.floor(xs);
-    const yi = Math.floor(ys);
-    const u = xs - xi;
-    const v = ys - yi;
-    const su = u * u * (3 - 2 * u);
-    const sv = v * v * (3 - 2 * v);
-    const h = (a: number, b: number) => hash(a, b, P * f); // f is whole, so the cells wrap
-    const a = h(xi, yi);
-    const b = h(xi + 1, yi);
-    const c = h(xi, yi + 1);
-    const d = h(xi + 1, yi + 1);
-    return a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv;
-  };
-  const height = (x: number, y: number) => noise(x, y, 1) * 0.7 + noise(x, y, 2) * 0.22 + noise(x, y, 4) * 0.08;
-  const stops: [number, THREE.Color][] = [
-    [0.0, new THREE.Color("#182d09")], // deep forest green, the valleys
-    [0.35, new THREE.Color("#2b5212")],
-    [0.62, new THREE.Color("#4d8a1e")],
-    [0.85, new THREE.Color("#86b532")], // sunlit yellow-green
-    [1.0, new THREE.Color("#c9dc8a")], // pale, misty tops
-  ];
-  const ramp = (k: number, out: THREE.Color) => {
-    k = Math.min(1, Math.max(0, k));
-    for (let i = 1; i < stops.length; i++) {
-      if (k <= stops[i][0]) {
-        const [k0, c0] = stops[i - 1];
-        const [k1, c1] = stops[i];
-        return out.copy(c0).lerp(c1, (k - k0) / (k1 - k0));
-      }
-    }
-    return out.copy(stops[stops.length - 1][1]);
-  };
-  const c = document.createElement("canvas");
-  c.width = c.height = N;
-  const g = c.getContext("2d")!;
-  const img = g.createImageData(N, N);
-  const col = new THREE.Color();
-  const e = 1 / N;
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      const u = x / N;
-      const v = y / N;
-      const h = height(u * P, v * P);
-      // sun from the upper left: slopes that face it are lit, the far sides fall into shade
-      const slope = (height((u + e) * P, (v + e) * P) - h) * N * 0.5;
-      const k = 0.52 + (h - 0.5) * 0.6 - slope * 0.18;
-      ramp(k, col).convertLinearToSRGB();
-      const i = (y * N + x) * 4;
-      img.data[i] = col.r * 255;
-      img.data[i + 1] = col.g * 255;
-      img.data[i + 2] = col.b * 255;
-      img.data[i + 3] = 255;
-    }
-  }
-  g.putImageData(img, 0, 0);
-  meadowTex = new THREE.CanvasTexture(c);
-  meadowTex.wrapS = meadowTex.wrapT = THREE.RepeatWrapping;
-  meadowTex.colorSpace = THREE.SRGBColorSpace;
-  meadowTex.anisotropy = 8;
-  return meadowTex;
 }
 
 /** Text painted flat on the ground, so it scales with the map and never piles up. */
@@ -489,16 +451,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const world = new THREE.Group();
     scene.add(world);
     const pickable: THREE.Object3D[] = [];
-    const plane = (x: number, z: number, w: number, d: number, y: number, color: THREE.Color, plated = false) => {
+    const plane = (x: number, z: number, w: number, d: number, y: number, color: THREE.Color) => {
       const mat = new THREE.MeshBasicMaterial({ color });
-      if (plated && !T.station) {
-        // living grass: one tile of hills every 90 units, tinted by the plane's own colour
-        const tex = meadow().clone();
-        tex.needsUpdate = true;
-        tex.repeat.set(w / 90, d / 90);
-        tex.offset.set(x / 90, z / 90); // neighbouring planes line up
-        mat.map = tex;
-      }
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
       m.rotation.x = -Math.PI / 2;
       m.position.set(x + w / 2, y, z + d / 2);
@@ -511,12 +465,12 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         new THREE.SphereGeometry(R + Y.ground, 128, 96),
         T.station
           ? new THREE.MeshBasicMaterial({ color: "#000000" }) // vanta black: no light comes back
-          : new THREE.MeshLambertMaterial({ color: T.ocean }),
+          : glassMaterial(T.ocean),
       );
       globe.position.copy(centre);
       scene.add(globe);
     } else {
-      plane(-20, -20, map.width + 40, map.depth + 40, Y.ground, new THREE.Color(T.ground), true);
+      plane(-20, -20, map.width + 40, map.depth + 40, Y.ground, new THREE.Color(T.ground));
     }
     for (const s of map.streets) {
       const len = s.to - s.from;
@@ -531,7 +485,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     }
     const outlines: THREE.Object3D[] = [];
     for (const d of map.districts) {
-      const plate = plane(d.x, d.z, d.w, d.d, Y.plate, new THREE.Color(T.grass).lerp(new THREE.Color(d.color), T.plateTint), true);
+      const plate = plane(d.x, d.z, d.w, d.d, Y.plate, new THREE.Color(T.grass).lerp(new THREE.Color(d.color), T.plateTint));
       plate.userData = { select: { kind: "district", id: d.id } };
       pickable.push(plate);
       outlines.push(line(rect(d.x, d.z, d.w, d.d), Y.plate + 0.005, new THREE.Color(d.color), 2));
