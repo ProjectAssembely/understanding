@@ -12,6 +12,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 import secrets
 import threading
 from collections.abc import Callable
@@ -120,8 +121,10 @@ class Helper:
         # the reader level from the viewer; each level is its own answer, cached on its own
         audience = ex.audience_of(req.get("level"))
         per = "" if audience == "familiar" else f"|{audience}"
+        if what == "question":
+            return self.question(req, per, audience)
         if what not in ("node", "lines", "token", "range", "more"):
-            raise ex.ExplainError("ask for node, lines, range, more or token")
+            raise ex.ExplainError("ask for node, lines, range, more, token or question")
         if nid not in self.facts.by_id:
             raise ex.ExplainError(f"unknown node {nid!r}")
         # keyed on the code's fingerprint (and where it starts, for answers that name lines),
@@ -169,6 +172,39 @@ class Helper:
                 self.cache[key] = result
                 self.cache_path.write_text(json.dumps(self.cache, indent=1), encoding="utf-8")
         return {"result": result, "cached": False, "usage": self.budget.snapshot()}
+
+    def question(self, req: dict, per: str, audience: str) -> dict:
+        """A reader's own question. Cached on the question's words, the place it was asked
+        at and that place's code, so asking again (or another reader asking) is free."""
+        q = ex.clean_question(req.get("question"))
+        nid = str(req.get("id") or "")
+        if nid and nid not in self.facts.by_id:
+            raise ex.ExplainError(f"unknown node {nid!r}")
+        hints = req.get("hints") or []
+        hints = [str(h) for h in hints[: ex.MAX_HINTS]] if isinstance(hints, list) else []
+        repo = next((n["id"] for n in self.data["nodes"] if n["kind"] == "repo"), None)
+        whole = self.facts.digest(repo) if repo else "-"
+        at = self.facts.digest(nid) if nid else ""
+        key = f"question|{whole}|{at}|{_question_key(q)}{per}"
+        if key in self.cache:
+            return {"result": self.cache[key], "cached": True}
+        if self.provider is None:
+            raise NeedKey()
+        provider = Budgeted(self.provider, self.budget)
+        try:
+            result = ex.answer_question(self.data, provider, q, nid or None, hints, audience)
+        except ex.StopExplaining:
+            if self.kind == "claude":
+                self.provider = None
+            raise
+        with self.lock:
+            self.cache[key] = result
+            self.cache_path.write_text(json.dumps(self.cache, indent=1), encoding="utf-8")
+        return {"result": result, "cached": False, "usage": self.budget.snapshot()}
+
+
+def _question_key(q: str) -> str:
+    return re.sub(r"[^a-z0-9 ]+", "", q.lower()).strip()
 
 
 class NeedKey(ex.ExplainError):

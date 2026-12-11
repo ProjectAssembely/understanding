@@ -187,3 +187,43 @@ def test_each_reader_level_gets_its_own_answer_and_cache(running):
     assert len(fake.calls) == n  # every level answered from the cache; unknown = familiar
     code, body = call(base, "/api/explain", {"what": "more", "id": nid, "level": "simple"}, t)
     assert code == 200 and any("Reader level: simple" in str(c) for c in fake.calls[n:])
+
+
+def test_reader_questions_answer_with_real_places_and_cache(running):
+    helper, base, fake, keys, path = running
+    t = helper.token
+    call(base, "/api/key", {"key": "sk-ant-test123"}, t)
+    ask = {
+        "what": "question",
+        "question": "Where are  tasks saved?",
+        "hints": ["todo.cli:main", "nope"],
+    }
+    code, body = call(base, "/api/explain", ask, t)
+    out = json.loads(body)
+    assert code == 200 and out["cached"] is False
+    # the fake answers "places step", which is no real id, so nothing is lit up
+    assert out["result"]["places"] == [] and out["result"]["answer"] == "answer text"
+    prompt = fake.calls[-1][2]
+    assert "Where are tasks saved?" in prompt and "todo.cli:main" in prompt and "nope" not in prompt
+    n = len(fake.calls)
+    code, body = call(base, "/api/explain", {**ask, "question": "where are tasks saved"}, t)
+    assert json.loads(body)["cached"] is True and len(fake.calls) == n
+    # asked at a tour stop: the stop's facts go along, and it is cached separately
+    code, body = call(base, "/api/explain", {**ask, "id": "todo.cli:main"}, t)
+    assert json.loads(body)["cached"] is False and "<looking_at" in fake.calls[-1][2]
+    for bad in ("", "x" * 400):
+        code, body = call(base, "/api/explain", {**ask, "question": bad}, t)
+        assert code in (400, 422)
+
+
+def test_question_keeps_only_ids_that_exist():
+    from test_explain import FIXTURE as fx
+
+    d = analyze(snapshot_from_dir(fx)).to_dict()
+
+    class Picky(ex.Provider):
+        def complete(self, system, cached, prompt, schema, level):
+            return {"summary": "", "answer": "In main.", "places": ["todo.cli:main", "made.up", 3]}
+
+    out = ex.answer_question(d, Picky(), "where does it start?")
+    assert out["places"] == ["todo.cli:main"]
