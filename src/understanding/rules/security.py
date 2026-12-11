@@ -663,6 +663,8 @@ def sensitive_reads(ctx: Context) -> None:
     for path, f in ctx.py.items():
         sending = _sending_spans(f.tree, net.get(path, set()))
         for s in strings(f):
+            if _REGEX_SOURCE.search(s.value):
+                continue  # a pattern that looks for secrets, not a path to one
             for pattern, what in _SECRETS:
                 if pattern.search(s.value):
                     sends = any(a <= s.lineno <= b for a, b in sending)
