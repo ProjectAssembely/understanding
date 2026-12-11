@@ -162,6 +162,7 @@ class _Project:
             line_end=max(lines, 1),
             parent=parent,
             language="python",
+            doc=_doc(mod.tree),
         )
 
     # -- helpers -------------------------------------------------------------
@@ -274,6 +275,18 @@ class _Project:
         return None
 
 
+def _doc(node: ast.AST) -> str | None:
+    """The first paragraph of a docstring, on one line, or None."""
+    try:
+        text = ast.get_docstring(node)  # type: ignore[arg-type]
+    except TypeError:
+        return None
+    if not text:
+        return None
+    first = text.strip().split("\n\n", 1)[0]
+    return " ".join(first.split())[:600] or None
+
+
 class _Indexer(ast.NodeVisitor):
     """Create nodes for classes and functions; record each module's top-level names."""
 
@@ -294,6 +307,7 @@ class _Indexer(ast.NodeVisitor):
             line_end=getattr(node, "end_lineno", node.lineno),
             parent=parent,
             language="python",
+            doc=_doc(node),
         )
         if not self.stack:
             self.mod.defs[node.name] = node_id

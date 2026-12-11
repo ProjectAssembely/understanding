@@ -80,6 +80,7 @@ class Node:
     line_end: int | None = None
     parent: str | None = None
     language: str | None = None
+    doc: str | None = None  # first paragraph of the docstring, as written in the code
 
 
 @dataclass(frozen=True)
@@ -130,6 +131,8 @@ class Analysis:
     findings: list[Finding] = field(default_factory=list)
     unresolved: list[UnresolvedCall] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)  # files that failed to fetch or parse
+    # text of every analysed file, by path, so the viewer can show a function's code
+    sources: dict[str, str] = field(default_factory=dict)
     schema_version: str = SCHEMA_VERSION
 
     def check(self) -> None:

@@ -23,6 +23,8 @@ def analyze(snapshot: Snapshot, adapters: tuple[LanguageAdapter, ...] = ADAPTERS
         files = [f for f in snapshot.files if adapter.handles(f.path)]
         if not files:
             continue
+        for f in files:
+            analysis.sources[f.path] = f.content.decode("utf-8", errors="replace")
         result = adapter.parse(files)
         for n in result.nodes:
             if n.parent is None and n.kind != NodeKind.EXTERNAL:
