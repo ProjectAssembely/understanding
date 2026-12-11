@@ -46,6 +46,8 @@ export interface Analysis {
   findings: Finding[];
   entry_points?: EntryPoint[];
   trace?: Trace;
+  /** What the repo says it is for (manifest description, README opening). */
+  about?: { description?: string; readme?: string; readme_path?: string };
   /** Packages the repo depends on, read from its manifests. */
   dependencies?: { ecosystem: string; name: string; spec: string; path: string; line: number; dev: boolean }[];
   unresolved: Unresolved[];

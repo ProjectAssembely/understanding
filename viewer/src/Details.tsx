@@ -13,6 +13,7 @@ import { THEMES, type ThemeName } from "./theme";
 import { impactOf, rangesText } from "./impact";
 import { TracePanel } from "./TracePanel";
 import { SaveControl } from "./Tray";
+import { overview } from "./overview";
 import type { TrayItem } from "./tray";
 import type { Evidence, Explanation, GEdge, GNode } from "./types";
 
@@ -28,6 +29,49 @@ interface Props {
   onTraceStep?: (i: number | null) => void;
   tray?: TrayItem[];
   onTrayAdd?: (t: TrayItem) => void;
+}
+
+/** With nothing selected: what the repo is for, its main parts and where to start reading. */
+function RepoOverview({ index, map, onGo, onDistrict }: { index: Index; map: CityMap; onGo: (id: string) => void; onDistrict: (id: string) => void }) {
+  const ov = useMemo(() => overview(index, map), [index, map]);
+  const name = (id: string) => index.byId.get(id)?.name ?? id;
+  return (
+    <section className="overview">
+      {ov.purpose.length > 0 && (
+        <>
+          <div className="facts-label">What it is</div>
+          {ov.purpose.map((p, i) => <p key={i} className={i === 0 ? "lead" : undefined}>{p}</p>)}
+        </>
+      )}
+      {ov.parts.length > 0 && (
+        <>
+          <div className="facts-label">Main parts</div>
+          <ul>
+            {ov.parts.slice(0, 8).map((p) => (
+              <li key={p.id}>
+                <button className="link" onClick={() => onDistrict(p.id)}>{p.name}</button>
+                <span className="muted small"> {plural(p.modules, "module")} · {plural(p.functions, "function")}</span>
+                {p.doc && <div className="small">{p.doc}</div>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {ov.start.length > 0 && (
+        <>
+          <div className="facts-label">Where to start reading</div>
+          <ol>
+            {ov.start.map((s) => (
+              <li key={s.id}>
+                <button className="link" onClick={() => onGo(s.id)}>{name(s.id)}</button>
+                <div className="small muted">{s.why}</div>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </section>
+  );
 }
 
 const KIND_WORD: Record<string, string> = { main: "script", cli: "command", http: "web route" };
@@ -1143,7 +1187,10 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
           {explainButton("repo", "repo")}
         </div>
         <p className="muted mono">commit {a.commit_sha.slice(0, 12)}</p>
-        <p className="summary">{describeSystem(index, map)}</p>
+        <RepoOverview index={index} map={map} onGo={go} onDistrict={goDistrict} />
+        <details className="explain">
+          <summary>In numbers</summary>
+          <p className="summary">{describeSystem(index, map)}</p>
         <ul className="stats">
           <li>
             {plural(a.nodes.filter((n) => n.kind === "module").length, "module")} and{" "}
@@ -1157,6 +1204,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
           </li>
           <li>{a.unresolved.length} calls left unnamed</li>
         </ul>
+        </details>
       </>
     );
   }

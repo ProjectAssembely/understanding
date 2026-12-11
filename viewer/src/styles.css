@@ -741,3 +741,10 @@ html[data-theme="light"] .stage > .nav-open:hover, html[data-theme="light"] .lay
 .tray-hints { margin: 4px 0 0; padding-left: 14px; font-size: 12.5px; opacity: 0.85; }
 .tray-foot { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgb(120 95 60 / 0.2); }
 .tray-actions { display: flex; align-items: center; gap: 12px; }
+
+/* whole-repo overview (nothing selected) */
+.details .overview { margin: 6px 0 12px; }
+.details .overview .lead { font-size: 15.5px; line-height: 1.5; }
+.details .overview ul, .details .overview ol { margin: 4px 0 10px; }
+.details .overview ol { padding-left: 20px; }
+.details .overview ol li { border-bottom: 0; }

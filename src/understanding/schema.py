@@ -166,6 +166,8 @@ class Analysis:
     explanations: dict[str, dict[str, Any]] = field(default_factory=dict)
     # packages named in the repo's manifests: ecosystem, name, spec, path, line, dev
     dependencies: list[dict[str, Any]] = field(default_factory=list)
+    # what the repo says it is for: manifest description and README opening paragraph
+    about: dict[str, str] = field(default_factory=dict)
     schema_version: str = SCHEMA_VERSION
 
     def check(self) -> None:
