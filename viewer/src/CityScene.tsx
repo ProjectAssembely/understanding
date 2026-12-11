@@ -502,6 +502,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     // the tool's name, high in the sky: out of sight until you tilt the view right up
     const skyWord = skyTitle("Understanding", theme === "dark" ? "#c9d6e6" : "#ffffff", theme === "dark" ? 0.13 : 0.24);
     let skyYaw: number | null = null;
+    const skyTmp = new THREE.Vector3();
+    const skyTmp2 = new THREE.Vector3();
     scene.add(skyWord);
     // very rarely something crosses the far sky: a bird by day, a ship by night. Never when the
     // person has asked their system for less motion.
@@ -1600,10 +1602,36 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         );
         const width = D * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * 0.5;
         skyWord.scale.set(width, width, 1);
+        if (sphere) {
+          // on the globe it hangs far behind the globe's top edge as you see it, so it only
+          // ever shows in the sky above the globe
+          const up = skyTmp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+          const back = skyTmp2.copy(centre).sub(camera.position).normalize();
+          const far = camera.position.distanceTo(centre) + R * 4;
+          skyWord.position.copy(camera.position).addScaledVector(back, far).addScaledVector(up, far * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.36)));
+          const w = far * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * 0.5;
+          skyWord.scale.set(w, w, 1);
+          skyWord.up.copy(up);
+        } else skyWord.up.set(0, 1, 0);
         skyWord.lookAt(camera.position);
         // invisible while you look at the map, fully there (still faint) once you look up
-        const k = THREE.MathUtils.smoothstep(pitch, THREE.MathUtils.degToRad(-22), THREE.MathUtils.degToRad(-6));
-        (skyWord.material as THREE.MeshBasicMaterial).opacity = (skyWord.userData.full as number) * k;
+        const k = sphere ? 1 : THREE.MathUtils.smoothstep(pitch, THREE.MathUtils.degToRad(-22), THREE.MathUtils.degToRad(-6));
+        // and only ever at the top of the screen, clear of the map: on the globe, looking down,
+        // it would otherwise sit behind the glass
+        const half = (skyWord.scale.y * (skyWord.geometry as THREE.PlaneGeometry).parameters.height) / 2;
+        const camUp = skyTmp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+        const low = skyTmp2.copy(skyWord.position).addScaledVector(camUp, -half).project(camera).y;
+        let mapTop = -1;
+        if (sphere) {
+          mapTop = skyTmp2.copy(centre).addScaledVector(camUp, R * 1.08).project(camera).y;
+        } else {
+          for (const [x, z] of [[0, 0], [map.width, 0], [0, map.depth], [map.width, map.depth]] as const) {
+            for (const y of [0, 8]) mapTop = Math.max(mapTop, skyTmp2.set(x, y, z).project(camera).y);
+          }
+        }
+        const floor = Math.max(0.3, Math.min(1, mapTop) + 0.04);
+        const clear = THREE.MathUtils.smoothstep(low, floor, floor + 0.12);
+        (skyWord.material as THREE.MeshBasicMaterial).opacity = (skyWord.userData.full as number) * k * clear;
 
         // the visitor: across about 50 degrees of sky in 30 to 40 seconds, just above the
         // horizon, easing in and out of sight
