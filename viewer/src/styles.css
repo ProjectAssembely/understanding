@@ -844,3 +844,12 @@ body.dragging-win, body.dragging-win * { cursor: grabbing !important; user-selec
 .crumbs.fit-line > * { font-size: inherit; }
 .crumbs.fit-line:has(> :only-child), .crumbs.fit-line.fits { justify-content: flex-start; }
 [data-theme="dark"] .sunk.solid, [data-theme="dark"] .sunk.solid:hover { color: #14202c; text-shadow: 0 1px 0 rgb(255 255 255 / 0.25); }
+/* thinner panel buttons with greyer words (Explain included) */
+.sunk, .ex-chip.sunk, .save-form .chips button.sunk { padding-top: 2px; padding-bottom: 2px; color: color-mix(in srgb, var(--muted) 85%, transparent); }
+.explain-btn, [data-theme="dark"] .explain-btn { padding: 3px 12px; }
+.explain-btn .engraved, [data-theme="dark"] .explain-btn .engraved { font-size: 14px; color: color-mix(in srgb, var(--muted) 85%, transparent); }
+.save-square.sunk { width: 54px; height: 30px; }
+.sunk:hover, .explain-btn:hover .engraved { color: var(--accent); }
+.sunk.solid, .sunk.solid:hover { padding-top: 2px; padding-bottom: 2px; }
+.sunk.solid, .ex-chip.sunk.solid, .save-form .chips button.sunk.solid { color: #fbf6ec; }
+[data-theme="dark"] .sunk.solid, [data-theme="dark"] .ex-chip.sunk.solid, [data-theme="dark"] .save-form .chips button.sunk.solid { color: #14202c; }
