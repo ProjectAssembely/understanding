@@ -958,30 +958,12 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
     }
   }
 
+  let foot: ReactNode = null;
   if (!header) {
     const a = index.analysis;
-    const calls = a.edges.filter((e) => e.kind === "calls");
-    header = (
-      <>
-        <div className="title-row">
-          <h2>{a.repo}</h2>
-          {explainButton("repo", "repo")}
-        </div>
-        <p className="muted mono">commit {a.commit_sha.slice(0, 12)}</p>
-        <p className="summary">{describeSystem(index, map)}</p>
-        <ul className="stats">
-          <li>
-            {plural(a.nodes.filter((n) => n.kind === "module").length, "module")} and{" "}
-            {plural(a.nodes.filter((n) => n.kind === "package").length, "package")}
-          </li>
-          <li>{a.nodes.filter((n) => n.kind === "class").length} classes</li>
-          <li>{plural(a.nodes.filter((n) => n.kind === "function").length, "function")}</li>
-          <li>
-            {calls.filter((e) => e.confidence === "exact").length} exact and{" "}
-            {calls.filter((e) => e.confidence === "likely").length} likely calls
-          </li>
-          <li>{a.unresolved.length} calls left unnamed</li>
-        </ul>
+    // background reading sits at the foot of the panel, just above the colour key
+    foot = (
+      <div className="panel-foot">
         <details className="explain">
           <summary>Why are some calls unnamed?</summary>
           <p>
@@ -1006,11 +988,30 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
             </ul>
           </details>
         )}
-        <p className="help">
-          Click a district, a city or a building to see what it calls and what calls it: the
-          paths light up and dashes run from caller to callee. Double-click to fly there. Drag to
-          orbit, scroll to zoom, right-drag to pan. Hover a road to see where it goes.
-        </p>
+      </div>
+    );
+    const calls = a.edges.filter((e) => e.kind === "calls");
+    header = (
+      <>
+        <div className="title-row">
+          <h2>{a.repo}</h2>
+          {explainButton("repo", "repo")}
+        </div>
+        <p className="muted mono">commit {a.commit_sha.slice(0, 12)}</p>
+        <p className="summary">{describeSystem(index, map)}</p>
+        <ul className="stats">
+          <li>
+            {plural(a.nodes.filter((n) => n.kind === "module").length, "module")} and{" "}
+            {plural(a.nodes.filter((n) => n.kind === "package").length, "package")}
+          </li>
+          <li>{a.nodes.filter((n) => n.kind === "class").length} classes</li>
+          <li>{plural(a.nodes.filter((n) => n.kind === "function").length, "function")}</li>
+          <li>
+            {calls.filter((e) => e.confidence === "exact").length} exact and{" "}
+            {calls.filter((e) => e.confidence === "likely").length} likely calls
+          </li>
+          <li>{a.unresolved.length} calls left unnamed</li>
+        </ul>
       </>
     );
   }
@@ -1036,6 +1037,7 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
       {selection?.kind !== "road" && <Findings index={index} id={selection?.kind === "node" ? selection.id : selection?.kind === "district" ? selection.id : "repo"} onGo={go} />}
       {selection?.kind === "node" && <Effects index={index} id={selection.id} />}
       {body}
+      {foot}
       <KeyBar index={index} map={map} selection={selection} theme={theme} />
       {breakdown && index.byId.get(breakdown) && (
         <Breakdown index={index} node={index.byId.get(breakdown)!} onClose={() => setBreakdown(null)} />

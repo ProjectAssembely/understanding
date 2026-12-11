@@ -475,6 +475,15 @@ html[data-theme="light"] .nav, html[data-theme="light"] .details {
   background: var(--panel);
 }
 html[data-theme="light"] { --wood-grain: linear-gradient(transparent, transparent); }
+/* cream by day: the top toolbar matches the side panels, and their writing is a dark brown */
+html[data-theme="light"] .toolbar { --glass: rgb(247 240 227 / 0.82); --glass-line: rgb(110 74 40 / 0.16); }
+html[data-theme="light"] .toolbar, html[data-theme="light"] .nav, html[data-theme="light"] .details {
+  --text: #4a2f1c; --muted: #6f5039; --faint: #97785d;
+  color: var(--text);
+}
+html[data-theme="light"] .toolbar { --seg-bg: rgb(110 74 40 / 0.08); --seg-on: rgb(255 252 245 / 0.95); }
+html[data-theme="light"] .toolbar input { color: var(--text); }
+html[data-theme="light"] .toolbar input::placeholder { color: var(--faint); }
 
 /* Calls and Used by fold shut; each new building starts with them closed */
 .fold { margin: 2px 0; }
@@ -613,3 +622,6 @@ html[data-theme="light"] .flow { --fl-out: #3f6a7f; --fl-back: #8a4b2a; }
 .layers .layer.findings.on { background: linear-gradient(180deg, #e0443a, #b8302a); border-color: rgb(120 20 20 / 0.5); color: #fff; }
 .layers .layer .tcount { margin-left: 4px; }
 
+
+/* "Why are some calls unnamed?" and skipped files: at the bottom, above the colour key */
+.panel-foot { margin-top: auto; padding-top: 18px; }
