@@ -857,3 +857,19 @@ body.dragging-win, body.dragging-win * { cursor: grabbing !important; user-selec
 .bd-head { gap: 16px; }
 .bd-hint.bd-hint-head { flex: 1; align-self: center; margin: 0; padding: 0; background: none; box-shadow: none; font-size: 12.5px; line-height: 1.4; color: color-mix(in srgb, var(--text) 75%, transparent); transition: opacity 0.8s ease; }
 .bd-hint.bd-hint-head.gone { opacity: 0; pointer-events: none; }
+/* buttons, round 3: thinner still; words not bold, grey, and cut into the button one step
+   deeper than the button is sunk into the panel (a shade darker than the button, with a
+   light lip below and a dark edge above) */
+.explain-btn, [data-theme="dark"] .explain-btn { padding: 1px 11px; }
+.explain-btn .engraved, [data-theme="dark"] .explain-btn .engraved { font-weight: 400; font-size: 14px; }
+.sunk, .ex-chip.sunk, .save-form .chips button.sunk { padding-top: 1px; padding-bottom: 1px; font-weight: 400; }
+.save-square.sunk { height: 26px; }
+.explain-btn .engraved, .sunk:not(.solid), .ex-chip.sunk:not(.solid), .save-form .chips button.sunk:not(.solid) {
+  color: color-mix(in srgb, var(--panel-solid) 30%, #66625c);
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.22), 0 -1px 0 rgb(0 0 0 / 0.55);
+}
+[data-theme="dark"] .explain-btn .engraved, [data-theme="dark"] .sunk:not(.solid), [data-theme="dark"] .ex-chip.sunk:not(.solid), [data-theme="dark"] .save-form .chips button.sunk:not(.solid) {
+  color: color-mix(in srgb, var(--panel-solid) 45%, #8a8f96);
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.1), 0 -1px 0 rgb(0 0 0 / 0.7);
+}
+.explain-btn:hover .engraved, .sunk:not(.solid):hover { color: var(--accent); }
