@@ -6,54 +6,77 @@ export type Shape = "flat" | "sphere";
 
 export interface Theme {
   name: ThemeName;
-  background: string;
-  ground: string;
+  /** Sky: top and horizon of the gradient behind the map. */
+  skyTop: string;
+  skyHorizon: string;
+  ground: string; // open land around the districts
+  grass: string; // district plates
+  plateTint: number; // how much of the district colour shows in its grass
   ocean: string; // the globe under the map in sphere view
   street: string;
   highway: string;
-  /** How far a district plate's colour is pulled toward the background (0 = full colour). */
-  plateFade: number;
-  plotFade: number;
-  blockFade: number;
+  paving: string; // a module's plot
+  plaza: string; // a class block
+  lot: string; // the green lot under each building
+  yard: string; // lots in the outside-libraries district
+  glass: string;
+  roof: string; // roof gardens
   externalBuilding: string;
-  /** Colour of everything that is not part of the current selection, mixed into roads. */
+  /** How far roads not in the selection fade toward the ground (0 = not at all). */
   dimFade: number;
   out: string; // calls leaving the selection
   in: string; // calls arriving at the selection
   self: string; // the selection itself
+  labelInk: string;
 }
 
 export const THEMES: Record<ThemeName, Theme> = {
-  dark: {
-    name: "dark",
-    background: "#0b1020",
-    ground: "#0f1629",
-    ocean: "#0d1426",
-    street: "#1c2438",
-    highway: "#2a3550",
-    plateFade: 0.9,
-    plotFade: 0.68,
-    blockFade: 0.55,
-    externalBuilding: "#64748b",
-    dimFade: 0.86,
-    out: "#22d3ee",
-    in: "#e879f9",
-    self: "#facc15",
-  },
+  // daytime: light blue sky, green land, glass towers
   light: {
     name: "light",
-    background: "#eef1f5",
-    ground: "#e3e8ed",
-    ocean: "#dbe3ec",
-    street: "#cfd6dd",
-    highway: "#b9c2cc",
-    plateFade: 0.86,
-    plotFade: 0.45,
-    blockFade: 0.55,
-    externalBuilding: "#aab4be",
-    dimFade: 0.85,
-    out: "#0369a1",
-    in: "#a21caf",
-    self: "#a16207",
+    skyTop: "#6fb7f2",
+    skyHorizon: "#d6efff",
+    ground: "#7cc35f",
+    grass: "#8fd16a",
+    plateTint: 0.14,
+    ocean: "#4fa3e0",
+    street: "#6b7280",
+    highway: "#565d69",
+    paving: "#e6e2d8",
+    plaza: "#d4cfc2",
+    lot: "#79c257",
+    yard: "#b9c0c8",
+    glass: "#5bb4ec",
+    roof: "#5fae3e",
+    externalBuilding: "#a9b3bd",
+    dimFade: 0.75,
+    out: "#1565c0",
+    in: "#8e24aa",
+    self: "#f2b705",
+    labelInk: "#1f2933",
+  },
+  // dusk: the same city after sunset
+  dark: {
+    name: "dark",
+    skyTop: "#0f1d3a",
+    skyHorizon: "#2c4a75",
+    ground: "#1f3d2a",
+    grass: "#2a5236",
+    plateTint: 0.16,
+    ocean: "#173455",
+    street: "#3a4150",
+    highway: "#454d5e",
+    paving: "#3a3f48",
+    plaza: "#464b55",
+    lot: "#2f6b3b",
+    yard: "#4b525c",
+    glass: "#3f86bf",
+    roof: "#3f8a4a",
+    externalBuilding: "#6b7480",
+    dimFade: 0.75,
+    out: "#64b5f6",
+    in: "#ce93d8",
+    self: "#ffd54f",
+    labelInk: "#f1f5f9",
   },
 };

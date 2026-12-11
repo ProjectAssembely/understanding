@@ -2,6 +2,16 @@ import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
+import nunito from "@fontsource-variable/nunito/files/nunito-latin-wght-normal.woff2?url";
+
+// a soft, rounded face, bundled so the map looks the same offline
+try {
+  const face = new FontFace("Nunito Variable", `url("${nunito}") format("woff2")`, { weight: "200 1000" });
+  document.fonts.add(face);
+  face.load().catch(() => undefined);
+} catch {
+  /* old browsers keep the system font */
+}
 import type { Analysis } from "./types";
 
 function readEmbedded(): Analysis | null {

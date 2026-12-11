@@ -186,7 +186,7 @@ function height(index: Index, ids: string[]) {
     degree += (index.out.get(id) ?? []).filter((e) => e.kind === "calls").length;
     degree += (index.in.get(id) ?? []).filter((e) => e.kind === "calls").length;
   }
-  return 0.4 + Math.log2(1 + degree) * 0.55;
+  return 1 + Math.log2(1 + degree) * 1.05;
 }
 
 function descendantsOf(index: Index, id: string): string[] {
@@ -292,12 +292,12 @@ function moveCity(c: City, x: number, z: number) {
 
 // No reds or oranges: those are kept for security findings (red) and bugs (orange).
 const PALETTE = [
-  "#4e79a7", "#59a14f", "#76b7b2", "#edc948", "#b07aa1", "#2f8f9d",
-  "#8cd17d", "#6b8fd6", "#9c755f", "#a0cbe8", "#86bcb6", "#c3a5e0",
+  "#2e7dd1", "#1fa67a", "#7b52c7", "#e0b21b", "#d0569e", "#1595a8",
+  "#4a5fc1", "#3c9a3c", "#a3489c", "#2aa3d6", "#8a6b2e", "#5c7cfa",
 ];
 
 /** District colours are kept apart from the first city colours so a plate reads as a group. */
-const DISTRICT_PALETTE = ["#a78bfa", "#34d399", "#38bdf8", "#facc15", "#c084fc", "#a3e635", "#2dd4bf"];
+const DISTRICT_PALETTE = ["#5b4bc4", "#0f8f6a", "#1d6fb8", "#b88a00", "#a13d8f", "#2f7d32", "#127c8c"];
 export function districtColor(i: number): string {
   return DISTRICT_PALETTE[i % DISTRICT_PALETTE.length];
 }
