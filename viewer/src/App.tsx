@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildCityMap } from "./city";
 import { CityScene, type Selection } from "./CityScene";
 import { MiniMap } from "./MiniMap";
+import { TrayPanel } from "./Tray";
+import { loadTray, saveTray, type TrayItem } from "./tray";
 import { Details, SystemTree, TreeSearch } from "./Details";
 import { buildIndex, search } from "./model";
 import type { Shape, ThemeName } from "./theme";
@@ -78,6 +80,13 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [showTrace, setShowTrace] = useState(() => !!analysis.trace && !analysis.impact);
   const [traceStep, setTraceStep] = useState<number | null>(null);
   const [peek, setPeek] = useState<{ id: string; x: number; y: number } | null>(null);
+  // the saved-for-later tray, kept in this browser per repo
+  const [tray, setTrayItems] = useState<TrayItem[]>(() => loadTray(analysis.repo));
+  const [trayOpen, setTrayOpen] = useState(false);
+  const setTray = (items: TrayItem[]) => {
+    setTrayItems(items);
+    saveTray(analysis.repo, items);
+  };
   const [selection, setSelection] = useState<Selection>(null);
   const [fly, setFly] = useState<{ to: string; n: number } | null>(null);
   const [query, setQuery] = useState("");
@@ -184,6 +193,11 @@ export function App({ analysis }: { analysis: Analysis }) {
                 </ul>
               )}
             </div>
+            {tray.length > 0 && (
+              <button className={`tray-btn${trayOpen ? " on" : ""}`} onClick={() => setTrayOpen(!trayOpen)} title="Things saved for later, and the work list for an agent">
+                Saved <span className="tcount">{tray.length}</span>
+              </button>
+            )}
             <div className="seg" role="group" aria-label="Map shape">
               <button className={shape === "flat" ? "on" : ""} onClick={() => setShape("flat")}>Flat</button>
               <button className={shape === "sphere" ? "on" : ""} onClick={() => setShape("sphere")}>Sphere</button>
@@ -252,8 +266,13 @@ export function App({ analysis }: { analysis: Analysis }) {
             )}
           </div>
         </div>
+        {trayOpen && (
+          <div className="tray-wrap" style={{ left: navOpen ? NAV_W + 12 : 12 }}>
+            <TrayPanel index={index} items={tray} onChange={setTray} onGo={(s) => select(s)} onClose={() => setTrayOpen(false)} />
+          </div>
+        )}
         {peek && <MiniMap index={index} id={peek.id} x={peek.x} y={peek.y} theme={theme} />}
-        <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} showTrace={showTrace} traceStep={traceStep} onTraceStep={setTraceStep} />
+        <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} showTrace={showTrace} traceStep={traceStep} onTraceStep={setTraceStep} tray={tray} onTrayAdd={(t) => setTray([...tray, t])} />
       </main>
     </div>
   );
