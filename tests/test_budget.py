@@ -68,6 +68,6 @@ def test_bulk_explain_stops_at_the_cap_and_keeps_what_it_wrote():
     data = analyze(snapshot_from_dir(FIXTURE)).to_dict()
     p = Budgeted(Counting(), Budget(session_requests=3, path=None))
     with pytest.raises(OverBudget):
-        ex.explain(data, p, workers=1)
+        ex.explain(data, p, workers=1, shortcuts=False)
     assert len(data["explanations"]) == 3
     assert all("_tokens" not in e for e in data["explanations"].values())

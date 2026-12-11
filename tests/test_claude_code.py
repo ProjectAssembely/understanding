@@ -128,9 +128,9 @@ def test_helper_is_connected_and_wants_no_key(tmp_path, monkeypatch):
     assert (st["connected"], st["provider"], st["model"]) == (
         True,
         "claude-code",
-        "Claude Code default",
+        "haiku, sonnet for wider views",
     )
     with pytest.raises(ex.ExplainError, match="needs no key"):
         h.set_key("sk-ant-abc")
     res = h.explain({"what": "node", "id": "todo.cli:main"})
-    assert res["result"]["model"] == "claude (Claude Code)"
+    assert res["result"]["model"] == "haiku (Claude Code)"

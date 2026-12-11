@@ -11,7 +11,7 @@ from pathlib import Path
 
 from understanding import __version__
 from understanding.analyze import analyze, snapshot_from_dir
-from understanding.explain import DEFAULT_MODEL, OLLAMA_MODEL, PROVIDERS
+from understanding.explain import DEEP_MODEL, DEFAULT_MODEL, OLLAMA_MODEL, PROVIDERS
 from understanding.ingest.github import IngestError, fetch_github, parse_repo_ref
 from understanding.report import render_html
 from understanding.schema import Confidence, EdgeKind
@@ -81,8 +81,9 @@ def _ai_options(p: argparse.ArgumentParser) -> None:
     g.add_argument(
         "--model",
         help=(
-            f"model name (default: {DEFAULT_MODEL} for claude, {OLLAMA_MODEL} for ollama, "
-            "your Claude Code default for claude-code)"
+            f"model for every request (default: {DEFAULT_MODEL}, with {DEEP_MODEL} for "
+            f"modules, the whole system and 'more context'; {OLLAMA_MODEL} for ollama; "
+            "haiku and sonnet the same way for claude-code)"
         ),
     )
     g.add_argument("--ollama-host", default="http://localhost:11434")
@@ -91,6 +92,11 @@ def _ai_options(p: argparse.ArgumentParser) -> None:
     g.add_argument("--include-tests", action="store_true", help="explain test functions too")
     g.add_argument("--limit", type=int, help="explain at most N functions (to try it out)")
     g.add_argument("--force", action="store_true", help="rewrite existing explanations")
+    g.add_argument(
+        "--no-shortcuts",
+        action="store_true",
+        help="ask the model about simple code too (getters, one-line wrappers, small tests)",
+    )
     g.add_argument("-y", "--yes", action="store_true", help="do not ask before starting")
 
 
@@ -126,15 +132,36 @@ def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
     from understanding import explain as ex
 
     layers = ex.plan(data, include_tests=args.include_tests, force=args.force, limit=args.limit)
+    # answers kept from earlier runs, by code fingerprint: unchanged code is not asked again
+    memo_path = save_to.with_suffix(".explain-cache.json")
+    try:
+        memo = json.loads(memo_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        memo = {}
+    save_memo = lambda: memo_path.write_text(json.dumps(memo, indent=1), encoding="utf-8")  # noqa: E731
+    free = ex.prefill(data, layers, {} if args.force else memo, not args.no_shortcuts)
+    if free["reused"] or free["no_ai"]:
+        print(
+            f"  explanations: {free['reused']} reused (code unchanged), "
+            f"{free['no_ai']} simple enough to answer without AI"
+        )
+        save_to.write_text(json.dumps(data, indent=1), encoding="utf-8")
     total = sum(len(x) for x in layers)
     if not total:
         print("  explanations: nothing new to explain (use --force to rewrite)")
         return 0
-    model = args.model or {"claude": DEFAULT_MODEL, "ollama": OLLAMA_MODEL}.get(args.provider)
+    model, deep = args.model, args.model
+    if not args.model:
+        model, deep = {
+            "claude": (DEFAULT_MODEL, DEEP_MODEL),
+            "ollama": (OLLAMA_MODEL, OLLAMA_MODEL),
+            "claude-code": (ex.CC_MODEL, ex.CC_DEEP_MODEL),
+        }[args.provider]
+    names = model if model == deep else f"{model}, and {deep} for wider views"
     where = {
-        "claude": f"to {model} with your Anthropic account",
-        "ollama": f"to {model} on this machine",
-        "claude-code": f"through Claude Code ({model or 'its default model'}), "
+        "claude": f"to {names} with your Anthropic account",
+        "ollama": f"to {names} on this machine",
+        "claude-code": f"through Claude Code ({names}), "
         "counted against your Claude plan's usage limits",
     }[args.provider]
     print(f"  explanations: {total} requests {where}")
@@ -147,11 +174,11 @@ def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
     try:
         provider: ex.Provider
         if args.provider == "claude":
-            provider = ex.ClaudeProvider(model or DEFAULT_MODEL)
+            provider = ex.ClaudeProvider(model, deep_model=deep)
         elif args.provider == "ollama":
-            provider = ex.OllamaProvider(model or OLLAMA_MODEL, args.ollama_host)
+            provider = ex.OllamaProvider(model, args.ollama_host)
         else:
-            provider = ex.ClaudeCodeProvider(model)
+            provider = ex.ClaudeCodeProvider(model, deep_model=deep)
         from understanding.budget import Budgeted
 
         budget = _budget(args)
@@ -162,16 +189,24 @@ def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
             layers=layers,
             workers=args.workers,
             progress=print,
-            save=lambda d: save_to.write_text(json.dumps(d, indent=1), encoding="utf-8"),
+            save=lambda d: (
+                save_to.write_text(json.dumps(d, indent=1), encoding="utf-8"),
+                save_memo(),
+            ),
+            memo=memo,
+            shortcuts=not args.no_shortcuts,
+            reuse=not args.force,
         )
     except ex.StopExplaining as e:
         print(f"error: {e}", file=sys.stderr)
         save_to.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        save_memo()
         return 1
     except ex.ExplainError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     print(f"  explanations: {counts['written']} written, {counts['failed']} skipped -> {save_to}")
+    save_memo()
     used = budget.used
     print(f"  used: {used['requests']} requests, about {used['tokens']:,} tokens")
     return 0

@@ -691,7 +691,10 @@ type More = { summary: string; context: string; example: string };
 
 /** An explanation kept short: one line, then a chip for each part that has something to say.
  *  Click a chip to open that part; "More context" asks the model to go deeper. */
-export function ExplanationCard({ e, id, lead = true }: { e: Explanation; id?: string; lead?: boolean }) {
+export function ExplanationCard({ e: given, id, lead = true }: { e: Explanation; id?: string; lead?: boolean }) {
+  // simple code is answered by the analyzer with no model; the reader can still ask the AI
+  const [asked, setAsked] = useState<Explanation | null>(null);
+  const e = asked ?? given;
   const rows = (SECTIONS[e.level] ?? SECTIONS.function)
     .map(([k, label]) => [k, label, filled(e[k])] as const)
     .filter(([, , v]) => v && (!Array.isArray(v) || v.length));
@@ -703,6 +706,18 @@ export function ExplanationCard({ e, id, lead = true }: { e: Explanation; id?: s
     setMore(null);
     setState("");
   }, [id, e]);
+  useEffect(() => setAsked(null), [id, given]);
+  const noAI = e.model === "analyzer (no AI)";
+  const askAI = () => {
+    if (!id) return;
+    setState("busy-ai");
+    ask({ what: "node", id, force: true })
+      .then(({ result }) => {
+        Object.assign(given, result); // keep it for this session, as the helper keeps it on disk
+        setAsked(result as unknown as Explanation);
+      })
+      .catch((err) => setState(String(err.message ?? err)));
+  };
   const getMore = () => {
     if (!id) return;
     setOpen("more");
@@ -726,12 +741,19 @@ export function ExplanationCard({ e, id, lead = true }: { e: Explanation; id?: s
             {label}
           </button>
         ))}
-        {isLive && id && (
+        {isLive && id && noAI && (
+          <button className="ex-chip more" title="This answer came from the code alone. Ask the model instead." onClick={askAI}>
+            Ask the AI
+          </button>
+        )}
+        {isLive && id && !noAI && (
           <button className={`ex-chip more${open === "more" ? " on" : ""}`} onClick={() => (open === "more" ? setOpen(null) : getMore())}>
             More context
           </button>
         )}
       </div>
+      {state === "busy-ai" && <p className="muted small">Asking the model…</p>}
+      {state && state !== "busy" && state !== "busy-ai" && open !== "more" && <p className="error small">{state}</p>}
       {shown && (
         <div className="ex-open">
           {Array.isArray(shown[2]) ? (
