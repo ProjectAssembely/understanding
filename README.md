@@ -101,7 +101,14 @@ understanding record analysis.json -- scripts/build.py --fast      # a script wi
 
 ![A recorded run of the analyzer: the places it went through tinted by time, the call playing now named, and the player in the panel](docs/img/watch.jpg)
 
-**This runs the repo's code**, with your permissions. Only record code you trust, or record inside a throwaway sandbox. Python only for now; a web route is recorded by recording the server and sending it requests.
+**This runs the repo's code.** Without `--sandbox` it runs with your permissions, so only do that for code you trust. With `--sandbox` it runs in a throwaway podman or docker container: no network, the repo mounted read-only, no root and no privileges, a small `/tmp`, capped memory, CPU and processes, and a hard stop after 5 minutes (or `--timeout`). The only thing that comes back out is the recording. The container has no network, so it can't install anything: for a repo with dependencies, build an image that has them and pass `--image`.
+
+```sh
+understanding record analysis.json --sandbox --entry 1
+understanding record analysis.json --sandbox --image my-app-deps:latest -- -m myapp
+```
+
+A container is a strong fence, not a perfect one. For code you think is malicious, run the whole thing inside a disposable VM. Recording only works for Python so far. To record a web route, record the server and send it requests.
 
 ### Accuracy of the map
 
@@ -163,11 +170,11 @@ Done:
 - JavaScript and TypeScript, through the same language-neutral adapter, with npm rules and a hand-labelled benchmark.
 - Change impact: a diff, git range or pull request lit up on the map with everything that depends on it.
 - Dependency checks: look-alike names, and PyPI, npm and OSV lookups with `--registry`.
-- Watch a call: a recorded run played back on the map hop by hop (Python).
+- Watch a call: a recorded run played back on the map hop by hop (Python), optionally inside a locked-down container.
 
 Next:
 
-1. **A sandbox for recordings.** Record untrusted code inside a disposable container with no network, so watching a call never runs it on your own machine.
+1. **A walk-through layer.** Plain-language hover definitions, a mini-map of each place's neighbours, a tray of saved places to hand to an agent, a whole-repo overview, a guided tour, and a beginner-to-advanced setting.
 
 Ideas for later:
 

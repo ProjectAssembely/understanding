@@ -126,6 +126,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     rec.add_argument("--timeout", type=float, default=0, help="stop after this many seconds")
     rec.add_argument("--python", help="the Python to run it with (default: this one)")
+    rec.add_argument(
+        "--sandbox",
+        action="store_true",
+        help="run it in a throwaway container (podman or docker): no network, repo read-only",
+    )
+    rec.add_argument(
+        "--image",
+        default="python:3.12-slim",
+        help="the container image for --sandbox, with the repo's dependencies installed",
+    )
     rec.add_argument("--html", metavar="FILE", help="also write the interactive map to FILE")
     rec.add_argument("--open", action="store_true", help="open the map in a browser")
     rec.add_argument("--clear", action="store_true", help="remove a saved recording and stop")
@@ -499,8 +509,17 @@ def _record(args: argparse.Namespace, target: list[str]) -> int:
             print("error: say what to run after --, or pick --entry", file=sys.stderr)
             return 2
         repo = Path(args.repo).resolve()
-        print(f"  running {' '.join(target)} in {repo} (this runs the repo's code)")
-        raw = watch.run(repo, target, timeout=args.timeout, python=args.python)
+        where = f"a sandbox ({args.image}, no network)" if args.sandbox else str(repo)
+        warn = "" if args.sandbox else " (this runs the repo's code)"
+        print(f"  running {' '.join(target)} in {where}{warn}")
+        raw = watch.run(
+            repo,
+            target,
+            timeout=args.timeout,
+            python=args.python,
+            sandbox=args.sandbox,
+            image=args.image,
+        )
     except (ValueError, RuntimeError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

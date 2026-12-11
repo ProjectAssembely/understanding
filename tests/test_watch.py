@@ -106,3 +106,23 @@ def test_entry_targets() -> None:
         assert "server" in str(e)
     else:
         raise AssertionError("a web route cannot be run on its own")
+
+
+def test_sandbox_command_locks_the_container_down(tmp_path: Path) -> None:
+    cmd = watch.sandbox_command(
+        "docker", "python:3.12-slim", tmp_path, tmp_path / "out", ["run.py"], 0, "rec-1"
+    )
+    flags = " ".join(cmd)
+    for must in (
+        "--network none",
+        "--read-only",
+        "--cap-drop ALL",
+        "--security-opt no-new-privileges",
+        "--user 65534:65534",
+        f"{tmp_path}:/repo:ro",
+        "--pids-limit 256",
+    ):
+        assert must in flags
+    # it always stops on its own, even without --timeout
+    assert cmd[cmd.index("--timeout") + 1] == str(watch.SANDBOX_TIMEOUT)
+    assert cmd[-2:] == ["--", "run.py"]
