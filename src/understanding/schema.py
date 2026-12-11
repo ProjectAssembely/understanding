@@ -133,6 +133,8 @@ class Analysis:
     errors: list[str] = field(default_factory=list)  # files that failed to fetch or parse
     # text of every analysed file, by path, so the viewer can show a function's code
     sources: dict[str, str] = field(default_factory=dict)
+    # opt-in plain-language explanations by node id, written by `understanding explain`
+    explanations: dict[str, dict[str, Any]] = field(default_factory=dict)
     schema_version: str = SCHEMA_VERSION
 
     def check(self) -> None:

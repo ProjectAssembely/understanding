@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildCityMap } from "./city";
 import { CityScene, type Selection } from "./CityScene";
-import { Details } from "./Details";
+import { Details, Legend, SystemTree, TreeSearch } from "./Details";
 import { buildIndex, search } from "./model";
 import type { Shape, ThemeName } from "./theme";
 import type { Analysis, EdgeKind } from "./types";
@@ -21,6 +21,45 @@ const save = (k: string, v: string) => {
   }
 };
 
+/** First nap after 10 s idle; once it has napped and been woken, it naps again after 3 s idle. */
+export const FIRST_NAP_MS = 10_000;
+export const NEXT_NAP_MS = 3_000;
+
+/**
+ * A toolbar that gets out of the way. It stays awake while the pointer is on it or something in
+ * it has focus; it wakes when the pointer comes near the top of the map.
+ */
+function useSleepyBar() {
+  const bar = useRef<HTMLDivElement | null>(null);
+  const [awake, setAwake] = useState(true);
+  const napped = useRef(false);
+  const timer = useRef<number | undefined>(undefined);
+  const busy = () => {
+    const el = bar.current;
+    return !!el && (el.matches(":hover") || el.contains(document.activeElement));
+  };
+  const arm = useCallback(() => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(
+      () => {
+        if (busy()) return arm();
+        napped.current = true;
+        setAwake(false);
+      },
+      napped.current ? NEXT_NAP_MS : FIRST_NAP_MS,
+    );
+  }, []);
+  const wake = useCallback(() => {
+    setAwake(true);
+    arm();
+  }, [arm]);
+  useEffect(() => {
+    arm();
+    return () => window.clearTimeout(timer.current);
+  }, [arm]);
+  return { bar, awake, wake, poke: arm };
+}
+
 export function App({ analysis }: { analysis: Analysis }) {
   const index = useMemo(() => buildIndex(analysis), [analysis]);
   const [showExternal, setShowExternal] = useState(false);
@@ -30,6 +69,8 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<ThemeName>(() => (saved("understanding.theme", "dark") === "light" ? "light" : "dark"));
   const [shape, setShape] = useState<Shape>(() => (saved("understanding.shape", "flat") === "sphere" ? "sphere" : "flat"));
+  const [navOpen, setNavOpen] = useState(() => saved("understanding.nav", "open") === "open");
+  const { bar, awake, wake, poke } = useSleepyBar();
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -38,6 +79,9 @@ export function App({ analysis }: { analysis: Analysis }) {
   useEffect(() => {
     save("understanding.shape", shape);
   }, [shape]);
+  useEffect(() => {
+    save("understanding.nav", navOpen ? "open" : "closed");
+  }, [navOpen]);
 
   const map = useMemo(() => {
     const kinds = new Set<EdgeKind>(["calls"]);
@@ -58,46 +102,86 @@ export function App({ analysis }: { analysis: Analysis }) {
     setQuery("");
   };
 
+  // wake the toolbar when the pointer comes near the top edge of the map
+  const onStageMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const top = e.currentTarget.getBoundingClientRect().top;
+    if (e.clientY - top < 56 && !awake) wake();
+  };
+
   return (
     <div className="app">
-      <header>
-        <strong>Understanding</strong>
-        <span className="repo">{analysis.repo}</span>
-        <div className="search">
-          <input
-            placeholder="Find a module, class or function"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          {results.length > 0 && (
-            <ul className="results">
-              {results.map((n) => (
-                <li key={n.id}>
-                  <button onClick={() => go(n.id)}>
-                    <span className={`kind ${n.kind}`}>{n.kind}</span> {n.id}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <label>
-          <input type="checkbox" checked={showImports} onChange={(e) => setShowImports(e.target.checked)} /> imports
-        </label>
-        <label>
-          <input type="checkbox" checked={showExternal} onChange={(e) => setShowExternal(e.target.checked)} />{" "}
-          outside libraries
-        </label>
-        <div className="seg" role="group" aria-label="Map shape">
-          <button className={shape === "flat" ? "on" : ""} onClick={() => setShape("flat")}>Flat</button>
-          <button className={shape === "sphere" ? "on" : ""} onClick={() => setShape("sphere")}>Sphere</button>
-        </div>
-        <button onClick={() => flyTo("home")}>Reset view</button>
-        <button onClick={() => flyTo("top")}>Top view</button>
-        <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light" : "Dark"} mode</button>
-      </header>
       <main>
-        <CityScene map={map} index={index} selection={selection} fly={fly} onSelect={(s) => select(s)} theme={theme} shape={shape} />
+        <aside className={`nav${navOpen ? "" : " closed"}`} aria-hidden={!navOpen}>
+          <div className="nav-head">
+            <span>System</span>
+            <button className="icon" onClick={() => setNavOpen(false)} title="Hide the system panel" aria-label="Hide the system panel">
+              ‹
+            </button>
+          </div>
+          <TreeSearch index={index} map={map} onSelect={select} />
+          <SystemTree index={index} map={map} selection={selection} onSelect={select} />
+          <Legend theme={theme} />
+        </aside>
+        <div className="stage" onPointerMove={onStageMove}>
+          {!navOpen && (
+            <button className="nav-open" onClick={() => setNavOpen(true)} title="Show the system panel">
+              <span aria-hidden>☰</span> System
+            </button>
+          )}
+          <div className={`bar-handle${awake ? "" : " show"}`} onPointerEnter={wake} onClick={wake} aria-hidden />
+          <div
+            ref={bar}
+            className={`toolbar${awake ? "" : " asleep"}`}
+            onPointerMove={poke}
+            onKeyDown={poke}
+            onFocus={wake}
+          >
+            <span className="brand">
+              <strong>Understanding</strong>
+              <span className="repo">{analysis.repo}</span>
+            </span>
+            <div className="search">
+              <span className="glass" aria-hidden>⌕</span>
+              <input placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+              {results.length > 0 && (
+                <ul className="results">
+                  {results.map((n) => (
+                    <li key={n.id}>
+                      <button onClick={() => go(n.id)}>
+                        <span className={`kind ${n.kind}`}>{n.kind}</span> {n.id}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="seg" role="group" aria-label="Show on the map">
+              <button className={showImports ? "on" : ""} aria-pressed={showImports} onClick={() => setShowImports(!showImports)}>
+                Imports
+              </button>
+              <button className={showExternal ? "on" : ""} aria-pressed={showExternal} onClick={() => setShowExternal(!showExternal)}>
+                Libraries
+              </button>
+            </div>
+            <div className="seg" role="group" aria-label="Map shape">
+              <button className={shape === "flat" ? "on" : ""} onClick={() => setShape("flat")}>Flat</button>
+              <button className={shape === "sphere" ? "on" : ""} onClick={() => setShape("sphere")}>Sphere</button>
+            </div>
+            <div className="seg" role="group" aria-label="Camera">
+              <button onClick={() => flyTo("home")} title="Reset view">Reset</button>
+              <button onClick={() => flyTo("top")} title="Look straight down">Top</button>
+            </div>
+            <button
+              className="icon round"
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              title={theme === "dark" ? "Light mode" : "Dark mode"}
+              aria-label={theme === "dark" ? "Light mode" : "Dark mode"}
+            >
+              {theme === "dark" ? "☀" : "☾"}
+            </button>
+          </div>
+          <CityScene map={map} index={index} selection={selection} fly={fly} onSelect={(s) => select(s)} theme={theme} shape={shape} />
+        </div>
         <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} />
       </main>
     </div>
