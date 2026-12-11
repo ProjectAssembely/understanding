@@ -27,31 +27,12 @@ export interface Building {
   id: string;
   name: string;
   kind: "function" | "class" | "method" | "external";
-  /** What the building looks like; see buildingStyle. */
-  style: BuildingStyle;
   city: string;
   x: number; // centre
   z: number;
   w: number;
   d: number;
   h: number;
-}
-
-/**
- * Each kind of code gets its own building, so a district can be read at a glance:
- * tower (function, pointed roof), rotunda (method, eight sides), house (test, gabled roof),
- * kiosk (special __method__), shed (private _helper), dome (class with no methods),
- * warehouse (outside library).
- */
-export type BuildingStyle = "tower" | "rotunda" | "house" | "kiosk" | "shed" | "dome" | "warehouse";
-
-export function buildingStyle(kind: Building["kind"], name: string): BuildingStyle {
-  if (kind === "external") return "warehouse";
-  if (kind === "class") return "dome";
-  if (/^test/i.test(name)) return "house";
-  if (/^__.+__$/.test(name)) return "kiosk";
-  if (name.startsWith("_")) return "shed";
-  return kind === "method" ? "rotunda" : "tower";
 }
 
 export interface Block {
@@ -247,7 +228,7 @@ function buildCity(index: Index, node: GNode, external: boolean): City {
           city.blocks.push({ id: k.id, name: k.name, x: bx, z: bz, w: cols * CELL + CELL - 2 * CLASS_PAD, d: rows * CELL + CELL - 2 * CLASS_PAD });
           if (methods.length === 0) {
             city.buildings.push({
-              id: k.id, name: k.name, kind: "class", style: "dome", city: node.id,
+              id: k.id, name: k.name, kind: "class", city: node.id,
               x: bx + CELL / 2 + 0.5, z: bz + CELL / 2 + 0.5, w: FOOT, d: FOOT, h: height(index, [k.id]),
             });
           }
@@ -255,7 +236,7 @@ function buildCity(index: Index, node: GNode, external: boolean): City {
             const col = i % cols;
             const row = Math.floor(i / cols);
             city.buildings.push({
-              id: m.id, name: m.name, kind: "method", style: buildingStyle("method", m.name), city: node.id,
+              id: m.id, name: m.name, kind: "method", city: node.id,
               x: bx + CELL / 2 + col * CELL + 0.5, z: bz + CELL / 2 + row * CELL + 0.5,
               w: FOOT, d: FOOT, h: height(index, descendantsOf(index, m.id)),
             });
@@ -269,8 +250,7 @@ function buildCity(index: Index, node: GNode, external: boolean): City {
         place: (cx, cz) =>
           city.buildings.push({
             id: k.id, name: external ? k.name.split(".").slice(1).join(".") : k.name,
-            kind: external ? "external" : "function",
-            style: buildingStyle(external ? "external" : "function", k.name), city: node.id,
+            kind: external ? "external" : "function", city: node.id,
             x: cx * CELL + CELL / 2, z: cz * CELL + CELL / 2,
             w: FOOT, d: FOOT,
             h: external ? height(index, [k.id]) * 0.6 : height(index, descendantsOf(index, k.id)),
@@ -312,12 +292,12 @@ function moveCity(c: City, x: number, z: number) {
 
 // No reds or oranges: those are kept for security findings (red) and bugs (orange).
 const PALETTE = [
-  "#4e79a7", "#59a14f", "#76b7b2", "#c9b06a", "#b07aa1", "#2f8f9d",
-  "#8fb88a", "#6b8fd6", "#9c755f", "#9dbbd3", "#86bcb6", "#b7a3cf",
+  "#4e79a7", "#59a14f", "#76b7b2", "#edc948", "#b07aa1", "#2f8f9d",
+  "#8cd17d", "#6b8fd6", "#9c755f", "#a0cbe8", "#86bcb6", "#c3a5e0",
 ];
 
 /** District colours are kept apart from the first city colours so a plate reads as a group. */
-const DISTRICT_PALETTE = ["#9187b8", "#6f9e86", "#7193b0", "#c2aa66", "#a585a8", "#8fa572", "#65a09b"];
+const DISTRICT_PALETTE = ["#a78bfa", "#34d399", "#38bdf8", "#facc15", "#c084fc", "#a3e635", "#2dd4bf"];
 export function districtColor(i: number): string {
   return DISTRICT_PALETTE[i % DISTRICT_PALETTE.length];
 }

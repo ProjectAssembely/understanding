@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import ast
 import builtins
-import re
 from dataclasses import dataclass, field
 
 from understanding.adapters.base import ParseResult, SourceFile
@@ -276,9 +275,6 @@ class _Project:
         return None
 
 
-_UNDERLINE = re.compile(r"[=~\-^*#`]{3,}")
-
-
 def _doc(node: ast.AST) -> str | None:
     """The first paragraph of a docstring, on one line, or None."""
     try:
@@ -287,15 +283,8 @@ def _doc(node: ast.AST) -> str | None:
         return None
     if not text:
         return None
-    for para in text.strip().split("\n\n"):
-        lines = para.splitlines()
-        # an underlined reST title ("requests.sessions\n~~~~~~") is a heading, not a summary
-        if any(_UNDERLINE.fullmatch(line.strip()) for line in lines):
-            continue
-        summary = " ".join(para.split())[:600]
-        if summary:
-            return summary
-    return None
+    first = text.strip().split("\n\n", 1)[0]
+    return " ".join(first.split())[:600] or None
 
 
 class _Indexer(ast.NodeVisitor):

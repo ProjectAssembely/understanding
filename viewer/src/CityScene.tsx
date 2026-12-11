@@ -1,12 +1,11 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { FlyNav } from "./nav";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { TessellateModifier } from "three/examples/jsm/modifiers/TessellateModifier.js";
-import { callPath, type Building, type City, type CityMap, type Pt, type Road } from "./city";
+import { callPath, type City, type CityMap, type Pt, type Road } from "./city";
 import type { Index } from "./model";
 import { THEMES, type Shape, type ThemeName } from "./theme";
 
@@ -29,7 +28,7 @@ interface Props {
 
 // heights of the flat layers, low to high; the depth buffer is logarithmic so these small
 // gaps stay apart at any zoom and nothing flickers
-const Y = { ground: -0.45, plate: 0, street: 0.01, plot: 0.03, road: 0.05, block: 0.06, text: 0.075, base: 0.08, flow: 0.18 };
+const Y = { ground: -0.03, plate: 0, street: 0.01, plot: 0.03, road: 0.05, block: 0.06, text: 0.075, base: 0.08, flow: 0.18 };
 
 /** Text painted flat on the ground, so it scales with the map and never piles up. */
 function groundText(text: string, maxW: number, maxH: number, color: string, weight = 600) {
@@ -65,89 +64,6 @@ function groundText(text: string, maxW: number, maxH: number, color: string, wei
   mesh.rotation.x = -Math.PI / 2;
   mesh.userData.size = [w, h];
   return mesh;
-}
-
-// ---- building shapes ---------------------------------------------------------------------------
-// Unit shapes (1 x 1 x 1, base at y = 0), scaled per building. Roofs keep a fixed height so a
-// tall building and a short one still read as the same kind.
-const unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-const unitOct = new THREE.CylinderGeometry(0.5, 0.5, 1, 8).translate(0, 0.5, 0);
-const unitKiosk = new THREE.CylinderGeometry(0.4, 0.5, 1, 12).translate(0, 0.5, 0);
-const unitPyramid = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0);
-const unitCone = new THREE.ConeGeometry(0.5, 1, 12).translate(0, 0.5, 0);
-const unitCap = new THREE.CylinderGeometry(0.58, 0.58, 1, 8).translate(0, 0.5, 0);
-const unitDome = new THREE.SphereGeometry(0.5, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 2, 1);
-const unitGable = (() => {
-  // a triangular prism: ridge along x
-  const g = new THREE.BufferGeometry();
-  const v = [
-    -0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 1, 0, -0.5, 1, 0, // north slope
-    0.5, 0, 0.5, -0.5, 0, 0.5, -0.5, 1, 0, 0.5, 1, 0, // south slope
-    -0.5, 0, 0.5, -0.5, 0, -0.5, -0.5, 1, 0, // west end
-    0.5, 0, -0.5, 0.5, 0, 0.5, 0.5, 1, 0, // east end
-  ];
-  g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3));
-  g.setIndex([0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6, 8, 10, 9, 11, 13, 12]);
-  g.computeVertexNormals();
-  return g;
-})();
-
-function part(geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, sx: number, sy: number, sz: number) {
-  const m = new THREE.Mesh(geo, mat);
-  m.position.set(x, y, z);
-  m.scale.set(sx, sy, sz);
-  return m;
-}
-
-/** The meshes of one building; the first is its body. They share one material. */
-function buildingParts(b: Building, mat: THREE.Material): THREE.Mesh[] {
-  const y = 0.08;
-  const { x, z, w, d, h } = b;
-  switch (b.style) {
-    case "tower":
-      return [part(unitBox, mat, x, y, z, w * 0.9, h, d * 0.9), part(unitPyramid, mat, x, y + h, z, w * 0.9, 0.45, d * 0.9)];
-    case "rotunda":
-      return [part(unitOct, mat, x, y, z, w, h, d), part(unitCap, mat, x, y + h, z, w, 0.08, d)];
-    case "house":
-      return [part(unitBox, mat, x, y, z, w, h * 0.75, d * 0.8), part(unitGable, mat, x, y + h * 0.75, z, w * 1.05, 0.4, d * 0.9)];
-    case "kiosk":
-      return [part(unitKiosk, mat, x, y, z, w * 0.8, h, d * 0.8), part(unitCone, mat, x, y + h, z, w * 0.75, 0.35, d * 0.75)];
-    case "shed":
-      return [part(unitBox, mat, x, y, z, w * 0.7, Math.max(0.3, h * 0.6), d * 0.7), part(unitBox, mat, x, y + Math.max(0.3, h * 0.6), z, w * 0.82, 0.06, d * 0.82)];
-    case "dome":
-      return [part(unitDome, mat, x, y, z, w, Math.max(0.5, h * 0.5), d)];
-    case "warehouse":
-      return [part(unitBox, mat, x, y, z, w * 1.1, Math.max(0.3, h * 0.6), d * 0.8), part(unitGable, mat, x, y + Math.max(0.3, h * 0.6), z, w * 1.1, 0.2, d * 0.8)];
-  }
-}
-
-/** The outline of a district: square, chamfered, rounded or notched corners, by turn. */
-function districtOutline(x: number, z: number, w: number, d: number, i: number): Pt[] {
-  const c = Math.min(2.2, w / 4, d / 4);
-  const style = i % 4;
-  if (style === 0) return [[x, z], [x + w, z], [x + w, z + d], [x, z + d]];
-  if (style === 1) {
-    return [[x + c, z], [x + w - c, z], [x + w, z + c], [x + w, z + d - c], [x + w - c, z + d], [x + c, z + d], [x, z + d - c], [x, z + c]];
-  }
-  if (style === 2) {
-    const pts: Pt[] = [];
-    const arc = (ax: number, az: number, a0: number) => {
-      for (let k = 0; k <= 6; k++) {
-        const a = a0 + (k / 6) * (Math.PI / 2);
-        pts.push([ax + Math.cos(a) * c, az + Math.sin(a) * c]);
-      }
-    };
-    arc(x + w - c, z + c, -Math.PI / 2);
-    arc(x + w - c, z + d - c, 0);
-    arc(x + c, z + d - c, Math.PI / 2);
-    arc(x + c, z + c, Math.PI);
-    return pts;
-  }
-  const n = c * 0.7; // notched: a small square bite out of each corner
-  return [
-    [x + n, z], [x + w - n, z], [x + w - n, z + n], [x + w, z + n], [x + w, z + d - n], [x + w - n, z + d - n],
-    [x + w - n, z + d], [x + n, z + d], [x + n, z + d - n], [x, z + d - n], [x, z + n], [x + n, z + n],
-  ];
 }
 
 /** A screen-space label: always the same size on screen, placed so labels never overlap. */
@@ -196,11 +112,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
     const cx = map.width / 2;
     const cz = map.depth / 2;
     const span = Math.max(map.width, map.depth, 20);
-    // a large globe, so the map is a gentle dome (about 45 degrees across) that fills the screen
-    const R = span / 0.8;
-    const globeCentre = new THREE.Vector3(cx, -R, cz);
-    // the camera always looks at, and turns around, the middle of the map's surface
-    const centre = new THREE.Vector3(cx, 0, cz);
+    const R = span / 2.6; // the map covers about 150 degrees of the globe
+    const centre = sphere ? new THREE.Vector3(cx, -R, cz) : new THREE.Vector3(cx, 0, cz);
     /** Flat map coordinates (x east, y up, z south) to the scene: identity, or onto the globe. */
     const W = (x: number, y: number, z: number) => {
       if (!sphere) return new THREE.Vector3(x, y, z);
@@ -214,39 +127,35 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
       );
     };
     const normalAt = (x: number, z: number) =>
-      sphere ? W(x, 0, z).sub(globeCentre).normalize() : new THREE.Vector3(0, 1, 0);
+      sphere ? W(x, 0, z).sub(centre).normalize() : new THREE.Vector3(0, 1, 0);
 
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, span * 20);
     scene.add(camera);
     const sun = new THREE.DirectionalLight("#ffffff", theme === "dark" ? 1.3 : 1.6);
     sun.position.set(-0.5, 0.8, 0.4); // relative to the camera, so the side in view is lit
     camera.add(sun);
-    // Flat: the city sits still on the ground and you fly through it. Sphere: you turn the globe.
-    let controls: { target: THREE.Vector3; update: (dt: number) => void; dispose: () => void };
-    if (sphere) {
-      const orbit = new OrbitControls(camera, renderer.domElement);
-      orbit.enableDamping = true;
-      orbit.screenSpacePanning = false;
-      controls = { target: orbit.target, update: () => orbit.update(), dispose: () => orbit.dispose() };
-    } else {
-      controls = new FlyNav(camera, renderer.domElement);
-    }
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = sphere ? Math.PI : Math.PI * 0.47;
+    controls.screenSpacePanning = false;
 
-    const homeDir = new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(50)), Math.cos(THREE.MathUtils.degToRad(50)));
+    const homeDir = sphere
+      ? new THREE.Vector3(0, 0.94, 0.34).normalize()
+      : new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(50)), Math.cos(THREE.MathUtils.degToRad(50)));
     // Nearest distance at which the whole map (plus a margin) fits inside the canvas, found by
     // bisection on a scratch camera; perspective makes the near edge larger than the far one.
     const fitDistance = () => {
       const cam = camera.clone();
       cam.aspect = el.clientWidth / Math.max(el.clientHeight, 1);
-      // points around the edge of the map, bent onto the globe in sphere view
-      const m = 1.5;
-      const corners: THREE.Vector3[] = [];
-      for (let i = 0; i <= 16; i++) {
-        const t = i / 16;
-        const x = -m + t * (map.width + 2 * m);
-        const z = -m + t * (map.depth + 2 * m);
-        corners.push(W(x, 0, -m), W(x, 0, map.depth + m), W(-m, 0, z), W(map.width + m, 0, z));
+      if (sphere) {
+        const vf = THREE.MathUtils.degToRad(cam.fov) / 2;
+        const hf = Math.atan(Math.tan(vf) * cam.aspect);
+        return (R + 3) / Math.sin(Math.min(vf, hf)) * 1.02;
       }
+      const m = 1.5;
+      const corners = [
+        [-m, -m], [map.width + m, -m], [-m, map.depth + m], [map.width + m, map.depth + m],
+      ].map(([x, z]) => new THREE.Vector3(x, 0, z));
       const fits = (d: number) => {
         cam.position.copy(centre).addScaledVector(homeDir, d);
         cam.lookAt(centre);
@@ -337,15 +246,13 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
 
     if (sphere) {
       const globe = new THREE.Mesh(
-        new THREE.SphereGeometry(R + Y.ground, 192, 128),
+        new THREE.SphereGeometry(R + Y.ground, 128, 96),
         new THREE.MeshLambertMaterial({ color: T.ocean }),
       );
-      globe.position.copy(globeCentre);
+      globe.position.copy(centre);
       scene.add(globe);
     } else {
-      // ground to the horizon, fading into the sky, so the city stands on land, not on a board
-      plane(cx - span * 15, cz - span * 15, span * 30, span * 30, Y.ground, new THREE.Color(T.ground));
-      scene.fog = new THREE.Fog(bg.clone(), span * 2.5, span * 9);
+      plane(-20, -20, map.width + 40, map.depth + 40, Y.ground, new THREE.Color(T.ground));
     }
     for (const s of map.streets) {
       const len = s.to - s.from;
@@ -354,19 +261,12 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
       else plane(s.at - s.width / 2, s.from, s.width, len, Y.street, color);
     }
     const outlines: THREE.Object3D[] = [];
-    // Each district is a raised terrace, and its corners have their own cut, so districts
-    // differ by shape as well as by colour.
-    map.districts.forEach((d, i) => {
-      const outline = districtOutline(d.x, d.z, d.w, d.d, i);
-      const shape = new THREE.Shape(outline.map(([x, z]) => new THREE.Vector2(x, z)));
-      const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.4, bevelEnabled: false }).rotateX(Math.PI / 2);
-      const plate = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: fade(d.color, T.plateFade) }));
-      plate.position.y = Y.plate;
+    for (const d of map.districts) {
+      const plate = plane(d.x, d.z, d.w, d.d, Y.plate, fade(d.color, T.plateFade));
       plate.userData = { select: { kind: "district", id: d.id } };
-      world.add(plate);
       pickable.push(plate);
-      outlines.push(line([...outline, outline[0]], Y.plate + 0.005, new THREE.Color(d.color), 2));
-    });
+      outlines.push(line(rect(d.x, d.z, d.w, d.d), Y.plate + 0.005, new THREE.Color(d.color), 2));
+    }
     const ext = map.cities.filter((c) => c.external);
     if (ext.length) {
       const minX = Math.min(...ext.map((c) => c.x));
@@ -379,6 +279,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
     }
 
     const buildingMesh = new Map<string, THREE.Mesh>();
+    const unitBox = new THREE.BoxGeometry(1, 1, 1);
     const cityLabels: { city: City; at: [number, number] }[] = [];
     for (const c of map.cities) {
       const plot = plane(c.x, c.z, c.w, c.d, Y.plot, fade(c.external ? "#7b8794" : c.color, T.plotFade));
@@ -397,13 +298,13 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
       }
       for (const b of c.buildings) {
         const mat = new THREE.MeshLambertMaterial({ color: c.external ? T.externalBuilding : c.color, transparent: true });
-        const parts = buildingParts(b, mat);
-        for (const m of parts) {
-          m.userData = { select: { kind: "node", id: b.id }, base: mat.color.clone() };
-          world.add(m);
-          pickable.push(m);
-        }
-        buildingMesh.set(b.id, parts[0]);
+        const m = new THREE.Mesh(unitBox, mat);
+        m.scale.set(b.w, b.h, b.d);
+        m.position.set(b.x, Y.base + b.h / 2, b.z);
+        m.userData = { select: { kind: "node", id: b.id }, base: mat.color.clone() };
+        world.add(m);
+        pickable.push(m);
+        buildingMesh.set(b.id, m);
       }
     }
 
@@ -440,7 +341,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
     const maxCount = Math.max(1, ...map.roads.map((r) => r.edges.length));
     const roadPx = (r: Road) => 1 + (2.6 * Math.log2(1 + r.edges.length)) / Math.log2(1 + maxCount);
     for (const r of map.roads) {
-      let color = new THREE.Color(r.kind === "imports" ? "#9187b8" : r.color);
+      let color = new THREE.Color(r.kind === "imports" ? "#a78bfa" : r.color);
       if (r.likely) color = color.lerp(bg, 0.45);
       const l = line(r.points, Y.road, color, roadPx(r));
       l.userData = { select: { kind: "road", id: r.id } };
@@ -473,7 +374,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
       if (!lab) {
         const b = map.buildingById.get(id);
         if (!b) return null;
-        lab = makeLab(b.name, "bldg", b.x, Y.base + b.h + 0.6, b.z, 0);
+        lab = makeLab(b.name, "bldg", b.x, Y.base + b.h + 0.2, b.z, 0);
         buildingLabs.set(id, lab);
       }
       return lab;
@@ -854,7 +755,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
       }
       // dashes run from caller to callee
       for (const m of flowMats) m.dashOffset -= dt * 3;
-      controls.update(dt);
+      controls.update();
       renderer.render(scene, camera);
       layoutLabels();
     };

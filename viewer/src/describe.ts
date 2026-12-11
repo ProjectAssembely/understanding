@@ -45,11 +45,6 @@ function callsAcross(index: Index, own: Set<string>) {
   return { out, inn };
 }
 
-/** A module's short name on the map, or an outside library's name. */
-function placeName(map: CityMap, id: string): string {
-  return map.cityById.get(id)?.label ?? (id.startsWith("ext:") ? `${id.slice(4)} (library)` : id);
-}
-
 export function describeSystem(index: Index, map: CityMap): string {
   const districts = map.districts;
   const inCount = new Map<string, number>();
@@ -106,14 +101,14 @@ export function describeNode(index: Index, map: CityMap, id: string): string {
     const popular = top(tally(inn, (e) => e.target));
     if (popular.length) s += ` Most used from outside: ${list(popular.map(name))}.`;
     const to = top(tally(out, (e) => map.cityOf.get(e.target)));
-    if (to.length) s += ` It mostly calls ${list(to.map((c) => placeName(map, c)))}.`;
+    if (to.length) s += ` It mostly calls ${list(to.map((c) => map.cityById.get(c)?.label ?? c))}.`;
   } else if (node.kind === "class") {
     const methods = (index.children.get(id) ?? []).filter((k) => index.byId.get(k)?.kind === "function");
     s += `A class with ${plural(methods.length, "method")}.`;
     const popular = top(tally(inn, (e) => e.target));
     if (popular.length) s += ` Its most used methods are ${list(popular.map(name))}.`;
     const users = top(tally(inn, (e) => map.cityOf.get(e.source)));
-    if (users.length) s += ` Used from ${list(users.map((c) => placeName(map, c)))}.`;
+    if (users.length) s += ` Used from ${list(users.map((c) => map.cityById.get(c)?.label ?? c))}.`;
   } else {
     const parent = node.parent ? index.byId.get(node.parent) : undefined;
     s += parent?.kind === "class" ? `A method of ${parent.name}.` : `A function in ${cityName(id)}.`;
@@ -183,6 +178,5 @@ export function topicGroups(items: { id: string; name: string }[]): [string, str
     const k = best ?? "other";
     groups.set(k, [...(groups.get(k) ?? []), i.id]);
   }
-  if (groups.size === 1) return [["", items.map((i) => i.id)]];
   return [...groups].sort((a, b) => (a[0] === "other" ? 1 : b[0] === "other" ? -1 : b[1].length - a[1].length));
 }
