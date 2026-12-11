@@ -2,7 +2,6 @@ import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
-import { applyWalnut } from "./walnut";
 import nunito from "@fontsource-variable/nunito/files/nunito-latin-wght-normal.woff2?url";
 import fraunces from "@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2?url";
 import federo from "@fontsource/federo/files/federo-latin-400-normal.woff2?url";
@@ -26,7 +25,6 @@ for (const [family, url, weight] of [
 }
 import type { Analysis } from "./types";
 
-applyWalnut();
 
 function readEmbedded(): Analysis | null {
   const el = document.getElementById("understanding-data");

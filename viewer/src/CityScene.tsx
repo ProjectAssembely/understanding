@@ -526,6 +526,13 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       return m;
     };
 
+    /** Make a flat piece see-through glass (the day map has no land). */
+    const see = (m: THREE.Mesh, opacity: number) => {
+      const mat = m.material as THREE.MeshBasicMaterial;
+      mat.transparent = true;
+      mat.opacity = opacity;
+      mat.depthWrite = false;
+    };
     if (sphere) {
       const globe = new THREE.Mesh(
         new THREE.SphereGeometry(R + Y.ground, 128, 96),
@@ -536,14 +543,15 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       globe.position.copy(centre);
       scene.add(globe);
     } else {
-      plane(-20, -20, map.width + 40, map.depth + 40, Y.ground, new THREE.Color(T.ground));
+      const board = plane(-20, -20, map.width + 40, map.depth + 40, Y.ground, new THREE.Color(T.ground));
+      if (T.glassBoard) see(board, 0.35);
     }
     for (const s of map.streets) {
       const len = s.to - s.from;
       const color = new THREE.Color(s.highway ? T.highway : T.street);
       // on the day globe the streets are left out: the glass shows between the districts, and
       // the roads (the links) run over it on their own
-      if (sphere && !T.station) continue;
+      if (T.glassBoard) continue;
       if (s.axis === "h") plane(s.from, s.at - s.width / 2, len, s.width, Y.street, color);
       else plane(s.at - s.width / 2, s.from, s.width, len, Y.street, color);
       if (T.station && s.highway) {
@@ -555,6 +563,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const outlines: THREE.Object3D[] = [];
     for (const d of map.districts) {
       const plate = plane(d.x, d.z, d.w, d.d, Y.plate, new THREE.Color(T.grass).lerp(new THREE.Color(d.color), T.plateTint));
+      if (T.glassBoard) see(plate, 0.5);
       plate.userData = { select: { kind: "district", id: d.id } };
       pickable.push(plate);
       outlines.push(line(rect(d.x, d.z, d.w, d.d), Y.plate + 0.005, new THREE.Color(d.color), 2));

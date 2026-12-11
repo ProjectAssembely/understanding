@@ -469,21 +469,12 @@ html[data-theme="light"] {
 .usage.high { color: #fff; background: #a86f1e; }
 .bd-capped { margin: 0 18px 10px; padding: 9px 12px; border-radius: 9px; background: color-mix(in srgb, #c98b2b 18%, var(--panel-solid)); border: 1px solid color-mix(in srgb, #c98b2b 45%, transparent); font-size: 14px; }
 
-/* light mode side panels: dark walnut (painted in walnut.ts), with light writing on it */
+/* light mode side panels: a plain cream, slightly see-through like the dark mode panels */
 html[data-theme="light"] .nav, html[data-theme="light"] .details {
-  --panel: #3b2417; --panel-solid: #3b2417; --panel2: rgb(255 236 210 / 0.08); --line: rgb(255 228 196 / 0.16);
-  --text: #f4ead9; --muted: #dccab0; --faint: #b49c80; --accent: #e7b25e; --input: rgb(255 240 220 / 0.1);
-  --hover: rgb(255 228 196 / 0.1); --code: rgb(18 10 5 / 0.5); --on: rgb(231 178 94 / 0.22);
-  --seg-bg: rgb(255 228 196 / 0.1); --seg-on: rgb(255 228 196 / 0.2);
-  --tk-kw: #d4b0e6; --tk-str: #b5d49e; --tk-com: #a8957f; --tk-num: #e6b385; --tk-dec: #dcc17a; --tk-def: #a6cbe8; --tk-bi: #95cfd8; --tk-self: #e0b0a8; --tk-op: #cbbba6;
-  background: var(--walnut, none) 0 0 / 520px auto repeat, #3b2417;
-  backdrop-filter: none; -webkit-backdrop-filter: none;
-  color: var(--text);
-  box-shadow: 0 0 0 1px rgb(30 16 8 / 0.5), 0 6px 18px rgb(30 16 8 / 0.35);
+  --panel: rgb(247 240 227 / 0.84); --panel-solid: #f4ecdd; --panel2: rgb(255 251 243 / 0.6);
+  background: var(--panel);
 }
-html[data-theme="light"] .details .keybar { background: rgb(30 17 10 / 0.72); }
-html[data-theme="light"] .nav input, html[data-theme="light"] .details input { color: var(--text); background: var(--input); border-color: var(--line); }
-html[data-theme="light"] .nav input::placeholder, html[data-theme="light"] .details input::placeholder { color: var(--faint); }
+html[data-theme="light"] { --wood-grain: linear-gradient(transparent, transparent); }
 
 /* Calls and Used by fold shut; each new building starts with them closed */
 .fold { margin: 2px 0; }
@@ -621,6 +612,4 @@ html[data-theme="light"] .flow { --fl-out: #3f6a7f; --fl-back: #8a4b2a; }
 .fx-item { font-size: 13px; padding: 1px 8px; border-radius: 999px; background: var(--hover); }
 .layers .layer.findings.on { background: linear-gradient(180deg, #e0443a, #b8302a); border-color: rgb(120 20 20 / 0.5); color: #fff; }
 .layers .layer .tcount { margin-left: 4px; }
-/* the bare Imports / Libraries / Findings words sit on dark green grass by day: write them light */
-html[data-theme="light"] .layers .layer:not(.on) { color: #f3ead8; text-shadow: 0 1px 3px rgb(0 0 0 / 0.6); }
-html[data-theme="light"] .layers .layer:not(.on):hover { color: #ffd98a; }
+
