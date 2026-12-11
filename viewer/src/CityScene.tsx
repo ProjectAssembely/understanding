@@ -5,7 +5,7 @@ import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { TessellateModifier } from "three/examples/jsm/modifiers/TessellateModifier.js";
-import { callPath, type City, type CityMap, type Pt, type Road } from "./city";
+import { CELL, callPath, type City, type CityMap, type Pt, type Road } from "./city";
 import type { Index } from "./model";
 import { THEMES, type Shape, type ThemeName } from "./theme";
 
@@ -30,12 +30,28 @@ interface Props {
 // gaps stay apart at any zoom and nothing flickers
 const Y = { ground: -0.03, plate: 0, street: 0.01, plot: 0.03, road: 0.05, block: 0.06, text: 0.075, base: 0.08, flow: 0.18 };
 
+/** A vertical gradient for the sky, drawn behind everything. */
+function skyTexture(top: string, horizon: string) {
+  const c = document.createElement("canvas");
+  c.width = 2;
+  c.height = 256;
+  const g = c.getContext("2d")!;
+  const grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, top);
+  grad.addColorStop(1, horizon);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 2, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /** Text painted flat on the ground, so it scales with the map and never piles up. */
 function groundText(text: string, maxW: number, maxH: number, color: string, weight = 600) {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d")!;
   let px = 96;
-  const font = () => `${weight} ${px}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  const font = () => `${weight} ${px}px "Nunito Variable", Nunito, ui-rounded, system-ui, sans-serif`;
   ctx.font = font();
   while (ctx.measureText(text).width > 2000 && px > 24) {
     px -= 8;
@@ -66,6 +82,13 @@ function groundText(text: string, maxW: number, maxH: number, color: string, wei
   return mesh;
 }
 
+/** One material of a building, with the colour it goes back to. */
+interface Part {
+  mat: THREE.MeshLambertMaterial;
+  base: THREE.Color;
+  ground: boolean;
+}
+
 /** A screen-space label: always the same size on screen, placed so labels never overlap. */
 interface Lab {
   el: HTMLDivElement;
@@ -92,8 +115,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
     const el = box.current!;
     const T = THEMES[theme];
     const sphere = shape === "sphere";
-    const bg = new THREE.Color(T.background);
-    const fade = (hex: string, k: number) => new THREE.Color(hex).lerp(bg, k);
+    const bg = new THREE.Color(T.ground); // what dimmed things fade toward
     const ink = (hex: string) =>
       theme === "dark" ? new THREE.Color(hex).lerp(new THREE.Color("#ffffff"), 0.3) : new THREE.Color(hex).multiplyScalar(0.5);
 
@@ -105,7 +127,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
     el.appendChild(layer);
 
     const scene = new THREE.Scene();
-    scene.background = bg.clone();
+    scene.background = skyTexture(T.skyTop, T.skyHorizon);
     scene.add(new THREE.HemisphereLight("#ffffff", theme === "dark" ? "#1e293b" : "#b8c2cc", theme === "dark" ? 1.7 : 2.2));
 
     // ---- geometry of the ground: flat board or a globe ----------------------------------------
@@ -136,12 +158,16 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
     camera.add(sun);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.rotateSpeed = 0.6;
+    controls.zoomSpeed = 0.8;
+    controls.zoomToCursor = !sphere; // zoom toward what is under the pointer, like a map app
     controls.maxPolarAngle = sphere ? Math.PI : Math.PI * 0.47;
     controls.screenSpacePanning = false;
 
     const homeDir = sphere
       ? new THREE.Vector3(0, 0.94, 0.34).normalize()
-      : new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(50)), Math.cos(THREE.MathUtils.degToRad(50)));
+      : new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(36)), Math.cos(THREE.MathUtils.degToRad(36)));
     // Nearest distance at which the whole map (plus a margin) fits inside the canvas, found by
     // bisection on a scratch camera; perspective makes the near edge larger than the far one.
     const fitDistance = () => {
@@ -262,7 +288,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
     }
     const outlines: THREE.Object3D[] = [];
     for (const d of map.districts) {
-      const plate = plane(d.x, d.z, d.w, d.d, Y.plate, fade(d.color, T.plateFade));
+      const plate = plane(d.x, d.z, d.w, d.d, Y.plate, new THREE.Color(T.grass).lerp(new THREE.Color(d.color), T.plateTint));
       plate.userData = { select: { kind: "district", id: d.id } };
       pickable.push(plate);
       outlines.push(line(rect(d.x, d.z, d.w, d.d), Y.plate + 0.005, new THREE.Color(d.color), 2));
@@ -278,33 +304,113 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
       world.add(name);
     }
 
-    const buildingMesh = new Map<string, THREE.Mesh>();
-    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    // Each building stands on its own green lot, with a silhouette for its kind: a glass slab
+    // for a function, a round tower for a method, a low two-step block for a test, a tapered
+    // spire for a special __method__, a small pavilion for a private _helper, a warehouse for
+    // an outside library. Frames and bands carry the module's colour.
+    const buildingParts = new Map<string, Part[]>();
+    const GEO = {
+      box: new THREE.BoxGeometry(1, 1, 1),
+      cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 24),
+      spire: new THREE.CylinderGeometry(0.22, 0.5, 1, 4, 1).rotateY(Math.PI / 4),
+      lot: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    };
     const cityLabels: { city: City; at: [number, number] }[] = [];
     for (const c of map.cities) {
-      const plot = plane(c.x, c.z, c.w, c.d, Y.plot, fade(c.external ? "#7b8794" : c.color, T.plotFade));
+      const plot = plane(c.x, c.z, c.w, c.d, Y.plot, new THREE.Color(c.external ? T.yard : T.paving));
       plot.userData = { select: { kind: "node", id: c.id } };
       pickable.push(plot);
-      outlines.push(line(rect(c.x, c.z, c.w, c.d), Y.plot + 0.005, new THREE.Color(c.external ? "#7b8794" : c.color), 1.3));
+      outlines.push(line(rect(c.x, c.z, c.w, c.d), Y.plot + 0.005, new THREE.Color(c.external ? "#8a96a3" : c.color), 2.2));
       cityLabels.push({ city: c, at: [c.x + c.w / 2, c.z] });
 
       for (const b of c.blocks) {
-        const blk = plane(b.x, b.z, b.w, b.d, Y.block, fade(c.color, T.blockFade));
+        const blk = plane(b.x, b.z, b.w, b.d, Y.block, new THREE.Color(T.plaza));
         blk.userData = { select: { kind: "node", id: b.id } };
         pickable.push(blk);
-        const bname = groundText(b.name, b.w - 0.3, 0.62, ink(c.color).getStyle(), 600);
+        outlines.push(line(rect(b.x, b.z, b.w, b.d), Y.block + 0.005, new THREE.Color(c.color), 1.4));
+        const bname = groundText(b.name, b.w - 0.3, 0.62, ink(c.color).getStyle(), 700);
         bname.position.set(b.x + b.w / 2, Y.text + 0.005, b.z + 0.42);
         world.add(bname);
       }
       for (const b of c.buildings) {
-        const mat = new THREE.MeshLambertMaterial({ color: c.external ? T.externalBuilding : c.color, transparent: true });
-        const m = new THREE.Mesh(unitBox, mat);
-        m.scale.set(b.w, b.h, b.d);
-        m.position.set(b.x, Y.base + b.h / 2, b.z);
-        m.userData = { select: { kind: "node", id: b.id }, base: mat.color.clone() };
-        world.add(m);
-        pickable.push(m);
-        buildingMesh.set(b.id, m);
+        const parts: Part[] = [];
+        const add = (geo: THREE.BufferGeometry, color: string | THREE.Color, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+          const mat = new THREE.MeshLambertMaterial({ color, transparent: true });
+          const m = new THREE.Mesh(geo, mat);
+          m.scale.set(sx, sy, sz);
+          m.position.set(x, y, z);
+          m.userData = { select: { kind: "node", id: b.id } };
+          world.add(m);
+          pickable.push(m);
+          parts.push({ mat, base: mat.color.clone(), ground: geo === GEO.lot });
+        };
+        const node = index.byId.get(b.id);
+        const name = node?.name ?? b.name;
+        const kind = c.external
+          ? "warehouse"
+          : /^test/i.test(name)
+            ? "test"
+            : /^__.*__$/.test(name)
+              ? "spire"
+              : name.startsWith("_")
+                ? "pavilion"
+                : b.kind === "method"
+                  ? "round"
+                  : "slab";
+        const lot = CELL * 0.86;
+        add(GEO.lot, c.external ? T.yard : T.lot, b.x, Y.block + 0.01, b.z, lot, 1, lot);
+        const f = b.w * 0.82; // footprint
+        const h = b.h;
+        const y0 = Y.base;
+        const frame = c.external ? "#9aa5b1" : c.color;
+        const glassC = new THREE.Color(T.glass).lerp(new THREE.Color(c.color), 0.12);
+        const roof = (x: number, y: number, z: number, w: number, d: number, round = false) =>
+          add(round ? GEO.cyl : GEO.box, T.roof, x, y + 0.04, z, w, 0.08, d);
+        switch (kind) {
+          case "slab": {
+            add(GEO.box, glassC, b.x, y0 + h / 2, b.z, f * 0.86, h, f * 0.86);
+            for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+              add(GEO.box, frame, b.x + (dx * f) / 2.25, y0 + h / 2, b.z + (dz * f) / 2.25, f * 0.13, h, f * 0.13);
+            }
+            add(GEO.box, frame, b.x, y0 + h + 0.05, b.z, f * 0.98, 0.1, f * 0.98);
+            roof(b.x, y0 + h + 0.06, b.z, f * 0.8, f * 0.8);
+            break;
+          }
+          case "round": {
+            add(GEO.cyl, glassC, b.x, y0 + h / 2, b.z, f, h, f);
+            const bands = Math.max(1, Math.floor(h / 1.6));
+            for (let i = 1; i <= bands; i++) add(GEO.cyl, frame, b.x, y0 + (h * i) / (bands + 1), b.z, f * 1.06, 0.12, f * 1.06);
+            add(GEO.cyl, frame, b.x, y0 + h + 0.05, b.z, f * 1.04, 0.1, f * 1.04);
+            roof(b.x, y0 + h + 0.06, b.z, f * 0.86, f * 0.86, true);
+            break;
+          }
+          case "test": {
+            const h1 = Math.max(0.35, h * 0.45);
+            add(GEO.box, frame, b.x, y0 + h1 / 2, b.z, f, h1, f);
+            add(GEO.box, glassC, b.x, y0 + h1 + (h - h1) / 2, b.z, f * 0.62, Math.max(0.2, h - h1), f * 0.62);
+            roof(b.x, y0 + h1, b.z, f * 0.96, f * 0.96);
+            roof(b.x, y0 + Math.max(h, h1 + 0.2), b.z, f * 0.56, f * 0.56);
+            break;
+          }
+          case "spire": {
+            add(GEO.box, frame, b.x, y0 + 0.2, b.z, f, 0.4, f);
+            add(GEO.spire, glassC, b.x, y0 + 0.4 + h / 2, b.z, f * 1.25, h, f * 1.25);
+            add(GEO.box, frame, b.x, y0 + 0.45 + h, b.z, f * 0.42, 0.12, f * 0.42);
+            break;
+          }
+          case "pavilion": {
+            const ph = Math.min(h, 0.9);
+            add(GEO.cyl, glassC, b.x, y0 + ph / 2, b.z, f * 0.75, ph, f * 0.75);
+            add(GEO.cyl, frame, b.x, y0 + ph + 0.06, b.z, f * 0.95, 0.12, f * 0.95);
+            roof(b.x, y0 + ph + 0.08, b.z, f * 0.7, f * 0.7, true);
+            break;
+          }
+          default: {
+            add(GEO.box, T.externalBuilding, b.x, y0 + h / 2, b.z, f, h, f * 0.8);
+            add(GEO.box, frame, b.x, y0 + h + 0.06, b.z, f * 1.02, 0.12, f * 0.82);
+          }
+        }
+        buildingParts.set(b.id, parts);
       }
     }
 
@@ -477,23 +583,26 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
       currentSelection = s;
       clearGroup(highlight);
       for (const l of buildingLabs.values()) l.on = false;
-      for (const m of buildingMesh.values()) {
-        const mat = m.material as THREE.MeshLambertMaterial;
-        mat.color.copy(m.userData.base);
-        mat.emissive.set("#000000");
-        mat.opacity = 1;
-        mat.depthWrite = true;
+      for (const parts of buildingParts.values()) {
+        for (const { mat, base } of parts) {
+          mat.color.copy(base);
+          mat.emissive.set("#000000");
+          mat.opacity = 1;
+          mat.depthWrite = true;
+        }
       }
       const glass = (keep: Set<string>) => {
-        for (const [id, m] of buildingMesh) {
+        for (const [id, parts] of buildingParts) {
           if (keep.has(id)) continue;
-          const mat = m.material as THREE.MeshLambertMaterial;
-          mat.opacity = 0.16;
-          mat.depthWrite = false;
+          for (const { mat, ground } of parts) {
+            if (ground) continue; // lots stay, so the city keeps its shape
+            mat.opacity = 0.3;
+            mat.depthWrite = false;
+          }
         }
       };
       const glow = (ids: Iterable<string>) => {
-        for (const id of ids) buildingMesh.get(id) && (buildingMesh.get(id)!.material as THREE.MeshLambertMaterial).emissive.copy(SELF).multiplyScalar(0.35);
+        for (const id of ids) for (const { mat } of buildingParts.get(id) ?? []) mat.emissive.copy(SELF).multiplyScalar(0.35);
       };
       if (!s) {
         setRoads(null);
@@ -599,7 +708,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
     };
 
     // ---- camera flights ------------------------------------------------------------------------
-    let flight: { from: THREE.Vector3; to: THREE.Vector3; camFrom: THREE.Vector3; camTo: THREE.Vector3; t: number } | null = null;
+    let flight: { from: THREE.Vector3; to: THREE.Vector3; camFrom: THREE.Vector3; camTo: THREE.Vector3; t: number; secs: number } | null = null;
     const flyTo = (to: string) => {
       let target = centre.clone();
       let dist = fitDistance();
@@ -636,7 +745,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
         const up = normalAt(at[0], at[1]);
         const cur = camera.position.clone().sub(controls.target).normalize();
         // keep the current heading, but look down at least ~60 degrees
-        dir = cur.addScaledVector(up, -cur.dot(up)).multiplyScalar(0.5).addScaledVector(up, 0.85).normalize();
+        dir = cur.addScaledVector(up, -cur.dot(up)).multiplyScalar(0.8).addScaledVector(up, 0.6).normalize();
       }
       flight = {
         from: controls.target.clone(),
@@ -644,6 +753,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
         camFrom: camera.position.clone(),
         camTo: target.clone().addScaledVector(dir, dist),
         t: 0,
+        // longer trips take a little longer, so the camera never lurches
+        secs: THREE.MathUtils.clamp(0.7 + controls.target.distanceTo(target) / (span * 1.5), 0.7, 1.6),
       };
     };
     api.current = { setSelection, fly: flyTo };
@@ -664,7 +775,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
       const hit = ray.intersectObjects(pickable, false)[0];
       const sel = (hit?.object.userData.select as Selection) ?? null;
       // buildings and class blocks win; on open ground a road under the pointer wins
-      if (sel?.kind === "node" && (buildingMesh.has(sel.id) || !map.cityById.has(sel.id))) return sel;
+      if (sel?.kind === "node" && (buildingParts.has(sel.id) || !map.cityById.has(sel.id))) return sel;
       const road = ray.intersectObjects(roadList, false)[0];
       return (road?.object.userData.select as Selection) ?? sel;
     };
@@ -747,10 +858,17 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (flight) {
-        flight.t = Math.min(1, flight.t + 0.06);
-        const k = 1 - (1 - flight.t) ** 3;
+        flight.t = Math.min(1, flight.t + dt / flight.secs);
+        const t = flight.t;
+        const k = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2; // ease in and out
         controls.target.lerpVectors(flight.from, flight.to, k);
-        camera.position.lerpVectors(flight.camFrom, flight.camTo, k);
+        // move the camera's offset from the target along an arc (direction and distance
+        // separately), so it glides over the city instead of cutting through it
+        const a = flight.camFrom.clone().sub(flight.from);
+        const b = flight.camTo.clone().sub(flight.to);
+        const len = THREE.MathUtils.lerp(a.length(), b.length(), k);
+        const dir = a.normalize().lerp(b.normalize(), k).normalize();
+        camera.position.copy(controls.target).addScaledVector(dir, len);
         if (flight.t >= 1) flight = null;
       }
       // dashes run from caller to callee

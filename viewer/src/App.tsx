@@ -67,14 +67,14 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [selection, setSelection] = useState<Selection>(null);
   const [fly, setFly] = useState<{ to: string; n: number } | null>(null);
   const [query, setQuery] = useState("");
-  const [theme, setTheme] = useState<ThemeName>(() => (saved("understanding.theme", "dark") === "light" ? "light" : "dark"));
+  const [theme, setTheme] = useState<ThemeName>(() => (saved("understanding.look", "light") === "dark" ? "dark" : "light"));
   const [shape, setShape] = useState<Shape>(() => (saved("understanding.shape", "flat") === "sphere" ? "sphere" : "flat"));
   const [navOpen, setNavOpen] = useState(() => saved("understanding.nav", "open") === "open");
   const { bar, awake, wake, poke } = useSleepyBar();
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    save("understanding.theme", theme);
+    save("understanding.look", theme);
   }, [theme]);
   useEffect(() => {
     save("understanding.shape", shape);

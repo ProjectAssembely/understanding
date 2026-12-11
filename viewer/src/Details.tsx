@@ -157,7 +157,8 @@ export function Legend({ theme }: { theme: ThemeName }) {
         <li><span className="sw ring" style={{ ["--c" as string]: "#a78bfa" }} /> district: a top-level package, outlined plate</li>
         <li><span className="sw square" style={{ ["--c" as string]: "#4e79a7" }} /> city: one module; its roads carry its colour</li>
         <li><span className="sw dot" style={{ ["--c" as string]: KIND_COLOR.class }} /> class: a walled block of method buildings</li>
-        <li><span className="sw dot" style={{ ["--c" as string]: KIND_COLOR.function }} /> function: a building, taller when it takes part in more calls</li>
+        <li><span className="sw dot" style={{ ["--c" as string]: KIND_COLOR.function }} /> function: a building on its own green lot, taller when it takes part in more calls</li>
+        <li className="shapes">Buildings by shape: <b>square glass tower</b> function · <b>round tower</b> method · <b>low two-step block</b> test · <b>tapered spire</b> special __method__ · <b>small pavilion</b> private _helper · <b>grey warehouse</b> outside library. Frames and bands carry the module's colour.</li>
         <li><span className="faded">faded road</span>: only <i>likely</i> calls (the analyzer could not prove them)</li>
       </ul>
     </details>
