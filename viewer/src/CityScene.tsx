@@ -310,51 +310,41 @@ function groundText(text: string, maxW: number, maxH: number, color: string, wei
   return mesh;
 }
 
-// 5x7 block letters for the name in the sky: each "#" is one square block
-const BLOCKS: Record<string, string[]> = {
-  A: [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-  D: ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
-  E: ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
-  G: [".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".###."],
-  I: ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "#####"],
-  N: ["#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#"],
-  R: ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
-  S: [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
-  T: ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
-  U: ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-};
-
-/** A word in big see-through block letters, for the sky: only seen when you look up. */
-function blockWord(word: string, color: string, opacity: number) {
-  const cell = 28;
-  const gap = 3;
-  const letters = [...word.toUpperCase()].map((ch) => BLOCKS[ch] ?? BLOCKS.I);
-  const cols = letters.length * 6 - 1;
+/** The name in the sky: one soft, rounded word, very faint, only seen when you look up. The
+ *  person's own Qurova is used when installed; the page bundles Comfortaa Bold (OFL), the
+ *  closest open look. Drawn again once the font has loaded. */
+const SKY_FONT = '700 160px "Qurova", "Qurova Bold", "Comfortaa", "Nunito Variable", sans-serif';
+function skyTitle(word: string, color: string, opacity: number) {
   const canvas = document.createElement("canvas");
-  canvas.width = cols * cell + 8;
-  canvas.height = 7 * cell + 8;
   const ctx = canvas.getContext("2d")!;
-  letters.forEach((rows, li) => {
-    rows.forEach((row, y) =>
-      [...row].forEach((c, x) => {
-        if (c !== "#") return;
-        const px = 4 + (li * 6 + x) * cell;
-        const py = 4 + y * cell;
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 1;
-        ctx.fillRect(px + gap / 2, py + gap / 2, cell - gap, cell - gap);
-        // a lighter top edge, so each block reads as a block and not a pixel
-        ctx.globalAlpha = 0.5;
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(px + gap / 2, py + gap / 2, cell - gap, Math.max(2, cell * 0.12));
-      }),
-    );
-  });
+  const draw = () => {
+    ctx.font = SKY_FONT;
+    const w = Math.ceil(ctx.measureText(word).width) + 80;
+    canvas.width = w;
+    canvas.height = 240;
+    ctx.font = SKY_FONT;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    // a soft glow first, so the letters melt into the sky instead of sitting on it
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 28;
+    ctx.fillStyle = color;
+    ctx.fillText(word, w / 2, 124);
+  };
+  draw();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity, depthTest: false, depthWrite: false, fog: false });
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, canvas.height / canvas.width), mat);
+  mesh.userData.full = opacity;
+  const redraw = () => {
+    draw();
+    mesh.geometry.dispose();
+    mesh.geometry = new THREE.PlaneGeometry(1, canvas.height / canvas.width);
+    tex.needsUpdate = true;
+  };
+  document.fonts?.load(SKY_FONT, word).then(redraw).catch(() => undefined);
   mesh.frustumCulled = false;
   mesh.renderOrder = -900; // in front of the sky, behind everything on the map
   return mesh;
@@ -457,7 +447,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const sky = skyMesh(T.skyTop, T.skyHorizon, !T.station);
     scene.add(sky.mesh);
     // the tool's name, high in the sky: out of sight until you tilt the view right up
-    const skyWord = blockWord("Understanding", theme === "dark" ? "#c9d6e6" : "#ffffff", theme === "dark" ? 0.22 : 0.42);
+    const skyWord = skyTitle("Understanding", theme === "dark" ? "#c9d6e6" : "#ffffff", theme === "dark" ? 0.13 : 0.24);
+    let skyYaw: number | null = null;
     scene.add(skyWord);
     const skyFwd = new THREE.Vector3();
     scene.add(new THREE.HemisphereLight("#fffaf0", theme === "dark" ? "#2a2620" : "#b9b4a6", theme === "dark" ? 1.6 : 1.85));
@@ -1528,17 +1519,29 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       if (!T.station) sky.drift.value = (sky.drift.value + dt * 0.0025) % 1;
       if (stars) stars.position.copy(camera.position);
       {
-        // keep the word ahead of the camera, far off and about 11 degrees above the horizon
+        // the word hangs at infinity, high in the sky, so moving or tilting the camera never
+        // drags it along: it only drifts round, very slowly, to stay roughly ahead, and fades in
+        // as you look up
         camera.getWorldDirection(skyFwd);
-        skyFwd.y = 0;
-        if (skyFwd.lengthSq() < 1e-6) skyFwd.set(0, 0, -1);
-        skyFwd.normalize();
+        const pitch = Math.asin(THREE.MathUtils.clamp(skyFwd.y, -1, 1));
+        const yaw = Math.atan2(skyFwd.x, skyFwd.z);
+        if (skyYaw === null) skyYaw = yaw;
+        let dy = yaw - skyYaw;
+        dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        skyYaw += dy * Math.min(1, dt * 0.15);
         const D = span * 6;
-        skyWord.position.copy(camera.position).addScaledVector(skyFwd, D);
-        skyWord.position.y = camera.position.y + D * Math.tan(THREE.MathUtils.degToRad(9.5));
-        const width = D * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * 0.55;
+        const el = THREE.MathUtils.degToRad(10);
+        skyWord.position.set(
+          camera.position.x + D * Math.cos(el) * Math.sin(skyYaw),
+          camera.position.y + D * Math.sin(el),
+          camera.position.z + D * Math.cos(el) * Math.cos(skyYaw),
+        );
+        const width = D * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * 0.5;
         skyWord.scale.set(width, width, 1);
-        skyWord.lookAt(camera.position.x, skyWord.position.y, camera.position.z);
+        skyWord.lookAt(camera.position);
+        // invisible while you look at the map, fully there (still faint) once you look up
+        const k = THREE.MathUtils.smoothstep(pitch, THREE.MathUtils.degToRad(-22), THREE.MathUtils.degToRad(-6));
+        (skyWord.material as THREE.MeshBasicMaterial).opacity = (skyWord.userData.full as number) * k;
       }
       controls.update();
       renderer.render(scene, camera);
