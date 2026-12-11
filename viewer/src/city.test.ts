@@ -203,3 +203,17 @@ describe("simplify", () => {
     expect(simplify([[0, 0], [0, 0], [0, 1], [0, 2], [3, 2]])).toEqual([[0, 0], [0, 2], [3, 2]]);
   });
 });
+
+import { buildingStyle } from "./city";
+describe("building styles", () => {
+  it("gives each kind of code its own building", () => {
+    expect(buildingStyle("function", "load")).toBe("tower");
+    expect(buildingStyle("method", "load")).toBe("rotunda");
+    expect(buildingStyle("function", "test_load")).toBe("house");
+    expect(buildingStyle("method", "TestLoad")).toBe("house");
+    expect(buildingStyle("method", "__init__")).toBe("kiosk");
+    expect(buildingStyle("function", "_helper")).toBe("shed");
+    expect(buildingStyle("class", "Empty")).toBe("dome");
+    expect(buildingStyle("external", "get")).toBe("warehouse");
+  });
+});
