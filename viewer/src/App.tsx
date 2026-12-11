@@ -4,6 +4,7 @@ import { CityScene, type Selection } from "./CityScene";
 import { MiniMap } from "./MiniMap";
 import { TrayPanel } from "./Tray";
 import { TourCard } from "./Tour";
+import { LEVELS, LevelContext, savedLevel, storeLevel, type Level } from "./level";
 import { buildTour } from "./tour";
 import { loadTray, saveTray, type TrayItem } from "./tray";
 import { Details, SystemTree, TreeSearch } from "./Details";
@@ -87,6 +88,11 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [trayOpen, setTrayOpen] = useState(false);
   // the guided tour: a stop index while it runs
   const [tourAt, setTourAt] = useState<number | null>(null);
+  const [level, setLevelState] = useState<Level>(savedLevel);
+  const setLevel = (l: Level) => {
+    setLevelState(l);
+    storeLevel(l);
+  };
   const setTray = (items: TrayItem[]) => {
     setTrayItems(items);
     saveTray(analysis.repo, items);
@@ -148,7 +154,8 @@ export function App({ analysis }: { analysis: Analysis }) {
   };
 
   return (
-    <div className="app">
+    <LevelContext.Provider value={level}>
+    <div className={`app level-${level}`}>
       <main onPointerMove={onStageMove} style={{ ["--navw" as string]: `${navOpen ? NAV_W : 0}px`, ["--detw" as string]: `${DETAILS_W}px` }}>
         <CityScene
           map={map}
@@ -213,6 +220,9 @@ export function App({ analysis }: { analysis: Analysis }) {
                 Saved <span className="tcount">{tray.length}</span>
               </button>
             )}
+            <select className="level" value={level} onChange={(e) => setLevel(e.target.value as Level)} aria-label="How much you know about code" title={LEVELS.find((l) => l.id === level)?.hint}>
+              {LEVELS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+            </select>
             <div className="seg" role="group" aria-label="Map shape">
               <button className={shape === "flat" ? "on" : ""} onClick={() => setShape("flat")}>Flat</button>
               <button className={shape === "sphere" ? "on" : ""} onClick={() => setShape("sphere")}>Sphere</button>
@@ -291,5 +301,6 @@ export function App({ analysis }: { analysis: Analysis }) {
         <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} showTrace={showTrace} traceStep={traceStep} onTraceStep={setTraceStep} tray={tray} onTrayAdd={(t) => setTray([...tray, t])} onTour={startTour} />
       </main>
     </div>
+    </LevelContext.Provider>
   );
 }

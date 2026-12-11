@@ -6,6 +6,7 @@ import { readFlow } from "./flow";
 import { FlowGraph } from "./FlowGraph";
 import { glossary } from "./glossary";
 import { kidWords } from "./kid";
+import { useLevel } from "./level";
 import { highlight, type Tok } from "./highlight";
 import { ask, isLive, NeedKey, onUsage, OverBudget, sendKey, status, type Status, type Usage } from "./live";
 import type { Index } from "./model";
@@ -102,6 +103,7 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
   // where the clicked word sits on screen: its meaning floats just above it
   const [tipAt, setTipAt] = useState<{ x: number; y: number; below: boolean } | null>(null);
   // hovering a word for a moment gives its meaning in the plainest words ("like I'm four")
+  const level = useLevel();
   const [peek, setPeek] = useState<{ w: Word; x: number; y: number; below: boolean } | null>(null);
   const peekTimer = useRef<number | undefined>(undefined);
   const unpeek = () => {
@@ -457,8 +459,17 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
               <code>{word.token}</code>
               <span>{wd.tag}</span>
             </div>
-            <div className="word-tip-text"><Rich text={wd.text} /></div>
-            <div className="word-tip-kid">Simply: {kidWords(word.token, wd.tag, node.kind)}</div>
+            {level === "beginner" ? (
+              <>
+                <div className="word-tip-text">{kidWords(word.token, wd.tag, node.kind)}</div>
+                <div className="word-tip-kid">More: <Rich text={wd.text} /></div>
+              </>
+            ) : (
+              <>
+                <div className="word-tip-text"><Rich text={wd.text} /></div>
+                <div className="word-tip-kid">Simply: {kidWords(word.token, wd.tag, node.kind)}</div>
+              </>
+            )}
           </div>,
           document.body,
         )}
