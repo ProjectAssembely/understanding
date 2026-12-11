@@ -27,11 +27,15 @@ import ast
 import builtins
 from dataclasses import dataclass, field
 
+from understanding.adapters import python_effects as fx
 from understanding.adapters.base import ParseResult, SourceFile
 from understanding.schema import (
     Confidence,
     Edge,
     EdgeKind,
+    Effect,
+    EntryKind,
+    EntryPoint,
     Evidence,
     Node,
     NodeKind,
@@ -111,6 +115,7 @@ class _Project:
         self.properties: set[str] = set()  # methods read as attributes (@property)
         # every call site and what it resolved to; read by the accuracy benchmark
         self.call_log: list[tuple[str, int, int, str, str | None]] = []
+        self.effect_keys: set[tuple] = set()
 
     # -- setup ---------------------------------------------------------------
 
@@ -145,6 +150,12 @@ class _Project:
                 _AttrTypes(self, mod).visit(mod.tree)
         for mod in self.modules.values():
             _Calls(self, mod).visit(mod.tree)
+            if mod.name.endswith("__main__") or _has_main_guard(mod.tree):
+                guard = next((n for n in mod.tree.body if _is_main_guard(n)), mod.tree)
+                ev = self.evidence(mod, guard)
+                self.result.entry_points.append(
+                    EntryPoint(mod.name, EntryKind.MAIN, "runs as a script", ev)
+                )
 
         self.result.nodes = list(self.nodes.values())
         self.result.edges = list(self.edges.values())
@@ -281,6 +292,17 @@ class _Project:
                 id=ext_id(dotted), kind=NodeKind.EXTERNAL, name=dotted, parent=ext_id(top)
             )
         return ext_id(dotted)
+
+    def add_effect(
+        self, src: str, effect: fx.Effect, api: str, ev: Evidence, extra: str = ""
+    ) -> None:
+        cat, direction, label = effect
+        key = (src, cat, direction, ev.path, ev.line)
+        if key in self.effect_keys:
+            return
+        self.effect_keys.add(key)
+        detail = f"{label}: {extra}" if extra else label
+        self.result.effects.append(Effect(src, cat, detail, ev, direction, api))
 
     def add_edge(self, src: str, dst: str, kind: EdgeKind, conf: Confidence, ev: Evidence) -> None:
         key = (src, dst, kind)
@@ -1241,20 +1263,111 @@ def _record(cls: ClassInfo, name: str, t: str | None, declared: bool) -> None:
 
 
 class _Calls(_Scoped):
+    def __init__(self, proj: _Project, mod: ModuleInfo) -> None:
+        super().__init__(proj, mod)
+        self.consumed: set[int] = set()  # value nodes already accounted for by a call
+
     def decorator(self, d: ast.expr) -> None:
         if isinstance(d, ast.Call):
             self.visit(d)
         else:  # @name applies name(func) at definition time
             self._call(d, d)
 
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        node_id = self._node_id(node.name)
+        for d in node.decorator_list:
+            entry = self._entry(d)
+            if entry:
+                kind, detail = entry
+                ev = self.proj.evidence(self.mod, d)
+                self.proj.result.entry_points.append(EntryPoint(node_id, kind, detail, ev))
+        super().visit_FunctionDef(node)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def _entry(self, d: ast.expr) -> tuple[EntryKind, str] | None:
+        """A decorator that makes a function a web route or a command-line command."""
+        func = d.func if isinstance(d, ast.Call) else d
+        if not isinstance(func, ast.Attribute | ast.Name):
+            return None
+        target = self.resolver().resolve(func)
+        name = target[0] if target else ""
+        attr = func.attr if isinstance(func, ast.Attribute) else func.id
+        if isinstance(d, ast.Call) and attr in _ROUTE_ATTRS and d.args:
+            path = d.args[0]
+            if isinstance(path, ast.Constant) and isinstance(path.value, str):
+                if path.value.startswith("/"):
+                    methods = attr.upper() if attr not in ("route", "api_route") else ""
+                    for kw in d.keywords:
+                        if kw.arg == "methods" and isinstance(kw.value, ast.List | ast.Tuple):
+                            methods = ",".join(
+                                str(e.value) for e in kw.value.elts if isinstance(e, ast.Constant)
+                            )
+                    return EntryKind.HTTP, f"{methods or 'GET'} {path.value}"
+        cli_lib = name.startswith(("ext:click.", "ext:typer.", "ext:click", "ext:typer"))
+        if attr in ("command", "group") and (cli_lib or self._imports_cli()):
+            return EntryKind.CLI, "command-line command"
+        return None
+
+    def _imports_cli(self) -> bool:
+        return any(b[1].split(".")[0] in ("click", "typer") for b in self.mod.bindings.values())
+
     def visit_Call(self, node: ast.Call) -> None:
+        func = node.func
+        while isinstance(func, ast.Attribute):
+            self.consumed.add(id(func.value))
+            func = func.value
         self._call(node.func, node)
         self.generic_visit(node)
 
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if id(node) not in self.consumed and isinstance(node.ctx, ast.Load):
+            dotted = self._dotted(node)
+            hit = fx.VALUES.get(dotted or "")
+            if hit:
+                self.proj.add_effect(
+                    self.scope[-1], hit, dotted or "", self.proj.evidence(self.mod, node)
+                )
+        self.generic_visit(node)
+
+    def visit_Subscript(self, node: ast.Subscript) -> None:
+        dotted = self._dotted(node.value)
+        if dotted == "os.environ":
+            self.consumed.add(id(node.value))
+            key = node.slice
+            name = key.value if isinstance(key, ast.Constant) and isinstance(key.value, str) else ""
+            effect = fx._ENV_OUT if isinstance(node.ctx, ast.Store | ast.Del) else fx._ENV_IN
+            ev = self.proj.evidence(self.mod, node)
+            self.proj.add_effect(self.scope[-1], effect, "os.environ", ev, name)
+        self.generic_visit(node)
+
+    def _dotted(self, expr: ast.expr) -> str | None:
+        """``os.environ`` for an expression naming an outside module attribute, else None."""
+        if isinstance(expr, ast.Name):
+            if expr.id in self.types_stack[-1] or expr.id in self.mod.defs:
+                return None
+            b = self.mod.bindings.get(expr.id)
+            if b is None:
+                return None
+            dotted = b[1] if b[0] == "module" else f"{b[1]}.{b[2]}"
+            return None if self.proj.is_internal_name(dotted) else dotted
+        if isinstance(expr, ast.Attribute):
+            base = self._dotted(expr.value)
+            return f"{base}.{expr.attr}" if base else None
+        return None
+
     def _call(self, func: ast.expr, node: ast.AST) -> None:
-        if isinstance(func, ast.Name) and func.id in BUILTINS and self._unbound(func.id):
-            return
         src = self.scope[-1]
+        if isinstance(func, ast.Name) and func.id in BUILTINS and self._unbound(func.id):
+            if isinstance(node, ast.Call):
+                ev = self.proj.evidence(self.mod, node)
+                if func.id == "open":
+                    self.proj.add_effect(
+                        src, fx.open_effect(node), "open", ev, fx.literal_arg(node) or ""
+                    )
+                elif func.id in fx.BUILTIN_CALLS:
+                    self.proj.add_effect(src, fx.BUILTIN_CALLS[func.id], func.id, ev)
+            return
         target = self.resolver().resolve(func)
         ev = self.proj.evidence(self.mod, node)
         self.proj.call_log.append(
@@ -1272,7 +1385,25 @@ class _Calls(_Scoped):
             return
         if target[0] == "builtin":  # a method of a built-in value, like print(): left out
             return
+        if target[0].startswith("ext:") and isinstance(node, ast.Call):
+            self._effect(src, target[0][4:], node, ev)
         self.proj.add_edge(src, target[0], EdgeKind.CALLS, target[1], ev)
+
+    def _effect(self, src: str, api: str, node: ast.Call, ev: Evidence) -> None:
+        if api in ("argparse.ArgumentParser.add_argument",):
+            names = [a.value for a in node.args if isinstance(a, ast.Constant)]
+            if names:
+                effect = (fx.C.INPUT, "in", "command-line option")
+                self.proj.add_effect(src, effect, api, ev, " ".join(map(str, names)))
+            return
+        if api == "argparse.ArgumentParser":
+            self.proj.result.entry_points.append(
+                EntryPoint(src, EntryKind.CLI, "command-line parser (argparse)", ev)
+            )
+            return
+        hit = fx.lookup(api)
+        if hit:
+            self.proj.add_effect(src, hit, api, ev, fx.literal_arg(node) or "")
 
     def _unbound(self, name: str) -> bool:
         return (
@@ -1281,6 +1412,24 @@ class _Calls(_Scoped):
             and name not in self.defs_stack[-1]
             and name not in self.types_stack[-1]
         )
+
+
+_ROUTE_ATTRS = frozenset(
+    {"route", "get", "post", "put", "patch", "delete", "head", "options", "websocket", "api_route"}
+)
+
+
+def _is_main_guard(stmt: ast.stmt) -> bool:
+    if not isinstance(stmt, ast.If) or not isinstance(stmt.test, ast.Compare):
+        return False
+    parts = [stmt.test.left, *stmt.test.comparators]
+    names = {p.id for p in parts if isinstance(p, ast.Name)}
+    consts = {p.value for p in parts if isinstance(p, ast.Constant)}
+    return "__name__" in names and "__main__" in consts
+
+
+def _has_main_guard(tree: ast.Module) -> bool:
+    return any(_is_main_guard(s) for s in tree.body)
 
 
 def _short(expr: str, limit: int = 120) -> str:

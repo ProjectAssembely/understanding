@@ -8,6 +8,7 @@ from pathlib import Path
 from understanding.adapters.base import LanguageAdapter, SourceFile
 from understanding.adapters.python import PythonAdapter
 from understanding.ingest.limits import Limits, Snapshot, looks_binary
+from understanding.rules import detect
 from understanding.schema import Analysis, Node, NodeKind
 
 ADAPTERS: tuple[LanguageAdapter, ...] = (PythonAdapter(),)
@@ -32,8 +33,11 @@ def analyze(snapshot: Snapshot, adapters: tuple[LanguageAdapter, ...] = ADAPTERS
             analysis.nodes.append(n)
         analysis.edges.extend(result.edges)
         analysis.effects.extend(result.effects)
+        analysis.entry_points.extend(result.entry_points)
         analysis.unresolved.extend(result.unresolved)
         analysis.errors.extend(result.errors)
+    texts = {f.path: f.content.decode("utf-8", errors="replace") for f in snapshot.files}
+    detect(analysis, texts, snapshot.binaries, snapshot.oversized)
     analysis.check()
     return analysis
 
@@ -57,6 +61,7 @@ def snapshot_from_dir(root: Path, limits: Limits = Limits()) -> Snapshot:  # noq
         size = path.stat().st_size
         if size > limits.max_file_bytes:
             snap.skipped.append(f"{rel}: larger than {limits.max_file_bytes} bytes")
+            snap.oversized.append((rel, size))
             continue
         total += size
         if total > limits.max_total_bytes:

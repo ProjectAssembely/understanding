@@ -47,6 +47,8 @@ class EffectCategory(StrEnum):
     INSTALL_HOOK = "install_hook"
     AUTORUN = "autorun"
     OBFUSCATION = "obfuscation"
+    CODE = "code"  # runs code it builds or loads at run time: exec, eval, pickle
+    INPUT = "input"  # what the user passes in: arguments, stdin, prompts
 
 
 class Severity(StrEnum):
@@ -98,6 +100,30 @@ class Effect:
     category: EffectCategory
     detail: str
     evidence: Evidence
+    direction: str = ""  # "in": data comes into the program; "out": it changes the world
+    api: str = ""  # the call or value behind it, such as "subprocess.run" or "os.environ"
+
+
+class EntryKind(StrEnum):
+    MAIN = "main"  # run as a script: `if __name__ == "__main__"`, `__main__.py`
+    SCRIPT = "script"  # a console script installed with the package
+    CLI = "cli"  # a command-line command: argparse, click, typer
+    HTTP = "http"  # a web route: Flask, FastAPI and similar
+
+
+@dataclass(frozen=True)
+class EntryPoint:
+    """A place where the program starts or where outside callers come in."""
+
+    node: str
+    kind: EntryKind
+    detail: str
+    evidence: Evidence
+
+
+class FindingKind(StrEnum):
+    SECURITY = "security"  # suspicious or malicious: painted red
+    BUG = "bug"  # a likely mistake: painted orange
 
 
 @dataclass(frozen=True)
@@ -106,6 +132,8 @@ class Finding:
     severity: Severity
     message: str
     evidence: tuple[Evidence, ...]
+    kind: FindingKind = FindingKind.SECURITY
+    node: str | None = None  # the function, class or module it is in, when it is in code
 
     def __post_init__(self) -> None:
         if not self.evidence:
@@ -128,6 +156,7 @@ class Analysis:
     nodes: list[Node] = field(default_factory=list)
     edges: list[Edge] = field(default_factory=list)
     effects: list[Effect] = field(default_factory=list)
+    entry_points: list[EntryPoint] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
     unresolved: list[UnresolvedCall] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)  # files that failed to fetch or parse
@@ -155,6 +184,12 @@ class Analysis:
         for f in self.effects:
             if f.node not in ids:
                 raise ValueError(f"effect points at unknown node {f.node!r}")
+        for ep in self.entry_points:
+            if ep.node not in ids:
+                raise ValueError(f"entry point at unknown node {ep.node!r}")
+        for fd in self.findings:
+            if fd.node is not None and fd.node not in ids:
+                raise ValueError(f"finding points at unknown node {fd.node!r}")
 
     def to_dict(self) -> dict[str, Any]:
         self.check()

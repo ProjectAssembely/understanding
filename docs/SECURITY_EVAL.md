@@ -1,0 +1,57 @@
+# Security rules: evaluation
+
+Measured on 2026-12-11 against DataDog's [malicious-software-packages-dataset](https://github.com/DataDog/malicious-software-packages-dataset) and popular Python repos, with [GuardDog](https://github.com/DataDog/guarddog) 3.2.0 as the baseline. Reproduce with `benchmark/security/run.py` and `benchmark/security/guarddog_run.py`; the sample lists are in `benchmark/security/*-samples.txt`.
+
+A package or repo counts as **flagged** when it has at least one security finding of medium or high severity. Low findings are shown on the map but do not flag anything. Findings in tests, docs, examples and dev tooling are always low, because that code is not installed with the package.
+
+## Results
+
+Two separate samples of 100 PyPI packages published with malicious intent, one package version each, drawn at random in proportion to the dataset's discovery years (2022 to 2026). The rules were tuned on the first set and its 30 good repos. The held-out set and its 15 good repos were then run once, without changing anything.
+
+| | Malicious caught | Good repos flagged |
+| --- | --- | --- |
+| Understanding, tuning set | 93 / 100 | 4 / 30 |
+| Understanding, held-out set | **92 / 100** | **0 / 15** |
+| GuardDog, tuning set (any `threat-*` rule) | 80 / 100 | 26 / 30 |
+| GuardDog, held-out set (any `threat-*` rule) | 82 / 100 | 8 / 15 |
+| GuardDog, held-out set (any rule at all) | 93 / 100 | 15 / 15 |
+
+After the held-out run, one rule was added for reverse shells (`nc ... -e /bin/sh`, `/dev/tcp/`), which the held-out set showed was missing. That takes the held-out score to 93 / 100 with 0 / 15 good repos flagged, but the 92 above is the honest unseen number.
+
+On the held-out set, Understanding caught 10 packages that GuardDog's threat rules missed, and GuardDog caught 1 that Understanding missed (the reverse shell above). Seven were caught by neither: four typosquats whose sample is just an empty `setup.py`, two samples with no code at all, and one package whose only payload is a dependency on another malicious package. A code scanner cannot see these; catching them needs package-name and dependency checks (see the plan).
+
+## What the good-repo flags are
+
+The 4 good repos flagged in the tuning set:
+
+- **poetry** and **pydantic**: a GitHub workflow runs on `pull_request_target` and checks out the pull request's own code. This is a real, well-known risk ("pwn request"), even if these projects guard it in other ways.
+- **tqdm**: its Telegram integration posts to a Telegram bot. That is legitimate, and also the most common way stealers send data out.
+- **yt-dlp**: site extractors talk to bare IP addresses and a file host.
+
+These are reasons to read the code, not proof of anything, and that is how the map presents them.
+
+## Caveats
+
+- **The dataset favours GuardDog.** DataDog says most of its samples were found with GuardDog, so GuardDog's detection rate here is likely higher than it would be on malware found some other way.
+- **GuardDog was run on whole repos**, tests and docs included, because that is what Understanding reads. GuardDog is built for published packages, which usually leave tests out, so its good-repo numbers would be lower on packages.
+- **GuardDog's metadata rules** (typosquatting, maintainer e-mail domains) need registry access and were not part of this comparison. Only source-code rules were compared.
+- **100 + 100 samples and 45 repos is small.** A difference of a few packages is within noise.
+- **Precision is per repo, not per finding.** Some flagged repos have several findings and some of those are noise.
+
+## Rules
+
+| Rule | Looks for | Severity |
+| --- | --- | --- |
+| SEC-INSTALL | setup.py using the network at install time (high); setup.py replacing the install step, unusual build backends (medium); setup.py starting programs or writing files (low) | high to low |
+| SEC-DOWNLOAD-RUN | downloaded data passed to exec/eval or a new process; download commands run from code; hidden PowerShell, LOLBins, reverse shells, code strings that fetch and run more code; `curl \| sh` in scripts (low) | high |
+| SEC-OBFUSCATED | exec/eval of decoded data; hidden addresses or commands; large encoded blobs; known obfuscators; junk-code padding | high, medium |
+| SEC-IMPORT-TIME | a package module that contacts the network or starts a program as soon as it is imported | medium |
+| SEC-SECRETS | stealer libraries (browser cookies, Windows password decryption); paths to SSH keys, cloud credentials, browser profiles and wallets, high when the same function sends data out, low otherwise | high, low |
+| SEC-NETWORK | Discord webhooks, Telegram bots, request catchers; bare public IPs, paste sites, shorteners and tunnels when the same function sends data | medium, low |
+| SEC-RECON | host or user details collected where data is sent out | medium |
+| SEC-AUTORUN | VS Code tasks that run on folder open; `pull_request_target` workflows (high when they check out the PR's code); git hooks; make targets that download | high to low |
+| SEC-HIDDEN-TEXT | bidi control characters, zero-width characters outside strings, code pushed off-screen | medium |
+| SEC-OVERSIZED | Python files too big to read (medium for setup.py and `__init__.py`) | medium, low |
+| SEC-BINARY | compiled programs or libraries committed with the source | low |
+
+Likely bugs, painted orange: mutable default arguments, `is` against a literal, asserts on a tuple, duplicate dict keys, `return`/`break` in `finally`, bare `except: pass`, unreachable code, and functions silently redefined. Run on the six benchmark repos, these found one unreachable line in a Flask test fixture (written on purpose) and nothing else.

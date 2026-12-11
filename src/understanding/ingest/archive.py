@@ -70,6 +70,7 @@ def read_archive(
             continue
         if size > limits.max_file_bytes:
             snap.skipped.append(f"{path}: larger than {limits.max_file_bytes} bytes")
+            snap.oversized.append((path, size))
             continue
         total += size
         if total > limits.max_total_bytes:
