@@ -179,7 +179,7 @@ class _Project:
         """Top-level ``x = Foo()`` or ``x: Foo``: the type of a module variable."""
         r = _NameResolver(self, mod, {})
         seen: dict[str, str | None] = {}
-        for stmt in mod.tree.body:
+        for stmt in _top_level(mod.tree.body):
             if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
                 seen[stmt.target.id] = r.annotation_type(stmt.annotation)
             elif isinstance(stmt, ast.Assign):
@@ -378,6 +378,22 @@ class _Project:
             return self.add_external(f"{external_base[4:]}.{name}")
         return None
 
+    def only_own_bases(self, class_id: str, seen: frozenset = frozenset()) -> bool:
+        """Every base class, all the way up, is defined in this repo (or is ``object``)."""
+        cls = self.classes.get(class_id)
+        if cls is None or class_id in seen:
+            return cls is not None
+        mod = self.modules[cls.module]
+        for base in cls.bases:
+            if isinstance(base, ast.Name) and base.id == "object":
+                continue
+            target = _NameResolver(self, mod, {}).resolve(_unsubscript(base))
+            if not (target and target[0] in self.classes):
+                return False
+            if not self.only_own_bases(target[0], seen | {class_id}):
+                return False
+        return True
+
     def find_super_method(self, class_id: str, name: str) -> str | None:
         """``super().name`` inside ``class_id``: look in the bases, not the class itself."""
         cls = self.classes.get(class_id)
@@ -393,6 +409,15 @@ class _Project:
             elif target and target[0].startswith("ext:"):
                 return self.add_external(f"{target[0][4:]}.{name}")
         return None
+
+
+# methods every class gets from ``object``; called on a class with no outside base they are
+# the built-in ones (an outside base could define its own, so those stay unknown)
+_OBJECT_DUNDERS = frozenset(
+    "__new__ __init__ __init_subclass__ __setattr__ __getattribute__ __delattr__ __repr__ "
+    "__str__ __eq__ __ne__ __hash__ __format__ __reduce__ __reduce_ex__ __sizeof__ __dir__ "
+    "__getstate__ __subclasshook__".split()
+)
 
 
 def _doc(node: ast.AST) -> str | None:
@@ -530,6 +555,11 @@ class _NameResolver:
         return None
 
     def _name(self, name: str) -> tuple[str, Confidence] | None:
+        bound = self.local_types.get(name, "")
+        if bound.startswith("bound:"):  # get = console.get_style; get(...)
+            return bound[6:], Confidence.LIKELY
+        if name == "cls" and self.cls and name not in self.local_types:
+            return self.cls.id, Confidence.LIKELY  # cls(...) in a classmethod makes an instance
         if name in self.local_defs:
             return self.local_defs[name], Confidence.EXACT
         if name in self.mod.defs:
@@ -572,6 +602,13 @@ class _NameResolver:
                 if held is None and self.proj.builtin_base(self.cls.id):
                     return "builtin", Confidence.LIKELY
                 m = self.proj.find_method(self.cls.id, attr, allow_external=called)
+                if (
+                    m is None
+                    and called
+                    and attr in _OBJECT_DUNDERS
+                    and self.proj.only_own_bases(self.cls.id)
+                ):
+                    return "builtin", Confidence.LIKELY  # object's own, e.g. self.__new__(C)
                 return (m, Confidence.LIKELY) if m else None
         # self.x.meth where self.x has a known type
         if (
@@ -599,6 +636,14 @@ class _NameResolver:
             return None
         if isinstance(value, ast.Name) and value.id in self.local_types:
             return None  # a local of unknown type, not the module-level name it shadows
+        if (
+            called
+            and isinstance(value, ast.Name)
+            and (value.id in _BUILTIN_TYPES or value.id.endswith(("Error", "Exception", "Warning")))
+            and value.id in BUILTINS
+            and self._is_builtin(value.id)
+        ):
+            return "builtin", Confidence.EXACT  # str.join(...), Exception.__init__(self)
         base = self.resolve(value, called=False)
         if base is None:
             return None
@@ -716,7 +761,8 @@ class _NameResolver:
 
     def _name_type(self, name: str) -> str | None:
         if name in self.local_types:
-            return self.local_types[name] or None
+            t = self.local_types[name]
+            return None if t.startswith("bound:") else (t or None)
         if name == "self" and self.cls:
             return self.cls.id
         if name == "cls" and self.cls:
@@ -936,6 +982,10 @@ _BUILTIN_METHOD_RESULTS: dict[tuple[str, str], str] = {
     ("set", "copy"): "builtin:set",
 }
 # what a few standard-library calls return, so methods on the result can be named
+_BUILTIN_TYPES = frozenset(
+    "str bytes bytearray dict list set frozenset tuple int float complex bool object type".split()
+)
+
 _EXTERNAL_RESULTS = {
     "ext:re.compile": "ext:re.Pattern",
     "ext:logging.getLogger": "ext:logging.Logger",
@@ -957,9 +1007,35 @@ _EXTERNAL_RESULTS = {
         )
     },
     "ext:os.getcwd": "builtin:str",
+    "ext:os.getenv": "builtin:str",
+    "ext:os.environ.get": "builtin:str",
+    "ext:os.urandom": "builtin:bytes",
+    "ext:json.dumps": "builtin:str",
+    **{f"ext:re.{f}": "ext:re.Match" for f in ("match", "search", "fullmatch")},
+    **{f"ext:re.Pattern.{f}": "ext:re.Match" for f in ("match", "search", "fullmatch")},
+    **{f"ext:re.{f}": "builtin:str" for f in ("sub", "escape")},
+    **{f"ext:re.{f}": "builtin:list" for f in ("split", "findall")},
+    "ext:re.Match.group": "builtin:str",
+    **{
+        f"ext:base64.{f}": "builtin:bytes"
+        for f in ("b64encode", "b64decode", "urlsafe_b64encode", "urlsafe_b64decode")
+    },
     "ext:os.fsdecode": "builtin:str",
     "ext:os.fsencode": "builtin:bytes",
 }
+
+
+def _top_level(body: list[ast.stmt]):
+    """Statements that run at module level, also inside ``if``/``try``/``with`` blocks (such as
+    ``if __name__ == "__main__":``), but not inside functions or classes."""
+    for stmt in body:
+        yield stmt
+        if isinstance(stmt, ast.If | ast.With):
+            yield from _top_level(stmt.body)
+            yield from _top_level(getattr(stmt, "orelse", []))
+        elif isinstance(stmt, ast.Try):
+            for part in (stmt.body, *(h.body for h in stmt.handlers), stmt.orelse, stmt.finalbody):
+                yield from _top_level(part)
 
 
 def _decorator_name(d: ast.expr) -> str | None:
@@ -1086,6 +1162,11 @@ class _Scoped(ast.NodeVisitor):
         self.visit(node.value)
         r = self.resolver()
         t = r.type_of(node.value)
+        if t is None and isinstance(node.value, ast.Attribute):
+            # append = text.append: the name now stands for that method
+            m = r.resolve(node.value)
+            if m and m[0] not in self.proj.classes:
+                t = f"bound:{m[0]}"
         for target in node.targets:
             if (
                 isinstance(target, ast.Tuple)

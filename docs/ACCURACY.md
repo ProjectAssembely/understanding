@@ -3,6 +3,36 @@
 Each entry records a hand audit of the Python adapter's output on a real repo. Results are
 from random samples, so they are estimates, not proofs.
 
+## 2026-12-11: fresh held-out benchmark, and cheaper wins
+
+`benchmark/fresh/` holds four repos never used for tuning (rich and jinja as the **dev**
+split, marshmallow and tqdm as the **test** split), 20 call sites each, labelled by hand
+without seeing the analyzer's answer. Only the dev split's mistakes were read.
+
+| Split | Run | Labelled: right | wrong | missed | right "unknown" | Precision | Recall |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| dev (40) | before | 32 | 0 | 5 | 3 | 100% | 86.5% |
+| dev (40) | after | 36 | 0 | 1 | 3 | 100% | 97.3% |
+| test (40) | before | 29 | 2 | 4 | 5 | 93.5% | 82.9% |
+| test (40) | after | 29 | 2 | 4 | 5 | 93.5% | 82.9% |
+
+The test split didn't move: none of the fixes happened to touch its 40 sites, which is
+what an honest held-out number looks like. The older six-repo benchmark stays at 100%
+precision and 95.6% recall. Across the four fresh repos, named calls went from 4,997 to
+5,429 and calls on built-in values from 680 to 860; unnamed calls fell from 1,748 to 1,136
+(35% fewer). A hand audit of 50 newly named calls in rich, jinja and black found no errors.
+
+What was added: a local name that holds a method (`append = text.append; append(x)`);
+`cls(...)` in a classmethod makes an instance of the class; module code under
+`if __name__ == "__main__":` and other top-level blocks is typed; `str.join`,
+`Exception.__init__` and the like are built-in; `object`'s own methods (`self.__new__`) are
+built-in when every base class is in the repo; results of `re.match`/`search`, `Match.group`,
+`re.sub`/`split`, `base64`, `os.urandom`, `os.getenv` and `json.dumps` are typed.
+
+Cost on a new repo: none measurable. Median of three analyses, run alternately with the
+previous version on the same machine: rich 5.1 s, jinja 2.2 s, marshmallow 1.8 s, tqdm
+1.0 s, black 7.5-8.6 s, within the run-to-run noise of the previous version.
+
 ## 2026-12-11: JavaScript and TypeScript adapter
 
 The new adapter reads `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` and `.tsx` with
