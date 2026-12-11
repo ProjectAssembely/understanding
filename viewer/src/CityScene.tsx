@@ -353,6 +353,37 @@ function blockWord(word: string, color: string, opacity: number) {
   return mesh;
 }
 
+/** Text cut into the board: a darker shade of the board with a light lower lip, like an engraving. */
+function engravedText(text: string, maxW: number, maxH: number, dark: string, lip: string) {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d")!;
+  const px = 120;
+  const font = `700 ${px}px "Fraunces Variable", Georgia, serif`;
+  ctx.font = font;
+  canvas.width = Math.ceil(ctx.measureText(text).width) + 16;
+  canvas.height = Math.ceil(px * 1.35);
+  ctx.font = font;
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = lip;
+  ctx.fillText(text, 8, canvas.height / 2 + 3);
+  ctx.fillStyle = dark;
+  ctx.fillText(text, 8, canvas.height / 2);
+  const aspect = canvas.width / canvas.height;
+  let h = maxH;
+  let w = h * aspect;
+  if (w > maxW) {
+    w = maxW;
+    h = w / aspect;
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.userData.size = [w, h];
+  return mesh;
+}
+
 /** One material of a building, with the colour it goes back to. */
 interface Part {
   mat: THREE.MeshLambertMaterial;
@@ -605,6 +636,15 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     } else {
       const board = plane(-20, -20, map.width + 40, map.depth + 40, Y.ground, new THREE.Color(T.ground));
       if (T.glassBoard) see(board, 0.35);
+      // the repo's name, cut into the board's bottom-right corner
+      const boardC = new THREE.Color(T.ground);
+      const dark = boardC.clone().multiplyScalar(theme === "dark" ? 0.55 : 0.6).getStyle();
+      const lip = boardC.clone().lerp(new THREE.Color("#ffffff"), theme === "dark" ? 0.12 : 0.35).getStyle();
+      const name = engravedText(index.analysis.repo, (map.width + 40) * 0.35, 7, dark, lip);
+      const [nw, nh] = name.userData.size as [number, number];
+      name.position.set(map.width - 6 - nw / 2, Y.ground + 0.004, map.depth + 15 - nh / 2);
+      name.renderOrder = -10;
+      scene.add(name);
     }
     for (const s of map.streets) {
       const len = s.to - s.from;
