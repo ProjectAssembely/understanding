@@ -721,11 +721,12 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
           <summary>Why are some calls unnamed?</summary>
           <p>
             The analyzer reads the code without running it, and it only draws a road when it can
-            prove which function a call reaches. It leaves a call unnamed rather than guess. Most
-            are methods on values whose type is not written down, such as{" "}
-            <code>text.split()</code> or <code>response.json()</code>; the rest are calls through a
-            variable, a parameter, <code>getattr</code>, or a dict of handlers. Click a building to
-            see its own unnamed calls with the source line.
+            prove which function a call reaches. It leaves a call unnamed rather than guess. Calls
+            on built-in values it can recognise, like <code>name.split()</code> on a string, are left
+            out like <code>print()</code>. Most unnamed calls are methods on values whose type it
+            can't work out, such as <code>response.json()</code> on a value from an outside library;
+            the rest are calls through a variable, a parameter, <code>getattr</code>, or a dict of
+            handlers. Click a building to see its own unnamed calls with the source line.
           </p>
         </details>
         {a.errors.length > 0 && (
