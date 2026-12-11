@@ -76,6 +76,24 @@ understanding view analysis.json          # rebuild the map from an existing ana
 
 The map is one self-contained HTML file: no server, works offline, safe to share. Each module is a city and each function a building (taller = more calls). Calls between cities run on right-angle roads, one lane per pair of cities, and every call to an outside library takes the highway to the outside district.
 
+### Plain-language explanations (optional)
+
+`understanding explain` adds an explanation to every function, class, module and the whole system. The model is given the analyzer's facts (docstring, what it calls, what calls it, effects) and the code, and writes in the order people learn unfamiliar code: what it is for, where it fits, what goes in, what it does step by step, what comes out and what else it changes, then what to watch for. Functions are explained first, so modules and the system overview can build on them. Tests are skipped unless you pass `--include-tests`, and a re-run only fills in what is missing.
+
+```sh
+pip install -e ".[ai]"
+ant auth login                                   # or: export ANTHROPIC_API_KEY=... (your own key)
+understanding explain analysis.json --limit 20   # try it on 20 functions first
+understanding explain analysis.json --html analysis.html
+understanding analyze owner/repo --summarize     # analyze and explain in one go
+
+# or run a local model with Ollama, free and private (no key):
+ollama pull qwen2.5-coder:7b
+understanding explain analysis.json --provider ollama
+```
+
+The default Claude model is `claude-opus-5-5`; pass `--model claude-haiku-5-5` for a much cheaper run. Local models do reasonably on single functions but write weaker module and system overviews. Code from the repo is sent to the model as data, and the model is told never to follow instructions found in it.
+
 ![psf/requests as a city: modules are cities, functions are buildings, calls run on roads](docs/img/requests-overview.png)
 ![Session.send selected, with what it calls and what calls it](docs/img/requests-send.png)
 

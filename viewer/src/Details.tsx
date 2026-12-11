@@ -4,8 +4,9 @@ import type { Selection } from "./CityScene";
 import type { Index } from "./model";
 import { ancestors, search } from "./model";
 import { describeDistrict, describeNode, describeSystem, topicGroups, usersOf } from "./describe";
+import { highlight } from "./highlight";
 import { THEMES, type ThemeName } from "./theme";
-import type { Evidence, GEdge, GNode } from "./types";
+import type { Evidence, Explanation, GEdge, GNode } from "./types";
 
 interface Props {
   index: Index;
@@ -37,7 +38,7 @@ function Swatch({ color, shape = "square" }: { color: string; shape?: "square" |
 
 const KIND_COLOR: Record<string, string> = { class: "#fbbf24", function: "#60a5fa", external: "#94a3b8" };
 
-function SystemTree({ index, map, selection, onSelect }: Omit<Props, "theme">) {
+export function SystemTree({ index, map, selection, onSelect }: Omit<Props, "theme">) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const selectedId = selection?.kind === "node" || selection?.kind === "district" ? selection.id : null;
   const rowRef = useRef<HTMLButtonElement | null>(null);
@@ -144,7 +145,7 @@ function SystemTree({ index, map, selection, onSelect }: Omit<Props, "theme">) {
   );
 }
 
-function Legend({ theme }: { theme: ThemeName }) {
+export function Legend({ theme }: { theme: ThemeName }) {
   const T = THEMES[theme];
   return (
     <details className="legend">
@@ -212,10 +213,10 @@ function Code({ index, node }: { index: Index; node: GNode }) {
         Code <span className="tcount">{node.path}:{node.line_start}-{end}</span>
       </summary>
       <pre className="code">
-        {lines.map((l, i) => (
+        {highlight(lines).map((toks, i) => (
           <div key={i}>
             <span className="ln">{node.line_start! + i}</span>
-            {l}
+            {toks.map((t, j) => (t.k ? <span key={j} className={`tk-${t.k}`}>{t.t}</span> : t.t))}
           </div>
         ))}
       </pre>
@@ -322,7 +323,7 @@ function CallsOut({ index, map, edges, onGo }: { index: Index; map: CityMap; edg
 }
 
 /** Search the whole tree; each hit shows where it lives, top to bottom. */
-function TreeSearch({ index, map, onSelect }: { index: Index; map: CityMap; onSelect: Props["onSelect"] }) {
+export function TreeSearch({ index, map, onSelect }: { index: Index; map: CityMap; onSelect: Props["onSelect"] }) {
   const [q, setQ] = useState("");
   const hits = useMemo(() => (q.trim() ? search(index, q, 40) : []), [index, q]);
   const pathOf = (id: string) => {
@@ -423,6 +424,84 @@ function UsedBy({ index, map, node, onGo }: { index: Index; map: CityMap; node: 
           </details>
         );
       })}
+    </section>
+  );
+}
+
+// The order people use to learn unfamiliar code: what it is for, where it fits, what goes in,
+// what it does step by step, what comes out and what else it touches, then what to watch for.
+const SECTIONS: Record<string, [string, string][]> = {
+  function: [
+    ["purpose", "What it's for"],
+    ["where_it_fits", "Where it fits"],
+    ["inputs", "What goes in"],
+    ["steps", "What it does, step by step"],
+    ["outputs", "What comes out"],
+    ["side_effects", "What else it changes"],
+    ["watch_for", "Watch for"],
+  ],
+  class: [
+    ["purpose", "What it's for"],
+    ["where_it_fits", "Where it fits"],
+    ["responsibilities", "Its jobs"],
+    ["how_to_use", "How it's used"],
+    ["watch_for", "Watch for"],
+  ],
+  module: [
+    ["purpose", "What it's for"],
+    ["where_it_fits", "Where it fits"],
+    ["main_parts", "Main parts"],
+    ["flow", "How things move through it"],
+    ["start_here", "Start reading here"],
+  ],
+  system: [
+    ["purpose", "What it's for"],
+    ["entry_points", "Where it starts"],
+    ["architecture", "How it's built"],
+    ["main_flow", "What happens in a typical use"],
+    ["reading_order", "Read in this order"],
+  ],
+};
+
+export function Explained({ index, id }: { index: Index; id: string | null }) {
+  const all = index.analysis.explanations;
+  const e: Explanation | undefined = id ? all?.[id] : undefined;
+  if (!e) {
+    return id === "repo" && Object.keys(all ?? {}).length === 0 ? (
+      <p className="muted small hint">
+        For plain-language explanations of every part, run{" "}
+        <code>understanding explain analysis.json</code> with your own Anthropic key or a local
+        Ollama model.
+      </p>
+    ) : null;
+  }
+  const rows = SECTIONS[e.level] ?? SECTIONS.function;
+  return (
+    <section className="explained">
+      <div className="ex-head">
+        <span>Explained</span>
+        <span className="tcount">{e.model}</span>
+      </div>
+      <p className="ex-lead">{e.summary}</p>
+      {rows.map(([k, label]) => {
+        const v = e[k];
+        if (!v || (Array.isArray(v) && v.length === 0)) return null;
+        return (
+          <div key={k} className="ex-row">
+            <div className="ex-label">{label}</div>
+            {Array.isArray(v) ? (
+              k === "steps" || k === "reading_order" ? (
+                <ol>{v.map((x, i) => <li key={i}>{x}</li>)}</ol>
+              ) : (
+                <ul className="ex-list">{v.map((x, i) => <li key={i}>{x}</li>)}</ul>
+              )
+            ) : (
+              <p>{v}</p>
+            )}
+          </div>
+        );
+      })}
+      <p className="ex-foot">Written by an AI model from the analyzer's facts and the code. Check it against the code.</p>
     </section>
   );
 }
@@ -635,16 +714,17 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
       : selection?.kind === "node"
         ? describeNode(index, map, selection.id)
         : "";
+  const explainId = selection?.kind === "road" ? null : selection ? selection.id : "repo";
   return (
     <aside className="details">
       {header}
-      {summary && <p className="summary">{summary}</p>}
-      <details className="system" open>
-        <summary>System</summary>
-        <TreeSearch index={index} map={map} onSelect={onSelect} />
-        <SystemTree index={index} map={map} selection={selection} onSelect={onSelect} />
-      </details>
-      <Legend theme={theme} />
+      {summary && (
+        <div className="summary">
+          <div className="facts-label">What the analyzer found</div>
+          {summary}
+        </div>
+      )}
+      <Explained index={index} id={explainId} />
       {body}
     </aside>
   );

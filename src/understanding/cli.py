@@ -11,6 +11,7 @@ from pathlib import Path
 
 from understanding import __version__
 from understanding.analyze import analyze, snapshot_from_dir
+from understanding.explain import DEFAULT_MODEL, OLLAMA_MODEL
 from understanding.ingest.github import IngestError, fetch_github, parse_repo_ref
 from understanding.report import render_html
 from understanding.schema import Confidence, EdgeKind
@@ -33,12 +34,101 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("-o", "--output", default="analysis.json")
     analyze.add_argument("--html", metavar="FILE", help="also write the interactive map to FILE")
     analyze.add_argument("--open", action="store_true", help="open the map in a browser")
+    analyze.add_argument(
+        "--summarize",
+        action="store_true",
+        help="also write plain-language explanations with an AI model (see `explain`)",
+    )
+    _ai_options(analyze)
+
+    explain = sub.add_parser(
+        "explain",
+        help="Add plain-language explanations to an analysis.json with an AI model.",
+        description=(
+            "Explain every function, class, module and the whole system in plain language, "
+            "grounded on the facts the analyzer found. Claude uses your own credentials "
+            "(`ant auth login`, or ANTHROPIC_API_KEY); Ollama runs a model on this machine."
+        ),
+    )
+    explain.add_argument("analysis", nargs="?", default="analysis.json")
+    explain.add_argument("--html", metavar="FILE", help="also write the interactive map to FILE")
+    _ai_options(explain)
 
     view = sub.add_parser("view", help="Turn an analysis.json into the interactive map.")
     view.add_argument("analysis", nargs="?", default="analysis.json")
     view.add_argument("-o", "--output", default=None, help="HTML file (default: next to the JSON)")
     view.add_argument("--no-open", action="store_true", help="write the file without opening it")
     return parser
+
+
+def _ai_options(p: argparse.ArgumentParser) -> None:
+    g = p.add_argument_group("AI explanations")
+    g.add_argument("--provider", choices=["claude", "ollama"], default="claude")
+    g.add_argument(
+        "--model",
+        help=f"model name (default: {DEFAULT_MODEL} for claude, {OLLAMA_MODEL} for ollama)",
+    )
+    g.add_argument("--ollama-host", default="http://localhost:11434")
+    g.add_argument("--workers", type=int, default=4, help="requests in parallel (default 4)")
+    g.add_argument("--include-tests", action="store_true", help="explain test functions too")
+    g.add_argument("--limit", type=int, help="explain at most N functions (to try it out)")
+    g.add_argument("--force", action="store_true", help="rewrite existing explanations")
+    g.add_argument("-y", "--yes", action="store_true", help="do not ask before starting")
+
+
+def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
+    from understanding import explain as ex
+
+    layers = ex.plan(data, include_tests=args.include_tests, force=args.force, limit=args.limit)
+    total = sum(len(x) for x in layers)
+    if not total:
+        print("  explanations: nothing new to explain (use --force to rewrite)")
+        return 0
+    model = args.model or (DEFAULT_MODEL if args.provider == "claude" else OLLAMA_MODEL)
+    where = "with your Anthropic account" if args.provider == "claude" else "on this machine"
+    print(f"  explanations: {total} requests to {model} {where}")
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print("error: pass --yes to start without a prompt", file=sys.stderr)
+            return 1
+        if input("  start? [y/N] ").strip().lower() not in ("y", "yes"):
+            return 1
+    try:
+        provider: ex.Provider = (
+            ex.ClaudeProvider(model)
+            if args.provider == "claude"
+            else ex.OllamaProvider(model, args.ollama_host)
+        )
+        counts = ex.explain(
+            data,
+            provider,
+            layers=layers,
+            workers=args.workers,
+            progress=print,
+            save=lambda d: save_to.write_text(json.dumps(d, indent=1), encoding="utf-8"),
+        )
+    except ex.StopExplaining as e:
+        print(f"error: {e}", file=sys.stderr)
+        save_to.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        return 1
+    except ex.ExplainError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"  explanations: {counts['written']} written, {counts['failed']} skipped -> {save_to}")
+    return 0
+
+
+def _explain_file(args: argparse.Namespace) -> int:
+    src = Path(args.analysis)
+    try:
+        data = json.loads(src.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"error: cannot read {src}: {e}", file=sys.stderr)
+        return 1
+    code = _explain(data, args, src)
+    if args.html:
+        _write_html(data, Path(args.html), False)
+    return code
 
 
 def _write_html(data: dict, html_path: Path, open_it: bool) -> None:
@@ -78,7 +168,14 @@ def _fetch(repo: str) -> int:
     return 0
 
 
-def _analyze(repo: str, local: bool, output: str, html: str | None, open_it: bool) -> int:
+def _analyze(args: argparse.Namespace) -> int:
+    repo, local, output, html, open_it = (
+        args.repo,
+        args.local,
+        args.output,
+        args.html,
+        args.open,
+    )
     try:
         snap = snapshot_from_dir(Path(repo)) if local else fetch_github(parse_repo_ref(repo))
     except (IngestError, OSError) as e:
@@ -97,9 +194,10 @@ def _analyze(repo: str, local: bool, output: str, html: str | None, open_it: boo
     )
     if result.errors:
         print(f"  {len(result.errors)} files skipped or unparsed (listed under 'errors')")
+    code = _explain(data, args, Path(output)) if args.summarize else 0
     if html or open_it:
         _write_html(data, Path(html) if html else Path(output).with_suffix(".html"), open_it)
-    return 0
+    return code
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -108,7 +206,9 @@ def main(argv: list[str] | None = None) -> int:
         return _fetch(args.repo)
     if args.command == "view":
         return _view(args.analysis, args.output, not args.no_open)
-    return _analyze(args.repo, args.local, args.output, args.html, args.open)
+    if args.command == "explain":
+        return _explain_file(args)
+    return _analyze(args)
 
 
 if __name__ == "__main__":

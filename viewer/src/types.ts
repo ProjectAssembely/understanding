@@ -48,5 +48,15 @@ export interface Analysis {
   errors: string[];
   /** Text of each analysed file, by path (older analyses have none). */
   sources?: Record<string, string>;
+  /** Plain-language explanations by node id, from `understanding explain` (opt-in). */
+  explanations?: Record<string, Explanation>;
   schema_version: string;
+}
+
+/** One explanation; its fields depend on the layer (see SCHEMAS in explain.py). */
+export interface Explanation {
+  level: "function" | "class" | "module" | "system";
+  model: string;
+  summary: string;
+  [field: string]: string | string[];
 }
