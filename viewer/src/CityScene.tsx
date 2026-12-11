@@ -490,6 +490,34 @@ function skyTitle(word: string, color: string, opacity: number) {
   return mesh;
 }
 
+/** A faint steel grain for the night board: fine speckle and the odd long brushed streak, all
+ *  within a few percent of white so it only multiplies the board's grey a touch. Tiles. */
+function steelGrain() {
+  const S = 256;
+  const c = document.createElement("canvas");
+  c.width = c.height = S;
+  const g = c.getContext("2d")!;
+  const img = g.createImageData(S, S);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // brushed: each row shares a slight offset, so the grain runs one way
+  const rows = Array.from({ length: S }, () => (rnd() - 0.5) * 7);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const v = Math.round(246 + rows[y] + (rnd() - 0.5) * 9);
+      const i = (y * S + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.max(0, Math.min(255, v));
+      img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
 /** Text cut into the board: a darker shade of the board with a light lower lip, like an engraving. */
 function engravedText(text: string, maxW: number, maxH: number, dark: string, lip: string) {
   const canvas = document.createElement("canvas");
@@ -801,6 +829,14 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     } else {
       const board = plane(-20, -20, map.width + 40, map.depth + 40, Y.ground, new THREE.Color(T.ground));
       if (T.glassBoard) see(board, 0.35);
+      if (T.station) {
+        // just a little texture at night: a faint brushed-steel grain, about one tile per 12 units
+        const grain = steelGrain();
+        grain.repeat.set((map.width + 40) / 12, (map.depth + 40) / 12);
+        const bm = board.material as THREE.MeshBasicMaterial;
+        bm.map = grain;
+        bm.needsUpdate = true;
+      }
       // the repo's name, cut into the board's bottom-right corner
       const boardC = new THREE.Color(T.ground);
       const dark = boardC.clone().multiplyScalar(theme === "dark" ? 0.55 : 0.6).getStyle();
