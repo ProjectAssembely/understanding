@@ -1,0 +1,207 @@
+"""``understanding serve``: the map plus a small helper on this machine that explains code live.
+
+The helper listens on 127.0.0.1 only. It holds the API key in memory for as long as it runs and
+never writes it to disk or into the page; the browser only ever talks to the helper. Each page
+load gets a random token, and every API call must carry it and come with a local Host header,
+so other websites (and DNS-rebinding tricks) cannot use the helper. Answers are cached next to
+the analysis, so asking again is free.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import secrets
+import threading
+from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from understanding import explain as ex
+from understanding.report import render_html
+
+MAX_BODY = 16_384
+
+
+def has_claude_credentials() -> bool:
+    """Whether the Anthropic SDK will find credentials without a key typed into the page."""
+    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
+        return True
+    cfg = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "anthropic"
+    return cfg.is_dir() and any(cfg.iterdir())
+
+
+class Helper:
+    """State shared by every request: the analysis, the model connection and the cache."""
+
+    def __init__(
+        self,
+        data: dict,
+        analysis_path: Path,
+        provider: str = "claude",
+        model: str | None = None,
+        ollama_host: str = "http://localhost:11434",
+        make_claude: Callable[[str, str | None], ex.Provider] | None = None,
+    ) -> None:
+        self.data = data
+        self.path = analysis_path
+        self.cache_path = analysis_path.with_suffix(".explain-cache.json")
+        self.kind = provider
+        self.model = model or (ex.DEFAULT_MODEL if provider == "claude" else ex.OLLAMA_MODEL)
+        self.token = secrets.token_hex(16)
+        self.lock = threading.Lock()
+        self._make_claude = make_claude or self._claude
+        self.provider: ex.Provider | None = None
+        if provider == "ollama":
+            self.provider = ex.OllamaProvider(self.model, ollama_host)
+        elif has_claude_credentials():
+            self.provider = self._make_claude(self.model, None)
+        try:
+            self.cache: dict[str, Any] = json.loads(self.cache_path.read_text("utf-8"))
+        except (OSError, ValueError):
+            self.cache = {}
+
+    @staticmethod
+    def _claude(model: str, key: str | None) -> ex.Provider:
+        try:
+            import anthropic
+        except ImportError as e:
+            raise ex.StopExplaining(
+                "the helper needs the anthropic package: pip install 'understanding[ai]'"
+            ) from e
+        client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
+        return ex.ClaudeProvider(model, client=client)
+
+    def status(self) -> dict:
+        return {
+            "connected": self.provider is not None,
+            "provider": self.kind,
+            "model": self.model if self.provider else None,
+        }
+
+    def set_key(self, key: str) -> dict:
+        key = key.strip()
+        if self.kind != "claude":
+            raise ex.ExplainError("this helper runs a local model and needs no key")
+        if not key.startswith("sk-ant-") or len(key) > 300 or not key.isprintable():
+            raise ex.ExplainError("that does not look like an Anthropic API key (sk-ant-...)")
+        self.provider = self._make_claude(self.model, key)
+        return self.status()
+
+    def explain(self, req: dict) -> dict:
+        what = req.get("what")
+        nid = str(req.get("id", ""))
+        line = int(req.get("line") or 0)
+        token = str(req.get("token") or "")
+        if what not in ("node", "lines", "token"):
+            raise ex.ExplainError("ask for node, lines or token")
+        key = f"{what}|{nid}|{line}|{token}"
+        if what == "node" and nid in (self.data.get("explanations") or {}):
+            return {"result": self.data["explanations"][nid], "cached": True}
+        if key in self.cache:
+            return {"result": self.cache[key], "cached": True}
+        if self.provider is None:
+            raise NeedKey()
+        try:
+            if what == "node":
+                result = ex.explain_one(self.data, self.provider, nid)
+            elif what == "lines":
+                result = ex.explain_lines(self.data, self.provider, nid)
+            else:
+                result = ex.explain_token(self.data, self.provider, nid, line, token)
+        except ex.StopExplaining:
+            if self.kind == "claude":
+                self.provider = None  # the key was refused: ask for another
+            raise
+        with self.lock:
+            if what == "node":
+                self.path.write_text(json.dumps(self.data, indent=1), encoding="utf-8")
+            else:
+                self.cache[key] = result
+                self.cache_path.write_text(json.dumps(self.cache, indent=1), encoding="utf-8")
+        return {"result": result, "cached": False}
+
+
+class NeedKey(ex.ExplainError):
+    def __init__(self) -> None:
+        super().__init__("no model is connected: add an API key")
+
+
+def make_handler(helper: Helper, port_ref: list[int]) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "understanding"
+
+        def log_message(self, fmt: str, *args: Any) -> None:  # quiet; never log bodies
+            pass
+
+        def _send(self, code: int, body: bytes, ctype: str) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, code: int, obj: dict) -> None:
+            self._send(code, json.dumps(obj).encode(), "application/json")
+
+        def _local(self) -> bool:
+            host = self.headers.get("Host", "")
+            return host in (f"127.0.0.1:{port_ref[0]}", f"localhost:{port_ref[0]}")
+
+        def _allowed(self) -> bool:
+            got = self.headers.get("X-Understanding-Token", "")
+            return self._local() and hmac.compare_digest(got, helper.token)
+
+        def do_GET(self) -> None:  # noqa: N802
+            if not self._local():
+                return self._send(403, b"forbidden", "text/plain")
+            if self.path in ("/", "/index.html"):
+                html = render_html(helper.data, live_token=helper.token)
+                return self._send(200, html.encode(), "text/html; charset=utf-8")
+            if self.path == "/api/status":
+                if not self._allowed():
+                    return self._json(403, {"error": "forbidden"})
+                return self._json(200, helper.status())
+            self._send(404, b"not found", "text/plain")
+
+        def do_POST(self) -> None:  # noqa: N802
+            if not self._allowed():
+                return self._json(403, {"error": "forbidden"})
+            if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                return self._json(415, {"error": "send JSON"})
+            size = int(self.headers.get("Content-Length") or 0)
+            if size > MAX_BODY:
+                return self._json(413, {"error": "too large"})
+            try:
+                req = json.loads(self.rfile.read(size) or b"{}")
+            except ValueError:
+                return self._json(400, {"error": "bad JSON"})
+            try:
+                if self.path == "/api/key":
+                    return self._json(200, helper.set_key(str(req.get("key", ""))))
+                if self.path == "/api/explain":
+                    return self._json(200, helper.explain(req))
+            except NeedKey as e:
+                return self._json(401, {"error": str(e), "need_key": True})
+            except ex.StopExplaining as e:
+                return self._json(
+                    401 if helper.provider is None else 503,
+                    {"error": str(e), "need_key": helper.provider is None},
+                )
+            except ex.ExplainError as e:
+                return self._json(422, {"error": str(e)})
+            self._json(404, {"error": "not found"})
+
+    return Handler
+
+
+def serve(helper: Helper, port: int = 8765) -> ThreadingHTTPServer:
+    """Start the helper on 127.0.0.1 (port 0 picks a free one). Call serve_forever() on it."""
+    port_ref = [port]
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(helper, port_ref))
+    port_ref[0] = httpd.server_address[1]
+    return httpd

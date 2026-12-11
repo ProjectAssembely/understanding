@@ -4,7 +4,9 @@ import type { Selection } from "./CityScene";
 import type { Index } from "./model";
 import { ancestors, search } from "./model";
 import { describeDistrict, describeNode, describeSystem, topicGroups, usersOf } from "./describe";
+import { Breakdown, KeyBox } from "./Breakdown";
 import { highlight } from "./highlight";
+import { ask, isLive, NeedKey } from "./live";
 import { THEMES, type ThemeName } from "./theme";
 import type { Evidence, Explanation, GEdge, GNode } from "./types";
 
@@ -466,16 +468,46 @@ const SECTIONS: Record<string, [string, string][]> = {
 
 export function Explained({ index, id }: { index: Index; id: string | null }) {
   const all = index.analysis.explanations;
-  const e: Explanation | undefined = id ? all?.[id] : undefined;
-  if (!e) {
-    return id === "repo" && Object.keys(all ?? {}).length === 0 ? (
-      <p className="muted small hint">
-        For plain-language explanations of every part, run{" "}
-        <code>understanding explain analysis.json</code> with your own Anthropic key or a local
-        Ollama model.
-      </p>
-    ) : null;
+  const [fetched, setFetched] = useState<Record<string, Explanation>>({});
+  const [state, setState] = useState<"idle" | "busy" | "key" | string>("idle");
+  useEffect(() => setState("idle"), [id]);
+  const e: Explanation | undefined = id ? (all?.[id] ?? fetched[id]) : undefined;
+  if (e) return <ExplanationCard e={e} />;
+  if (!id) return null;
+  if (isLive && index.byId.has(id)) {
+    const go = () => {
+      setState("busy");
+      ask({ what: "node", id })
+        .then(({ result }) => {
+          const ex = result as unknown as Explanation;
+          (index.analysis.explanations ??= {})[id] = ex;
+          setFetched((f) => ({ ...f, [id]: ex }));
+          setState("idle");
+        })
+        .catch((err) => setState(err instanceof NeedKey ? "key" : String(err.message ?? err)));
+    };
+    return (
+      <section className="explained">
+        {state === "key" ? (
+          <KeyBox onDone={go} />
+        ) : (
+          <button className="primary" disabled={state === "busy"} onClick={go}>
+            {state === "busy" ? "Explaining…" : "✦ Explain this with AI"}
+          </button>
+        )}
+        {state !== "idle" && state !== "busy" && state !== "key" && <p className="error small">{state}</p>}
+      </section>
+    );
   }
+  return id === "repo" && Object.keys(all ?? {}).length === 0 ? (
+    <p className="muted small hint">
+      For plain-language explanations of every part, run <code>understanding serve analysis.json</code>{" "}
+      (live, with your own API key) or <code>understanding explain analysis.json</code>.
+    </p>
+  ) : null;
+}
+
+export function ExplanationCard({ e }: { e: Explanation }) {
   const rows = SECTIONS[e.level] ?? SECTIONS.function;
   return (
     <section className="explained">
@@ -509,6 +541,7 @@ export function Explained({ index, id }: { index: Index; id: string | null }) {
 
 export function Details({ index, map, selection, theme, onSelect }: Props) {
   const T = THEMES[theme];
+  const [breakdown, setBreakdown] = useState<string | null>(null);
   const go = (id: string) => onSelect({ kind: "node", id }, true);
   const goDistrict = (id: string) => onSelect({ kind: "district", id }, true);
 
@@ -600,7 +633,14 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
               </button>
             ))}
           </div>
-          <h2>{node.name}</h2>
+          <div className="title-row">
+            <h2>{node.name}</h2>
+            {(node.kind === "function" || node.kind === "class") && (
+              <button className="explain-btn" onClick={() => setBreakdown(node.id)} title="Explain this, down to each line and word">
+                ✦ Explain
+              </button>
+            )}
+          </div>
           <p className="muted">
             <span className={`kind ${node.kind}`}>{node.kind}</span>
             {node.path && (
@@ -727,6 +767,9 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
       )}
       <Explained index={index} id={explainId} />
       {body}
+      {breakdown && index.byId.get(breakdown) && (
+        <Breakdown index={index} node={index.byId.get(breakdown)!} onClose={() => setBreakdown(null)} />
+      )}
     </aside>
   );
 }

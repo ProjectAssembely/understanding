@@ -196,3 +196,39 @@ main { flex: 1; display: flex; min-height: 0; }
 .details .explained .ex-list li::before { content: "• "; color: var(--faint); }
 .ex-foot { margin: 8px 0 0; font-size: 11px; color: var(--faint); }
 .hint code { font-size: 11px; }
+
+/* explain button and the in-depth breakdown */
+.title-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.explain-btn, .primary { border: 0; border-radius: 9px; padding: 6px 14px; font-weight: 700; color: #fff; background: linear-gradient(180deg, #4f8ff7, #2f6fe0); box-shadow: 0 2px 8px rgb(47 111 224 / 0.35); white-space: nowrap; }
+.explain-btn:hover, .primary:hover { filter: brightness(1.07); }
+.primary:disabled { opacity: 0.6; cursor: default; }
+.bd-back { position: fixed; inset: 0; z-index: 100; background: rgb(15 23 42 / 0.35); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.bd { width: min(1280px, 100%); height: min(860px, 100%); display: flex; flex-direction: column; background: var(--panel); color: var(--text); border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 24px 60px rgb(0 0 0 / 0.35); overflow: hidden; }
+.bd-head { display: flex; justify-content: space-between; align-items: flex-start; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.bd-head h2 { margin: 0; font-size: 22px; }
+.bd-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.bd-tools { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
+.bd-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr); }
+.bd-code { overflow: auto; padding: 10px 0; background: var(--code); font: 13px/1.6 ui-monospace, Menlo, monospace; border-right: 1px solid var(--line); }
+.bd-line { border-left: 3px solid transparent; }
+.bd-line.has { border-left-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.bd-line.on { background: color-mix(in srgb, var(--accent) 12%, transparent); border-left-color: var(--accent); }
+.bd-src { display: flex; cursor: pointer; white-space: pre; padding-right: 12px; }
+.bd-src:hover { background: var(--hover); }
+.bd-src .ln { display: inline-block; width: 48px; flex-shrink: 0; padding-right: 12px; text-align: right; color: var(--faint); user-select: none; }
+.word { border-radius: 4px; cursor: help; }
+.word:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.word.picked { background: color-mix(in srgb, var(--accent) 35%, transparent); outline: 1px solid var(--accent); }
+.bd-note { margin: 0 12px 6px 60px; padding: 4px 10px; border-radius: 6px; background: var(--panel); color: var(--muted); font: 13.5px/1.45 "Nunito Variable", Nunito, ui-rounded, system-ui, sans-serif; white-space: normal; box-shadow: var(--shadow-sm); }
+.bd-side { overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.bd-side .explained { margin: 0; }
+.bd-card { padding: 10px 12px; border-radius: 8px; background: var(--panel2); box-shadow: var(--shadow-sm); }
+.bd-card p { margin: 4px 0; }
+.word-card { border-left: 3px solid var(--accent); }
+.bd-quote { margin: 4px 0; padding: 6px 8px; border-radius: 6px; background: var(--code); font: 12.5px ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+.keybox { padding: 12px 14px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+.kb-title { font-weight: 800; margin-bottom: 4px; }
+.keybox p { margin: 4px 0 8px; }
+.kb-row { display: flex; gap: 8px; }
+.kb-row input { flex: 1; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.keybox a { color: var(--accent); }

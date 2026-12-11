@@ -3,7 +3,7 @@
 // carries open triple-quoted strings across lines. No dependency, no HTML strings: it returns
 // tokens that React renders as text.
 
-export type TokKind = "kw" | "str" | "com" | "num" | "dec" | "def" | "bi" | "self" | "op" | "";
+export type TokKind = "kw" | "str" | "com" | "num" | "dec" | "def" | "bi" | "self" | "op" | "name" | "";
 export interface Tok {
   t: string;
   k: TokKind;
@@ -48,7 +48,8 @@ export function highlight(lines: string[]): Tok[][] {
     const push = (t: string, k: TokKind) => {
       if (!t) return;
       const last = out[out.length - 1];
-      if (last && last.k === k) last.t += t;
+      // names stay separate tokens, so each word can be clicked on its own
+      if (last && last.k === k && k !== "name" && k !== "kw" && k !== "bi" && k !== "self" && k !== "def") last.t += t;
       else out.push({ t, k });
     };
     let i = 0;
@@ -103,7 +104,7 @@ export function highlight(lines: string[]): Tok[][] {
           if (w === "def" || w === "class") afterDefClass = true;
         } else if (w === "self" || w === "cls") push(w, "self");
         else if (BI.has(w)) push(w, "bi");
-        else push(w, "");
+        else push(w, "name");
         i += w.length;
         continue;
       }

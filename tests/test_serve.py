@@ -1,0 +1,135 @@
+import json
+import threading
+import urllib.error
+import urllib.request
+
+import pytest
+from test_explain import FIXTURE, FakeProvider
+
+from understanding import explain as ex
+from understanding.analyze import analyze, snapshot_from_dir
+from understanding.serve import Helper, serve
+
+
+class LineFake(FakeProvider):
+    def complete(self, system, cached, prompt, schema, level):
+        self.calls.append((system, cached, prompt, level))
+        if schema is ex.LINE_SCHEMA:
+            return {
+                "overview": "o",
+                "lines": [{"line": 1, "text": "outside"}, {"line": 99999, "text": "x"}],
+            }
+        return super().complete(system, cached, prompt, schema, level)
+
+
+@pytest.fixture
+def running(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    data = analyze(snapshot_from_dir(FIXTURE)).to_dict()
+    path = tmp_path / "analysis.json"
+    path.write_text(json.dumps(data))
+    fake = LineFake()
+    keys = []
+    helper = Helper(data, path, make_claude=lambda model, key: (keys.append(key), fake)[1])
+    httpd = serve(helper, 0)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    yield helper, base, fake, keys, path
+    httpd.shutdown()
+
+
+def call(base, path, body=None, token=None, host=None):
+    headers = {}
+    if token:
+        headers["X-Understanding-Token"] = token
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    if host:
+        headers["Host"] = host
+    req = urllib.request.Request(
+        base + path, data=None if body is None else json.dumps(body).encode(), headers=headers
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def test_page_carries_token_and_may_only_reach_itself(running):
+    helper, base, *_ = running
+    code, html = call(base, "/")
+    assert code == 200
+    assert f'content="{helper.token}"'.encode() in html
+    assert b"connect-src 'self'" in html
+
+
+def test_saved_maps_cannot_connect_anywhere():
+    from understanding.report import render_html
+
+    html = render_html({"nodes": []})
+    csp = html.split('http-equiv="Content-Security-Policy" content="')[1].split('"')[0]
+    assert "connect-src" not in csp  # default-src 'none' covers it: no requests at all
+    assert '<meta name="understanding-live"' not in html
+
+
+def test_api_needs_the_token_and_a_local_host(running):
+    helper, base, *_ = running
+    assert call(base, "/api/status")[0] == 403
+    assert call(base, "/api/status", token="wrong")[0] == 403
+    port = base.rsplit(":", 1)[1]
+    assert call(base, "/api/status", token=helper.token, host=f"evil.example:{port}")[0] == 403
+    code, body = call(base, "/api/status", token=helper.token)
+    assert code == 200 and json.loads(body)["connected"] is False
+
+
+def test_key_flow_then_explain_and_cache(running):
+    helper, base, fake, keys, path = running
+    t = helper.token
+    code, body = call(base, "/api/explain", {"what": "lines", "id": "todo.cli:main"}, t)
+    assert code == 401 and json.loads(body)["need_key"]
+    assert call(base, "/api/key", {"key": "not-a-key"}, t)[0] == 422
+    code, body = call(base, "/api/key", {"key": "sk-ant-test123"}, t)
+    assert code == 200 and json.loads(body)["connected"]
+    assert keys == ["sk-ant-test123"]
+    # the key is nowhere on disk or in the page
+    assert b"sk-ant-test123" not in call(base, "/")[1]
+    assert "sk-ant-test123" not in path.read_text()
+
+    code, body = call(base, "/api/explain", {"what": "lines", "id": "todo.cli:main"}, t)
+    out = json.loads(body)
+    assert code == 200 and out["cached"] is False
+    assert all(x["line"] != 99999 for x in out["result"]["lines"])  # lines outside are dropped
+    n = len(fake.calls)
+    code, body = call(base, "/api/explain", {"what": "lines", "id": "todo.cli:main"}, t)
+    assert json.loads(body)["cached"] is True and len(fake.calls) == n
+    assert "sk-ant" not in helper.cache_path.read_text()
+
+    code, body = call(base, "/api/explain", {"what": "node", "id": "todo.cli:main"}, t)
+    assert code == 200
+    assert "todo.cli:main" in json.loads(path.read_text())["explanations"]
+
+    code, body = call(
+        base,
+        "/api/explain",
+        {"what": "token", "id": "todo.cli:main", "line": 3, "token": "args"},
+        t,
+    )
+    assert code == 200 and "here" in json.loads(body)["result"]
+    bad = {"what": "token", "id": "todo.cli:main", "line": 3, "token": "a b"}
+    assert call(base, "/api/explain", bad, t)[0] == 422
+
+
+def test_refused_key_asks_again(running):
+    helper, base, fake, keys, path = running
+
+    class Refuse(ex.Provider):
+        def complete(self, *a):
+            raise ex.StopExplaining("refused")
+
+    helper.provider = Refuse()
+    code, body = call(base, "/api/explain", {"what": "lines", "id": "todo.cli:main"}, helper.token)
+    assert code == 401 and json.loads(body)["need_key"]
+    assert helper.provider is None
