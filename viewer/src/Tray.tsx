@@ -11,13 +11,19 @@ export function SaveControl({ selection, items, onAdd }: { selection: Selection;
   const [note, setNote] = useState("");
   if (!selection) return null;
   const saved = items.filter((t) => t.target.kind === selection.kind && t.target.id === selection.id).length;
-  if (!open) {
-    return (
-      <button className="save-btn" onClick={() => setOpen(true)} title="Save this place to the tray: something to fix, an idea or a question">
-        {saved ? `Saved ${saved > 1 ? `${saved}×` : "✓"}` : "Save"}
-      </button>
-    );
-  }
+  // a square button at the foot of the panel, pressed in like Explain; once saved it goes solid
+  // and reads Saved. The form opens above it.
+  const button = (
+    <button
+      className={`sunk save-square${saved ? " solid" : ""}${open ? " on" : ""}`}
+      onClick={() => setOpen(!open)}
+      aria-pressed={!!saved}
+      title={saved ? `Saved${saved > 1 ? ` ${saved} times` : ""}. Press to save it again: something to fix, an idea or a question` : "Save this place to the tray: something to fix, an idea or a question"}
+    >
+      <span className="engraved">{saved ? "Saved" : "Save"}</span>
+    </button>
+  );
+  if (!open) return <div className="save-dock">{button}</div>;
   const add = () => {
     onAdd({
       key: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
@@ -30,10 +36,12 @@ export function SaveControl({ selection, items, onAdd }: { selection: Selection;
     setOpen(false);
   };
   return (
-    <div className="save-form">
+    <div className="save-dock">
+    {button}
+    <div className="save-form save-pop" role="dialog" aria-label="Save to the tray">
       <div className="chips" role="group" aria-label="Kind">
         {TRAY_TYPES.map((t) => (
-          <button key={t.id} className={type === t.id ? "on" : ""} aria-pressed={type === t.id} onClick={() => setType(t.id)}>
+          <button key={t.id} className={`sunk${type === t.id ? " solid" : ""}`} aria-pressed={type === t.id} onClick={() => setType(t.id)}>
             {t.label}
           </button>
         ))}
@@ -51,8 +59,9 @@ export function SaveControl({ selection, items, onAdd }: { selection: Selection;
       />
       <div className="save-actions">
         <button className="link small" onClick={() => setOpen(false)}>Cancel</button>
-        <button className="save-btn" onClick={add}>Save to tray</button>
+        <button className="sunk" onClick={add}><span className="engraved">Save to tray</span></button>
       </div>
+    </div>
     </div>
   );
 }
