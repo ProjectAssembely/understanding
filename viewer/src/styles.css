@@ -748,3 +748,16 @@ html[data-theme="light"] .stage > .nav-open:hover, html[data-theme="light"] .lay
 .details .overview ul, .details .overview ol { margin: 4px 0 10px; }
 .details .overview ol { padding-left: 20px; }
 .details .overview ol li { border-bottom: 0; }
+
+/* guided tour: one calm card at the foot of the map */
+.tour { position: absolute; left: 50%; bottom: 74px; transform: translateX(calc(-50% - 210px)); z-index: 35; width: min(520px, calc(100vw - 900px)); min-width: 360px; padding: 12px 16px 10px; border-radius: 14px; background: rgb(250 246 238 / 0.95); color: #2b241c; border: 1px solid rgb(120 95 60 / 0.2); box-shadow: 0 14px 36px rgb(0 0 0 / 0.25); backdrop-filter: blur(10px); animation: tip-in 0.2s ease-out; }
+[data-theme="dark"] .tour { background: rgb(28 32 40 / 0.93); color: #e6e9ef; border-color: rgb(255 255 255 / 0.12); }
+.tour-head { display: flex; align-items: baseline; gap: 10px; font-family: Fraunces, Georgia, serif; font-size: 18px; }
+.tour-head .icon { margin-left: auto; }
+.tour-step { font: 12px Nunito, system-ui, sans-serif; opacity: 0.6; }
+.tour p { margin: 6px 0 10px; font-size: 14.5px; line-height: 1.5; max-height: 30vh; overflow-y: auto; }
+.tour-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tour-dots { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+.tour-dots span { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.22; }
+.tour-dots span.on { opacity: 0.8; }
+.details .overview .tour-start { margin: 0 0 8px; }

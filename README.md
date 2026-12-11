@@ -110,6 +110,10 @@ understanding record analysis.json --sandbox --image my-app-deps:latest -- -m my
 
 A container is a strong fence, not a perfect one. For code you think is malicious, run the whole thing inside a disposable VM. Recording only works for Python so far. To record a web route, record the server and send it requests.
 
+### A first look and a guided tour
+
+With nothing selected, the side panel says what the repo is for (from its manifest and README), lists its main parts and suggests where to start reading: the entry points, the module everything leans on, and the main classes. **Take the tour** walks you through it one stop at a time: what it is, each main part, then how it runs, following the calls from where it starts. The map flies to each stop. Use the arrow keys to step and Esc to stop.
+
 ### Saved for later
 
 While you explore, press **Save** on any place to keep it as something to fix, an idea or a question, with a note. The **Saved** tray orders them bottom-up (what other saved places depend on comes first), adds what the analyzer knows (which tests call it, how many places depend on it, findings, outside effects), and copies one work list you can hand to Claude Code or any other agent.
