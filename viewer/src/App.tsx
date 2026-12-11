@@ -161,10 +161,6 @@ export function App({ analysis }: { analysis: Analysis }) {
             onKeyDown={poke}
             onFocus={wake}
           >
-            <span className="brand">
-              <strong>Understanding</strong>
-              <span className="repo">{analysis.repo}</span>
-            </span>
             <div className="search">
               <span className="glass" aria-hidden>⌕</span>
               <input placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
