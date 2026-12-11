@@ -110,6 +110,12 @@ understanding record analysis.json --sandbox --image my-app-deps:latest -- -m my
 
 A container is a strong fence, not a perfect one. For code you think is malicious, run the whole thing inside a disposable VM. Recording only works for Python so far. To record a web route, record the server and send it requests.
 
+### Saved for later
+
+While you explore, press **Save** on any place to keep it as something to fix, an idea or a question, with a note. The **Saved** tray orders them bottom-up (what other saved places depend on comes first), adds what the analyzer knows (which tests call it, how many places depend on it, findings, outside effects), and copies one work list you can hand to Claude Code or any other agent.
+
+![The tray: a fix, an idea and a question, each with its place, note and suggestions, and the Copy work list button](docs/img/tray.jpg)
+
 ### Accuracy of the map
 
 On a hand-labelled benchmark of 180 call sites across six real repos (requests, flask, click, httpx, starlette, httpie), the Python adapter named the right function every time it named one, and named 95.6% of the calls a reader could name. The JavaScript and TypeScript adapter, on 90 hand-labelled call sites in express, axios and ky, was also never wrong and named 91.3%. See [docs/ACCURACY.md](docs/ACCURACY.md). When the analyzer can't prove where a call goes, it leaves the call unnamed rather than guess.
