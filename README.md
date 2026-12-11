@@ -1,131 +1,151 @@
 # Understanding
 
-An agent that reads a software project and turns it into a visual map you can actually understand: what goes in, what comes out, how the pieces connect, and what a change would affect.
+Understanding reads a software project and draws it as a city you can walk through. Modules are cities, functions are buildings, and calls run on roads between them. It shows what goes in, what comes out, what touches the network or the disk, and what looks suspicious. Every claim points back to a file and line.
 
-## The idea
+![psf/requests as a city on a glass board: each module is a city, each function a building](docs/img/light-overview.jpg)
 
-Most code is understood by reading blocks of logic line by line. Understanding gives a higher-level view instead: an abstracted map of the system with accurate, precise descriptions of each part. You can feed it a proposed change and see what that change touches.
+## Why
 
-The bet behind it is that the next phase of computer science moves toward a more abstract, visual layer that is easier to understand than raw logic.
+Most code is understood by reading it line by line. Understanding gives a higher-level view first: a map of the whole system, with plain explanations of each part that you can open when you need them. The bet is that working with code moves toward a more visual, more abstract layer that is easier to grasp than raw logic.
 
-## Starting scope
+It is built for two jobs:
 
-- Input: a GitHub repository.
-- One language first (Python or JavaScript), then expand.
-- Small repos first. Accuracy on small projects beats vague coverage of large ones.
+- **Learning a codebase.** See its shape, follow a call from one end to the other, and read a short, grounded explanation of any part.
+- **Checking a repo before you trust it.** The same map shows install hooks, hidden code, odd network targets and other signs of malware, painted red, with likely bugs in orange.
 
-## What the map shows
+Nothing from the analyzed repo is installed or run.
 
-1. **Structure:** files, modules, functions, classes, and how they call each other.
-2. **Inputs and outputs:** entry points, CLI args, HTTP routes, files read and written, environment variables.
-3. **External effects:** network calls, filesystem access, shell or process execution, install hooks, editor auto-run config.
-4. **Change impact:** select or describe a change and highlight everything downstream of it.
+## What you get
 
-## Security view (folded-in feature)
+### The map
 
-Repo malware scanning was considered as a separate project and folded in here instead. The external-effects layer of the map doubles as a security report. Example: "this postinstall script downloads a file from a 3-day-old domain and runs it, and this module reads ~/.ssh and sends it over the network."
+- **Cities and buildings.** Each package is a district, each module a city, each function or method a building. Taller buildings are called more. Class blocks sit inside their city.
+- **Roads are calls.** Select anything to light up what it calls (outgoing) and what calls it (incoming), with slow dashes running from caller to callee. Roads that are used more are drawn heavier, and quiet ones fade when you zoom out.
+- **Two shapes.** A flat board, or a globe that spins and glides each place you pick to the centre.
+- **Two looks.** A calm day map of glass and cream, and a night map styled as a space station.
+- **Layers.** Imports, outside libraries and findings can each be switched on from the bottom left.
+- **System panel.** A searchable tree of the whole repo, grouped by package and module.
+- **Details panel.** For the selected place: a summary from the analyzer, its code, what it calls and what uses it, its effects and its findings.
 
-Things the security view should flag:
-- Install hooks: `package.json` preinstall/install/postinstall scripts, `setup.py`
-- Auto-run config: `.vscode/tasks.json`, git hooks, `Makefile`, `.github/workflows`
-- Obfuscation: long base64/hex blobs, `eval`, `exec`, `Function()`, `atob`, download-and-run (`curl ... | sh`, `powershell -enc`)
-- Odd network targets: hardcoded IPs, Discord/Telegram webhooks, paste sites, URL shorteners
-- Reads of sensitive files: `~/.ssh`, browser profiles, crypto wallets, `.env`
-- Committed binaries or large minified files in a source-only project
-- Hidden or bidirectional Unicode, code pushed off-screen with whitespace
-- Dependency risk: typosquatted or very low-download packages, odd git-URL pins
-- Account signals: new account, inflated stars, single giant commit
+| Day | Night |
+| --- | --- |
+| ![Session.send selected on the day map](docs/img/light-selected.jpg) | ![Session.send selected on the night map](docs/img/dark-selected.jpg) |
 
-It should read the repo through the GitHub API without cloning or running anything.
+![The day map as a glass globe](docs/img/light-globe.jpg)
 
-## Landscape (as of Dec 2026)
+### Explanations
 
-Existing "paste a URL, get a grade" scanners: codescan.dev, friskit.dev, SafeWeave, Flagrix (CLI, MCP server, browser extension), ghsafe, clonesafe, Insect, repo-tester, Repomancer, OpenSafe. Socket.dev covers dependencies only. Almost all are new, small, and static-only.
+Every part can be explained in plain words, kept short, with more on request.
 
-Where the gap is:
-- **Explaining, not grading.** Nobody visually shows what a repo does. That's this project's edge.
-- **Trust.** No tool owns this space yet.
-- **Dynamic analysis.** Running installs in a disposable sandbox and watching behavior is rare and hard.
-- **Prompt-injection resistance.** Any LLM layer needs deterministic checks underneath, since repos can contain text aimed at fooling AI scanners.
+- **Without any AI**, the panel already describes each place from its docstring and the call graph.
+- **With a model** (optional), `understanding explain` writes a short explanation of every function, class, module and of the whole system, grounded on the analyzer's facts and the code. Parts open as chips (purpose, inputs, steps, outputs, side effects, what to watch for), and **More context** asks for a wider view.
+- **Breakdown.** Press **Explain** on a function to open it next to a picture of how it flows: inputs, each step, what each step calls, and what comes out. Click a step or a line for short notes, or hold Shift and drag over lines to explain them together. Click any word for its meaning, shown right above it, from a built-in glossary and the analyzer, never from the model.
 
-No scanner can prove a repo is safe (runtime-fetched payloads, future dependency updates, logic bombs). The tool should say so honestly.
+![The breakdown of Session.send: the code, a word's meaning above it, and the flow picture](docs/img/breakdown.jpg)
 
-## Plan
+### Security findings and likely bugs
 
-1. Parse one language into a call/dependency graph (tree-sitter or the language's own AST tools).
-2. Detect external effects with deterministic rules.
-3. Render an interactive graph in the browser.
-4. Add LLM-written plain-language summaries per node, grounded in the parsed facts.
-5. Add change-impact highlighting.
-6. Test against known-malicious and known-good repos, compare with existing scanners, and find what they miss.
+The analyzer flags what it finds and the map marks it: a red warning sign for a security finding, an orange bug for a likely bug, bigger for more serious ones. Each finding names its rule, its severity and the exact line.
 
-## Warning to self
+![A known-malicious PyPI package: red signs over code that talks to bare IP addresses](docs/img/findings.jpg)
 
-"Accurate descriptions of arbitrary codebases" is a problem large companies are also chasing. Keep v1 small and correct.
+Security rules cover install-time code in `setup.py`, download-and-run, obfuscated or encoded code, code that acts as soon as it is imported, reads of secrets (SSH keys, cloud credentials, browser data, wallets), odd network targets (Discord and Telegram, request catchers, bare IPs, tunnels), recon, auto-run config (VS Code tasks, risky GitHub workflows, git hooks), hidden text, oversized files and committed binaries. Bug rules cover mutable default arguments, `is` against a literal, asserts on a tuple, duplicate dict keys, `return` in `finally`, bare `except: pass`, unreachable code and silently redefined functions.
 
-## Usage (early)
+Measured against [DataDog's malicious-package dataset](https://github.com/DataDog/malicious-software-packages-dataset) with [GuardDog](https://github.com/DataDog/guarddog) as the baseline (details in [docs/SECURITY_EVAL.md](docs/SECURITY_EVAL.md)):
+
+| Held-out set | Malicious packages caught | Good repos flagged |
+| --- | --- | --- |
+| Understanding | 92 / 100 | 0 / 15 |
+| GuardDog, threat rules | 82 / 100 | 8 / 15 |
+
+A larger false-alarm test on 300 popular Python repos is under way and will be added to that page. No scanner can prove a repo is safe: code fetched at run time, later dependency updates and well-hidden logic can all slip past static rules. Findings are reasons to read the code, not verdicts.
+
+### Accuracy of the map
+
+On a hand-labelled benchmark of 180 call sites across six real repos (requests, flask, click, httpx, starlette, httpie), the Python adapter named the right function every time it named one, and named 95.6% of the calls a reader could name. See [docs/ACCURACY.md](docs/ACCURACY.md). When the analyzer can't prove where a call goes, it leaves the call unnamed rather than guess.
+
+## Install and use
+
+Python 3.12 or newer.
 
 ```sh
-pip install -e ".[dev]"
-understanding fetch owner/repo            # list what would be analyzed
-understanding analyze owner/repo          # write analysis.json for a GitHub repo
-understanding analyze --local path/to/dir # or for a folder on this machine
-understanding analyze owner/repo --open   # also write analysis.html and open the map
-understanding view analysis.json          # rebuild the map from an existing analysis
+git clone https://github.com/ProjectAssembely/understanding && cd understanding
+pip install -e .
+
+understanding analyze owner/repo --open          # analyze a GitHub repo and open the map
+understanding analyze --local path/to/dir --open # or a folder on this machine
+understanding view analysis.json                 # rebuild the map from an analysis
 ```
 
-The map is one self-contained HTML file: no server, works offline, safe to share. Each module is a city and each function a building (taller = more calls). Calls between cities run on right-angle roads, one lane per pair of cities, and every call to an outside library takes the highway to the outside district.
+The map is a single HTML file: no server, works offline, safe to share. Set `GITHUB_TOKEN` to raise GitHub's rate limit.
 
-### Plain-language explanations (optional)
-
-`understanding explain` adds an explanation to every function, class, module and the whole system. The model is given the analyzer's facts (docstring, what it calls, what calls it, effects) and the code, and writes in the order people learn unfamiliar code: what it is for, where it fits, what goes in, what it does step by step, what comes out and what else it changes, then what to watch for. Functions are explained first, so modules and the system overview can build on them. Tests are skipped unless you pass `--include-tests`, and a re-run only fills in what is missing.
+### Explanations with a model (optional)
 
 ```sh
 pip install -e ".[ai]"
-ant auth login                                   # or: export ANTHROPIC_API_KEY=... (your own key)
-understanding explain analysis.json --limit 20   # try it on 20 functions first
-understanding explain analysis.json --html analysis.html
-understanding analyze owner/repo --summarize     # analyze and explain in one go
 
-# or use your own Claude Pro or Max plan through Claude Code (no API key):
-claude                                           # once: sign in with /login
-understanding explain analysis.json --provider claude-code --workers 2
+# Claude with your own account
+ant auth login                                   # or: export ANTHROPIC_API_KEY=...
+understanding explain analysis.json --limit 20   # try 20 functions first
+understanding serve analysis.json                # the map with live Explain buttons
 
-# or run a local model with Ollama, free and private (no key):
+# or your own Claude Pro or Max plan, through Claude Code (no API key)
+understanding serve analysis.json --provider claude-code
+
+# or a local model with Ollama, free and private
 ollama pull qwen2.5-coder:7b
 understanding explain analysis.json --provider ollama
 ```
 
-With `--provider claude-code`, each explanation runs `claude -p` on your machine with your own Claude Code sign-in. Claude Code is started with no tools, no MCP servers and no saved session, in an empty folder, so it sees only the analyzer's facts and the code. `ANTHROPIC_API_KEY` is not passed on, so the work goes to your plan and not to an API account. It counts against your plan's usage limits, and a whole repository can use a lot of them: try `--limit 20` first and keep `--workers` low. It is meant for your own use, not as a backend that explains code for other people. By default it uses `haiku` for functions and classes and `sonnet` for modules, the whole system and "More context"; `--model sonnet` (or `opus`, `haiku`) uses one model for everything.
+- **`serve`** opens the map with a small helper on 127.0.0.1. If it finds no credentials it asks for your API key, which stays in the helper's memory and is never written to disk or into the page. A saved HTML file can't connect anywhere.
+- **Claude Code** runs `claude -p` with no tools, no MCP servers and no saved session, so it sees only the facts and the code. It counts against your plan's limits and is meant for your own use.
+- **Repo text is data.** Code is sent to the model as data, and the model is told never to follow instructions found in it.
 
-#### Findings on the map
+**Keeping the cost down**
 
-When the analyzer flags something, the map shows it: a red warning sign over a place with a security finding and an orange bug over a likely bug, larger for more serious ones. The **Findings** button at the bottom left turns them on and off. Selecting a place lists its findings, worst first, each with the line it came from, and what the code touches (network, files, programs, settings, input).
+- Functions and classes go to `claude-haiku-5-5`. Modules, the whole system and "More context" go to `claude-sonnet-5-5`. `--model` picks one model for everything.
+- Answers are kept by a fingerprint of the code in `analysis.explain-cache.json`. After a `git pull` and a new analysis, only changed code is explained again.
+- Simple code (getters, one-line wrappers, empty functions, short tests) gets an answer from the analyzer with no model call. `--no-shortcuts`, or **Ask the AI** on the card, sends it to the model anyway.
+- **Usage caps.** By default a run stops at 100 requests or 400,000 tokens, and a day at 300 requests or 1,200,000 tokens. Change them with `--max-requests`, `--max-tokens`, `--daily-requests` and `--daily-tokens`; `0` turns a cap off. Cached answers and word meanings are free, and the page shows what has been used.
 
-#### Live breakdowns
+## Roadmap
 
-`understanding serve analysis.json` opens the map with a small helper running on this computer (127.0.0.1 only). Select a function or class and press **Explain** to open a breakdown. The code is shown as it is, and beside it a picture of how the function flows: what goes in, each step in order, the functions each step calls and what comes back, and what comes out. Click a step or a line for short notes, or hold Shift and drag over lines to have them explained together. Clicking a word gives its meaning straight away from a built-in glossary and the analyzer, with no model call. For a module or the whole system, **Explain** writes a plain explanation in the side panel. Answers are grounded on the analyzer's facts and cached next to the analysis. `understanding serve analysis.json --provider claude-code` uses your Claude plan instead and never asks for a key. With the default provider, if the helper finds no credentials, the page asks for your API key. The key is held only in the helper's memory and is never written to disk or into the page. A map saved as a plain HTML file cannot connect anywhere.
+Done:
 
-To keep the cost down:
+- Python adapter, call graph with confidence on every edge, and the accuracy benchmark.
+- The city map: flat and globe, day and night, layers, search, System tree, details panel.
+- Plain-language explanations with Claude, Claude Code or Ollama, the breakdown view, usage caps and token savers.
+- Effects, entry points, security rules and bug rules, shown on the map and measured against DataDog's dataset.
 
-- Functions and classes go to `claude-haiku-5-5`; modules, the whole system and "More context" go to `claude-sonnet-5-5`. `--model` picks one model for everything.
-- Answers are kept by a fingerprint of the code in `analysis.explain-cache.json`. After a `git pull` and a new analysis, only code that changed is explained again.
-- Simple code (getters, one-line wrappers, empty functions, short tests) is answered by the analyzer with no model call, marked "analyzer (no AI)". Pass `--no-shortcuts` to send it to the model too, or press "Ask the AI" on one in the map. Local models do reasonably on single functions but write weaker module and system overviews. Code from the repo is sent to the model as data, and the model is told never to follow instructions found in it.
+Next:
 
-#### Usage caps
+1. **False-alarm test on 300 popular Python repos**, then tune the rules that misfire.
+2. **JavaScript and TypeScript**, through the same language-neutral adapter, with npm rules (install scripts, `Function()`, `atob`) and a hand-labelled benchmark of their own.
+3. **Change impact.** Take a diff or pull request, find the functions it changes, and light up everything that depends on them.
+4. **Watch a call.** Run an entry point inside a disposable VM, record each call with its arguments, results and timings, and replay it on the map hop by hop, to see where data changes, where it slows and where it fails.
 
-`explain`, `analyze --summarize` and `serve` stop asking the model once a cap is reached, so a stray click or a large repo can't use up your plan or your credit. The defaults are 100 requests and 400,000 tokens per run (per `serve` session), and 300 requests and 1,200,000 tokens per day across all runs. Change them with `--max-requests`, `--max-tokens`, `--daily-requests` and `--daily-tokens`; `0` turns a cap off. Cached answers and glossary words are free. The page shows what has been used, and at the cap it says so and keeps showing what is already cached. Daily usage is kept in `~/.local/state/understanding/usage.json` (`%LOCALAPPDATA%\understanding` on Windows).
+Ideas for later:
 
-![psf/requests as a city: modules are cities, functions are buildings, calls run on roads](docs/img/requests-overview.png)
-![Session.send selected, with what it calls and what calls it](docs/img/requests-send.png)
+- **Guided tours.** A walk through the repo's streets in reading order, and traces of a whole use case from input to output.
+- **Map styles.** Other looks for the same city, such as a western town or a sleek minimal style.
+- **Branches as construction sites.** New or changed code on a branch shown as places under construction.
 
-### Working on the viewer
+The full plan is in [docs/PLAN.md](docs/PLAN.md).
+
+## Working on it
 
 ```sh
+pip install -e ".[dev]"
+pytest && ruff check .
+
 cd viewer && npm install
 npm run dev     # live-reloading viewer; drop an analysis.json on the page
-npm test        # model tests
+npm test
 npm run build   # rebuilds src/understanding/viewer_dist/index.html (commit the result)
 ```
 
-Set `GITHUB_TOKEN` to raise GitHub's rate limit. Nothing from the analyzed repo is installed or run.
+The analyzer is a pipeline: ingest (read the repo into memory), parse (one adapter per language), resolve (calls and imports, each with a confidence), detect (effects, security and bug rules) and emit (`analysis.json`). The viewer and the explanation layer only read that file.
+
+## License
+
+Apache-2.0.

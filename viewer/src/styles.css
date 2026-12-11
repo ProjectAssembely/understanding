@@ -621,11 +621,12 @@ html[data-theme="light"] .flow { --fl-out: #3f6a7f; --fl-back: #8a4b2a; }
 
 
 /* "Why are some calls unnamed?" and skipped files: at the bottom, above the colour key */
-.panel-foot { margin-top: auto; padding-top: 18px; }
+.panel-foot { margin-top: auto; padding-top: 18px; padding-bottom: 6px; }
+.panel-foot + .keybar { margin-top: 0; }
 
 /* The top bar keeps its dark-mode look in both modes, and the System hamburger and the Imports
    and Libraries buttons use the same frosted grey */
-.toolbar, .stage > .nav-open, .layers .layer:not(.on) {
+.toolbar {
   --glass: rgb(30 34 41 / 0.86); --glass-line: rgb(170 200 230 / 0.14);
   --seg-bg: rgb(170 200 230 / 0.07); --seg-on: rgb(170 200 230 / 0.18);
   --text: #e6ecf3; --muted: #aab6c3; --faint: #7c8896; --accent: #8fd0ff;
@@ -634,10 +635,21 @@ html[data-theme="light"] .flow { --fl-out: #3f6a7f; --fl-back: #8a4b2a; }
 .toolbar { color: var(--text); }
 .toolbar input { color: var(--text); }
 .toolbar input::placeholder { color: var(--faint); }
+/* the System hamburger and the Imports and Libraries words stay bare, in the top bar's
+   frosted grey, until switched on */
 .stage > .nav-open, .layers .layer:not(.on) {
-  background: var(--glass); border: 1px solid var(--glass-line); color: var(--muted); box-shadow: var(--bar-shadow);
-  backdrop-filter: blur(22px) saturate(170%); -webkit-backdrop-filter: blur(22px) saturate(170%); text-shadow: none;
+  background: none; border-color: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+  color: #c9d1db; text-shadow: 0 1px 3px rgb(0 0 0 / 0.55);
 }
-.stage > .nav-open { padding: 7px; border-radius: 10px; }
-.stage > .nav-open .burger { filter: none; }
-.stage > .nav-open:hover, .layers .layer:not(.on):hover { background: rgb(44 49 58 / 0.92); color: var(--text); }
+.stage > .nav-open .burger { filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.55)); }
+.stage > .nav-open:hover, .layers .layer:not(.on):hover { background: none; color: #ffffff; }
+/* by day the top bar is white frosted glass, and the bare map buttons are white */
+html[data-theme="light"] .toolbar {
+  --glass: rgb(255 255 255 / 0.74); --glass-line: rgb(0 0 0 / 0.08);
+  --seg-bg: rgb(0 0 0 / 0.055); --seg-on: #ffffff;
+  --text: #1d1d1f; --muted: #6e6e73; --faint: #8e8e93; --accent: #0a84ff;
+  --bar-shadow: 0 8px 24px rgb(0 0 0 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.8);
+}
+html[data-theme="light"] .stage > .nav-open, html[data-theme="light"] .layers .layer:not(.on) { color: #ffffff; text-shadow: 0 1px 3px rgb(0 0 0 / 0.45); }
+html[data-theme="light"] .stage > .nav-open .burger { filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.45)); }
+html[data-theme="light"] .stage > .nav-open:hover, html[data-theme="light"] .layers .layer:not(.on):hover { color: #ffffff; text-shadow: 0 1px 4px rgb(0 0 0 / 0.7); }
