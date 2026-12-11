@@ -105,3 +105,15 @@ def test_docstrings_are_kept_as_one_line_summaries():
     assert docs["w"] == "Tools for widgets."
     assert docs["w:make"] == "Make a widget."
     assert docs["w:W"] is None
+
+
+def test_docstring_titles_are_skipped():
+    from understanding.adapters.base import SourceFile
+    from understanding.adapters.python import PythonAdapter
+
+    src = (
+        b'"""\nrequests.sessions\n~~~~~~~~~~~~~~~~~\n\n'
+        b'This module provides a Session object.\n"""\n'
+    )
+    result = PythonAdapter().parse([SourceFile(path="s.py", content=src, commit_sha="x")])
+    assert {n.id: n.doc for n in result.nodes}["s"] == "This module provides a Session object."
