@@ -35,7 +35,7 @@ function Swatch({ color, shape = "square" }: { color: string; shape?: "square" |
   return <span className={`sw ${shape}`} style={{ ["--c" as string]: color }} />;
 }
 
-const KIND_COLOR: Record<string, string> = { class: "#c9a861", function: "#7f9fc4", external: "#94a3b8" };
+const KIND_COLOR: Record<string, string> = { class: "#fbbf24", function: "#60a5fa", external: "#94a3b8" };
 
 function SystemTree({ index, map, selection, onSelect }: Omit<Props, "theme">) {
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -153,12 +153,10 @@ function Legend({ theme }: { theme: ThemeName }) {
         <li><span className="flowkey" style={{ ["--c" as string]: T.out }} /> calls going out of the selection (dashes run caller → callee)</li>
         <li><span className="flowkey" style={{ ["--c" as string]: T.in }} /> calls coming in to the selection</li>
         <li><span className="sw square" style={{ ["--c" as string]: T.self }} /> the selection itself</li>
-        <li><span className="sw ring" style={{ ["--c" as string]: "#9187b8" }} /> district: a top-level package, outlined plate</li>
+        <li><span className="sw ring" style={{ ["--c" as string]: "#a78bfa" }} /> district: a top-level package, outlined plate</li>
         <li><span className="sw square" style={{ ["--c" as string]: "#4e79a7" }} /> city: one module; its roads carry its colour</li>
         <li><span className="sw dot" style={{ ["--c" as string]: KIND_COLOR.class }} /> class: a walled block of method buildings</li>
         <li><span className="sw dot" style={{ ["--c" as string]: KIND_COLOR.function }} /> function: a building, taller when it takes part in more calls</li>
-        <li className="shapes">Buildings by shape: <b>pointed tower</b> function · <b>eight-sided rotunda</b> method · <b>gabled house</b> test · <b>kiosk with a cone</b> special __method__ · <b>low shed</b> private _helper · <b>dome</b> empty class · <b>warehouse</b> outside library</li>
-        <li>Districts are raised terraces; each has its own corner cut (square, chamfered, rounded, notched).</li>
         <li><span className="faded">faded road</span>: only <i>likely</i> calls (the analyzer could not prove them)</li>
       </ul>
     </details>
@@ -624,10 +622,8 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
         )}
         <p className="help">
           Click a district, a city or a building to see what it calls and what calls it: the
-          paths light up and dashes run from caller to callee. Double-click to fly there. In the flat
-          city, drag to look around, scroll to fly forward, right-drag to slide, and use W A S D
-          or the arrow keys to move (Q and E go down and up). On the sphere, drag to turn it.
-          Hover a road to see where it goes.
+          paths light up and dashes run from caller to callee. Double-click to fly there. Drag to
+          orbit, scroll to zoom, right-drag to pan. Hover a road to see where it goes.
         </p>
       </>
     );
