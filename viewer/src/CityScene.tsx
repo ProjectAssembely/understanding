@@ -541,6 +541,9 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     for (const s of map.streets) {
       const len = s.to - s.from;
       const color = new THREE.Color(s.highway ? T.highway : T.street);
+      // on the day globe the streets are left out: the glass shows between the districts, and
+      // the roads (the links) run over it on their own
+      if (sphere && !T.station) continue;
       if (s.axis === "h") plane(s.from, s.at - s.width / 2, len, s.width, Y.street, color);
       else plane(s.at - s.width / 2, s.from, s.width, len, Y.street, color);
       if (T.station && s.highway) {
