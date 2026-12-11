@@ -42,6 +42,9 @@ interface Props {
   traceStep: number | null;
   /** Resting on a building for a moment: its id and the pointer, for the neighbourhood mini-map. */
   onPeek?: (p: { id: string; x: number; y: number } | null) => void;
+  /** Places that answer the question in the search bar: lit up, the rest faded, while
+   *  nothing is selected. */
+  marked?: string[];
   /** Where the tour starts: a pin on the map. Pressing its sign calls onStartPin. */
   startPin?: string | null;
   onStartPin?: () => void;
@@ -596,13 +599,14 @@ interface Lab {
   sign: boolean;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin, marked = [] }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
     setImpact: (on: boolean) => void;
     setTrace: (on: boolean) => void;
     setLess: (on: boolean) => void;
+    setMarked: (ids: string[]) => void;
     setTraceStep: (i: number | null) => void;
     fly: (to: string) => void;
     resize: () => void;
@@ -613,6 +617,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   onStartPinRef.current = onStartPin;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
+  const markedRef = useRef(marked);
   const lessRef = useRef(less);
   lessRef.current = less;
   const impactRef = useRef(showImpact);
@@ -1482,6 +1487,23 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const glow = (ids: Iterable<string>) => {
         for (const id of ids) for (const { mat } of buildingParts.get(id) ?? []) mat.emissive.copy(SELF).multiplyScalar(0.35);
       };
+      if (!s && markedRef.current.length > 0) {
+        // the answer to a question: those places glow and are named, the rest fade
+        const ids = new Set<string>();
+        markedRef.current.forEach((id, i) => {
+          const city = map.cityById.get(id);
+          if (city) city.buildings.forEach((b) => ids.add(b.id));
+          const b = map.buildingOf.get(id);
+          if (b) {
+            ids.add(b);
+            showBuildingLab(b, "self", 20 - i);
+          }
+        });
+        setRoads(() => false);
+        fade(ids);
+        glow(ids);
+        return;
+      }
       if (!s) {
         setRoads(null);
         if (impactRef.current && iv) showImpactView(fade);
@@ -1674,6 +1696,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       setSelection,
       setImpact: (on: boolean) => {
         impactRef.current = on;
+        setSelection(currentSelection);
+      },
+      setMarked: (ids: string[]) => {
+        markedRef.current = ids;
         setSelection(currentSelection);
       },
       setLess: (on: boolean) => {
@@ -2015,6 +2041,11 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   useEffect(() => {
     api.current?.setLess(less);
   }, [less]);
+
+  const markedKey = marked.join("|");
+  useEffect(() => {
+    api.current?.setMarked(markedKey ? markedKey.split("|") : []);
+  }, [markedKey]);
 
   useEffect(() => {
     api.current?.setTraceStep(traceStep);

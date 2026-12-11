@@ -922,3 +922,14 @@ body.dragging-win, body.dragging-win * { cursor: grabbing !important; user-selec
 .ask .answer .chips button { height: 24px; padding: 0 9px; border-radius: 6px; border: 1px solid rgb(120 95 60 / 0.3); background: rgb(120 95 60 / 0.08); color: inherit; font: 12.5px ui-monospace, Menlo, monospace; cursor: pointer; text-shadow: none; box-shadow: none; }
 .ask .answer .chips button:hover { background: rgb(120 95 60 / 0.18); }
 [data-theme="dark"] .ask .answer .chips button { border-color: rgb(255 255 255 / 0.18); background: rgb(255 255 255 / 0.06); }
+
+/* a question in the search bar: what lights up, and the AI's answer */
+.results.asked { padding: 8px 8px 4px; width: 440px; }
+.results.asked ul { list-style: none; margin: 0; padding: 0; }
+.results.asked .asked-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; margin: 0 0 6px; opacity: 0.85; }
+.results.asked .asked-head button { height: 24px; padding: 0 10px; }
+.results.asked .why { float: right; font-family: Nunito, system-ui, sans-serif; font-size: 11.5px; opacity: 0.55; margin-left: 8px; }
+.results.asked .asked-head button, .results.asked .chips button { width: auto; }
+.results.asked { background: rgb(250 246 238 / 0.97); color: #2b241c; border-radius: 10px; }
+[data-theme="dark"] .results.asked { background: rgb(28 32 40 / 0.96); color: #e6e9ef; }
+.results.asked .answer p { white-space: normal; font-family: Nunito, system-ui, sans-serif; }

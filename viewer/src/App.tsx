@@ -6,6 +6,9 @@ import { TrayPanel } from "./Tray";
 import { TourCard } from "./Tour";
 import { LEVELS, LevelContext, savedLevel, storeLevel, type Level } from "./level";
 import { buildTour, startPlace } from "./tour";
+import { answerLocally, isQuestion } from "./question";
+import { AnswerView, askQuestion, type Answer } from "./Ask";
+import { isLive, NeedKey } from "./live";
 import { loadTray, saveTray, type TrayItem } from "./tray";
 import { Details, SystemTree, TreeSearch } from "./Details";
 import { buildIndex, search } from "./model";
@@ -128,7 +131,22 @@ export function App({ analysis }: { analysis: Analysis }) {
     return buildCityMap(index, { edgeKinds: kinds, showExternal: showExternal || shape === "sphere", wide: shape === "sphere", hideTests: less });
   }, [index, showExternal, showImports, shape, less]);
 
-  const results = useMemo(() => search(index, query), [index, query]);
+  // a question in the search bar: matched on the map at once, from the analysis alone; the
+  // AI is asked only when the reader presses Ask
+  const asking = isQuestion(query);
+  const results = useMemo(() => (asking ? [] : search(index, query)), [index, query, asking]);
+  const matches = useMemo(() => (asking ? answerLocally(index, query) : []), [index, query, asking]);
+  const [ai, setAi] = useState<{ q: string; a?: Answer; state: string } | null>(null);
+  const aiNow = ai && ai.q === query.trim() ? ai : null;
+  const askAI = () => {
+    const q = query.trim();
+    if (!isLive || !q) return;
+    setAi({ q, state: "busy" });
+    askQuestion(q, level, undefined, matches.map((m) => m.node.id))
+      .then((a) => setAi({ q, a, state: "idle" }))
+      .catch((e) => setAi({ q, state: e instanceof NeedKey ? "Add your API key in the Explain window first." : String(e.message ?? e) }));
+  };
+  const marked = !asking || selection ? [] : aiNow?.a?.places.length ? aiNow.a.places : matches.map((m) => m.node.id);
   const flyTo = (to: string) => setFly((f) => ({ to, n: (f?.n ?? 0) + 1 }));
 
   const select = (s: Selection, andFly = false) => {
@@ -180,6 +198,7 @@ export function App({ analysis }: { analysis: Analysis }) {
           showTrace={showTrace}
           traceStep={showTrace ? traceStep : null}
           onPeek={setPeek}
+          marked={marked}
           startPin={pin}
           onStartPin={startTour}
           insets={{ left: navOpen ? NAV_W : 0, right: DETAILS_W }}
@@ -213,7 +232,39 @@ export function App({ analysis }: { analysis: Analysis }) {
           >
             <div className="search">
               <span className="glass" aria-hidden>⌕</span>
-              <input placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <input
+                placeholder="Search, or ask a question"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && asking) askAI();
+                  if (e.key === "Escape") setQuery("");
+                }}
+              />
+              {asking && (
+                <div className="results asked">
+                  <div className="asked-head">
+                    {matches.length ? "Lit up on the map:" : "Nothing on the map matches those words."}
+                    {isLive && (
+                      <button className="sunk" onClick={askAI} disabled={aiNow?.state === "busy"}>
+                        {aiNow?.state === "busy" ? "Asking…" : "Ask the AI"}
+                      </button>
+                    )}
+                  </div>
+                  {aiNow?.a && <div className="ask"><AnswerView index={index} a={aiNow.a} onGo={go} /></div>}
+                  {aiNow && aiNow.state !== "idle" && aiNow.state !== "busy" && <p className="muted small">{aiNow.state}</p>}
+                  <ul>
+                    {matches.map((m) => (
+                      <li key={m.node.id}>
+                        <button onClick={() => go(m.node.id)}>
+                          <span className={`kind ${m.node.kind}`}>{m.node.kind}</span> {m.node.id}
+                          <span className="why">{m.why}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {results.length > 0 && (
                 <ul className="results">
                   {results.map((n) => (
