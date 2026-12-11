@@ -277,18 +277,26 @@ export function App({ analysis }: { analysis: Analysis }) {
                 Run <span className="tcount">{analysis.trace.calls.length}</span>
               </button>
             )}
-            {findingCount > 0 && (
-              <button
-                className={`layer findings${showFindings ? " on" : ""}`}
-                aria-pressed={showFindings}
-                onClick={() => setShowFindings(!showFindings)}
-                title="Show what the analyzer flagged: red for security, orange for likely bugs"
-              >
-                Findings <span className="tcount">{findingCount}</span>
-              </button>
-            )}
           </div>
         </div>
+        {findingCount > 0 && (
+          // findings: a caution sign at the bottom right of the map, just left of the side panel;
+          // an outline you can see through when off, solid when on
+          <button
+            className={`caution${showFindings ? " on" : ""}`}
+            aria-pressed={showFindings}
+            aria-label={`Findings: ${findingCount}`}
+            onClick={() => setShowFindings(!showFindings)}
+            title={`${findingCount} findings: red for malicious code, orange for likely bugs, yellow for logic errors`}
+          >
+            <svg viewBox="0 0 48 44" width="30" height="28" aria-hidden>
+              <path className="tri" d="M17 40 H8.5 Q3 40 5.6 35.2 L19.6 8.6 Q24 1.5 28.4 8.6 L42.4 35.2 Q45 40 39.5 40 H31" />
+              <path className="bang" d="M24 14.5 v13" />
+              <circle className="dot" cx="24" cy="38.5" r="2.3" />
+            </svg>
+            <span className="caution-n">{findingCount}</span>
+          </button>
+        )}
         {trayOpen && (
           <div className="tray-wrap" style={{ left: navOpen ? NAV_W + 12 : 12 }}>
             <TrayPanel index={index} items={tray} onChange={setTray} onGo={(s) => select(s)} onClose={() => setTrayOpen(false)} />
