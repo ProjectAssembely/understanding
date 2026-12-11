@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -51,24 +52,118 @@ def describe_entries(data: dict[str, Any]) -> list[str]:
     ]
 
 
+SANDBOX_IMAGE = "python:3.12-slim"
+SANDBOX_TIMEOUT = 300  # seconds, when no --timeout is given
+
+
+def sandbox_engine() -> str | None:
+    """podman, else docker, whichever is installed."""
+    return shutil.which("podman") or shutil.which("docker")
+
+
+def sandbox_command(
+    engine: str,
+    image: str,
+    repo: Path,
+    out_dir: Path,
+    target: list[str],
+    timeout: float,
+    name: str,
+    memory: str = "1g",
+) -> list[str]:
+    """A throwaway container for one recording: no network, the repo mounted read-only, no
+    privileges, a read-only root with a small /tmp, capped memory, CPU and processes. Only
+    the folder the trace is written to can be written from inside."""
+    pkg = Path(__file__).resolve().parent
+    return [
+        engine,
+        "run",
+        "--rm",
+        "--name",
+        name,
+        "--network",
+        "none",
+        "--read-only",
+        "--tmpfs",
+        "/tmp:rw,noexec,nosuid,size=256m",  # noqa: S108 - inside the container
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--pids-limit",
+        "256",
+        "--memory",
+        memory,
+        "--cpus",
+        "1",
+        "--user",
+        "65534:65534",
+        "-e",
+        "HOME=/tmp",
+        "-e",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "-e",
+        "PYTHONPATH=/opt/understanding-lib",
+        "-v",
+        f"{repo}:/repo:ro",
+        "-v",
+        f"{pkg}:/opt/understanding-lib/understanding:ro",
+        "-v",
+        f"{out_dir}:/out:rw",
+        "-w",
+        "/repo",
+        image,
+        "python",
+        "-m",
+        "understanding.recorder",
+        "--root",
+        "/repo",
+        "--out",
+        "/out/trace.json",
+        "--timeout",
+        str(timeout or SANDBOX_TIMEOUT),
+        "--",
+        *target,
+    ]
+
+
 def run(
-    repo: Path, target: list[str], timeout: float = 0, python: str | None = None
+    repo: Path,
+    target: list[str],
+    timeout: float = 0,
+    python: str | None = None,
+    sandbox: bool = False,
+    image: str = SANDBOX_IMAGE,
 ) -> dict[str, Any]:
-    """Run TARGET in REPO under the recorder and return the raw trace."""
+    """Run TARGET in REPO under the recorder and return the raw trace. With SANDBOX it runs in
+    a throwaway container (podman or docker) instead of on this machine."""
     with tempfile.TemporaryDirectory(prefix="understanding-rec-") as tmp:
         out = Path(tmp) / "trace.json"
-        here = str(Path(__file__).resolve().parent.parent)
-        env = dict(os.environ)
-        env["PYTHONPATH"] = here + os.pathsep + env.get("PYTHONPATH", "")
-        cmd = [python or sys.executable, "-m", "understanding.recorder", "--root", str(repo)]
-        cmd += ["--out", str(out)]
-        if timeout:
-            cmd += ["--timeout", str(timeout)]
-        cmd += ["--", *target]
-        try:
-            subprocess.run(cmd, cwd=repo, env=env, check=False)  # noqa: S603 - asked for
-        except KeyboardInterrupt:
-            pass  # the recorder catches Ctrl-C too, and writes what it has
+        if sandbox:
+            engine = sandbox_engine()
+            if not engine:
+                raise RuntimeError("--sandbox needs podman or docker installed")
+            os.chmod(tmp, 0o777)  # the container runs as nobody  # noqa: S103
+            name = f"understanding-rec-{os.getpid()}"
+            cmd = sandbox_command(engine, image, repo, Path(tmp), target, timeout, name)
+            limit = (timeout or SANDBOX_TIMEOUT) + 60
+            try:
+                subprocess.run(cmd, check=False, timeout=limit)  # noqa: S603 - asked for
+            except (subprocess.TimeoutExpired, KeyboardInterrupt):
+                subprocess.run([engine, "kill", name], check=False, capture_output=True)  # noqa: S603
+        else:
+            here = str(Path(__file__).resolve().parent.parent)
+            env = dict(os.environ)
+            env["PYTHONPATH"] = here + os.pathsep + env.get("PYTHONPATH", "")
+            cmd = [python or sys.executable, "-m", "understanding.recorder", "--root", str(repo)]
+            cmd += ["--out", str(out)]
+            if timeout:
+                cmd += ["--timeout", str(timeout)]
+            cmd += ["--", *target]
+            try:
+                subprocess.run(cmd, cwd=repo, env=env, check=False)  # noqa: S603 - asked for
+            except KeyboardInterrupt:
+                pass  # the recorder catches Ctrl-C too, and writes what it has
         if not out.exists():
             raise RuntimeError("the program stopped before the recorder could save anything")
         return json.loads(out.read_text(encoding="utf-8"))
