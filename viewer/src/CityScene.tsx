@@ -34,29 +34,108 @@ interface Props {
 // gaps stay apart at any zoom and nothing flickers
 const Y = { ground: -0.03, plate: 0, street: 0.01, plot: 0.03, road: 0.05, block: 0.06, text: 0.075, base: 0.08, flow: 0.18 };
 
-/** A vertical gradient for the sky, drawn behind everything. */
-function skyTexture(top: string, horizon: string, stars = false) {
+/** The sky, drawn behind everything: a smooth vertical fade (eased, with a little dither so it
+ *  never shows bands) and, by day, a few soft clouds. It repeats sideways so it can drift. */
+function skyTexture(top: string, horizon: string, clouds = false) {
   const c = document.createElement("canvas");
-  c.width = stars ? 1024 : 2;
-  c.height = stars ? 512 : 256;
+  c.width = clouds ? 2048 : 4;
+  c.height = 1024;
   const g = c.getContext("2d")!;
+  const a = new THREE.Color(top);
+  const b = new THREE.Color(horizon);
   const grad = g.createLinearGradient(0, 0, 0, c.height);
-  grad.addColorStop(0, top);
-  grad.addColorStop(1, horizon);
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    const k = t * t * (3 - 2 * t); // smoothstep: no hard edge at either end
+    grad.addColorStop(t, `#${a.clone().lerp(b, k).getHexString()}`);
+  }
   g.fillStyle = grad;
   g.fillRect(0, 0, c.width, c.height);
-  if (stars) {
-    let seed = 7; // the same sky every time
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 420; i++) {
-      const y = rnd() ** 1.6 * c.height * 0.85;
-      g.fillStyle = `rgba(220, 232, 255, ${0.25 + rnd() * 0.6})`;
-      g.fillRect(rnd() * c.width, y, rnd() < 0.08 ? 2 : 1, rnd() < 0.08 ? 2 : 1);
+  let seed = 11; // the same sky every time
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  if (clouds) {
+    // flat-bottomed cumulus: overlapping soft puffs, wrapped at the sides so the drift is seamless
+    const puff = (x: number, y: number, r: number, alpha: number) => {
+      for (const dx of [-c.width, 0, c.width]) {
+        const rg = g.createRadialGradient(x + dx, y, 0, x + dx, y, r);
+        rg.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+        rg.addColorStop(0.55, `rgba(255, 255, 255, ${alpha * 0.6})`);
+        rg.addColorStop(1, "rgba(255, 255, 255, 0)");
+        g.fillStyle = rg;
+        g.fillRect(x + dx - r, y - r, r * 2, r * 2);
+      }
+    };
+    for (let i = 0; i < 9; i++) {
+      const cx = (i / 9 + rnd() * 0.08) * c.width;
+      const cy = c.height * (0.12 + rnd() * 0.36);
+      const size = 38 + rnd() * 46;
+      const wide = 2.2 + rnd() * 2;
+      for (let k = 0; k < 30; k++) {
+        const u = rnd() * 2 - 1;
+        const r = size * (0.8 + rnd() * 0.6) * (1 - 0.4 * Math.abs(u));
+        puff(cx + u * size * wide, cy - rnd() * size * 0.45 * (1 - Math.abs(u)), r, 0.07 + rnd() * 0.05);
+      }
     }
   }
+  // dither: ±1 level of noise hides the steps an 8-bit fade would show
+  const img = g.getImageData(0, 0, c.width, c.height);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = rnd() * 2 - 1;
+    img.data[i] += n;
+    img.data[i + 1] += n;
+    img.data[i + 2] += n;
+  }
+  g.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
   return tex;
+}
+
+/** Stars as crisp points at infinity (they follow the camera), not pixels in a stretched image. */
+function starField(radius: number) {
+  const sprite = document.createElement("canvas");
+  sprite.width = sprite.height = 32;
+  const sg = sprite.getContext("2d")!;
+  const rg = sg.createRadialGradient(16, 16, 0, 16, 16, 16);
+  rg.addColorStop(0, "rgba(255,255,255,1)");
+  rg.addColorStop(0.45, "rgba(255,255,255,1)");
+  rg.addColorStop(0.7, "rgba(255,255,255,0.35)");
+  rg.addColorStop(1, "rgba(255,255,255,0)");
+  sg.fillStyle = rg;
+  sg.fillRect(0, 0, 32, 32);
+  const map = new THREE.CanvasTexture(sprite);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const group = new THREE.Group();
+  for (const [count, size, color] of [
+    [900, 1.6, "#c9d6ec"],
+    [260, 2.3, "#e4ecfa"],
+    [40, 3.2, "#ffffff"],
+  ] as const) {
+    const pos: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const z = rnd() * 2 - 1;
+      const t = rnd() * Math.PI * 2;
+      const r = Math.sqrt(1 - z * z);
+      pos.push(r * Math.cos(t) * radius, z * radius, r * Math.sin(t) * radius);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({
+      size: size * Math.min(window.devicePixelRatio, 2),
+      sizeAttenuation: false,
+      map,
+      color,
+      transparent: true,
+      depthWrite: false,
+    });
+    const pts = new THREE.Points(geo, mat);
+    pts.renderOrder = -10;
+    pts.frustumCulled = false;
+    group.add(pts);
+  }
+  return group;
 }
 
 /** Metal deck plating: a light square with a seam on two edges and a rivet in each corner.
@@ -172,7 +251,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     el.appendChild(layer);
 
     const scene = new THREE.Scene();
-    scene.background = skyTexture(T.skyTop, T.skyHorizon, !!T.station);
+    const sky = skyTexture(T.skyTop, T.skyHorizon, !T.station);
+    scene.background = sky;
     scene.add(new THREE.HemisphereLight("#fffaf0", theme === "dark" ? "#2a2620" : "#b9b4a6", theme === "dark" ? 1.6 : 1.85));
 
     // ---- geometry of the ground: flat board or a globe ----------------------------------------
@@ -202,6 +282,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       sphere ? W(x, 0, z).sub(centre).normalize() : new THREE.Vector3(0, 1, 0);
 
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, span * 20);
+    const stars = T.station ? starField(span * 12) : null;
+    if (stars) scene.add(stars);
     scene.add(camera);
     const sun = new THREE.DirectionalLight("#fff4e0", theme === "dark" ? 1.1 : 1.3);
     sun.position.set(-0.5, 0.8, 0.4); // relative to the camera, so the side in view is lit
@@ -268,6 +350,18 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
 
     // ---- lines: constant width on screen, so they never shimmer when zooming -----------------
     const lineMats = new Set<LineMaterial>();
+    // how near the camera is, 1 close up down to 0.3 far out: lines thin out and flows calm down
+    let zoomK = 1;
+    let shownK = -1;
+    const applyZoom = (force = false) => {
+      if (!force && Math.abs(zoomK - shownK) < 0.01) return;
+      shownK = zoomK;
+      for (const [m, px] of baseWidth) m.linewidth = Math.max(Math.min(px, 1), px * zoomK);
+      for (const m of bandMats) m.opacity = 0.45 * zoomK * zoomK;
+      for (const m of flowMats) m.opacity = 0.55 + 0.45 * zoomK;
+    };
+    /** Each line's width up close; zoomed out, every line is drawn thinner than this. */
+    const baseWidth = new Map<LineMaterial, number>();
     const linePoints = (pts: Pt[], y: number) => {
       const out: number[] = [];
       const push = (x: number, z: number) => {
@@ -296,6 +390,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       });
       m.resolution.set(el.clientWidth, el.clientHeight);
       lineMats.add(m);
+      baseWidth.set(m, px);
       const l = new Line2(g, m);
       l.computeLineDistances();
       return l;
@@ -653,12 +748,21 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const OUT = new THREE.Color(T.out);
     const IN = new THREE.Color(T.in);
     const SELF = new THREE.Color(T.self);
-    /** A path drawn as a soft wide band with bright dashes running from start to end. */
+    /** The soft bands under the flows, which fade the further out the camera is. */
+    const bandMats = new Set<LineMaterial>();
+    /** A path drawn as a soft band with a few slow dashes running from start to end. */
     const flow = (pts: Pt[], color: THREE.Color, px: number, group = highlight) => {
-      const under = line(pts, Y.flow, color.clone().lerp(bg, 0.55), px * 2.4);
+      const under = line(pts, Y.flow, color.clone().lerp(bg, 0.4), px * 1.8);
+      under.material.transparent = true;
+      under.material.opacity = 0.45 * zoomK;
+      bandMats.add(under.material);
       const top = line(pts, Y.flow + 0.01, color, px, true);
+      top.material.dashSize = 0.5;
+      top.material.gapSize = 4;
+      top.material.transparent = true;
       flowMats.push(top.material);
       group.add(under, top, arrowAt(pts, Y.flow + 0.01, color, 0.32));
+      applyZoom(true);
     };
     const clearGroup = (g: THREE.Group) => {
       for (const o of g.children) {
@@ -667,6 +771,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         const mat = m.material as THREE.Material;
         if (mat instanceof LineMaterial) {
           lineMats.delete(mat);
+          baseWidth.delete(mat);
+          bandMats.delete(mat);
           const i = flowMats.indexOf(mat);
           if (i >= 0) flowMats.splice(i, 1);
         }
@@ -1019,8 +1125,13 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         : camera.position.distanceTo(controls.target) / fitDistance0;
       const cut = THREE.MathUtils.clamp((far - 0.35) * 0.75, 0, 0.6);
       for (const [l, w] of roadWeight) l.visible = w >= cut;
-      // dashes run from caller to callee
-      for (const m of flowMats) m.dashOffset -= dt * 3;
+      zoomK = THREE.MathUtils.clamp(1.2 - far * 0.7, 0.3, 1);
+      applyZoom();
+      // dashes run slowly from caller to callee
+      for (const m of flowMats) m.dashOffset -= dt * 1.2;
+      // the clouds drift, very slowly; the stars stay at infinity
+      if (!T.station) sky.offset.x = (sky.offset.x + dt * 0.0025) % 1;
+      if (stars) stars.position.copy(camera.position);
       controls.update();
       renderer.render(scene, camera);
       layoutLabels();

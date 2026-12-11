@@ -442,3 +442,13 @@ html[data-theme="light"] {
 [data-theme="dark"] .explain-btn .engraved { color: #262c34; text-shadow: 0 1px 0 rgb(200 230 255 / 0.3), 0 -1px 0 rgb(0 0 0 / 0.5); }
 [data-theme="dark"] .layers .layer.on { background: linear-gradient(180deg, #3e7aa3, #2c5e80); border-color: rgb(143 208 255 / 0.45); color: #eaf6ff; }
 [data-theme="dark"] .lbl.city, [data-theme="dark"] .lbl.district { box-shadow: 0 0 0 1px rgb(143 208 255 / 0.18), 0 2px 8px rgb(0 0 0 / 0.5); }
+
+/* round 13: bare controls. The System button is just the hamburger (and its fading word);
+   Imports and Libraries are just their words until switched on */
+.stage > .nav-open, .layers .layer:not(.on) {
+  background: none; border-color: transparent; box-shadow: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.stage > .nav-open { padding: 4px; }
+.stage > .nav-open .burger { filter: drop-shadow(0 1px 1.5px color-mix(in srgb, var(--bg) 80%, transparent)); }
+.stage > .nav-open:hover, .layers .layer:not(.on):hover { background: none; color: var(--accent); }
