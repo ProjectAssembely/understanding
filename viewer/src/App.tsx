@@ -70,6 +70,9 @@ export function App({ analysis }: { analysis: Analysis }) {
   const findingCount = analysis.findings?.length ?? 0;
   const [showFindings, setShowFindings] = useState(() => (analysis.findings ?? []).some((f) => f.severity !== "low"));
   const [showImports, setShowImports] = useState(false);
+  // a saved change impact shows as soon as the map opens
+  const changedCount = analysis.impact?.changed.length ?? 0;
+  const [showImpact, setShowImpact] = useState(() => !!analysis.impact);
   const [selection, setSelection] = useState<Selection>(null);
   const [fly, setFly] = useState<{ to: string; n: number } | null>(null);
   const [query, setQuery] = useState("");
@@ -128,6 +131,7 @@ export function App({ analysis }: { analysis: Analysis }) {
           shape={shape}
           libraries={showExternal}
           showFindings={showFindings}
+          showImpact={showImpact}
           insets={{ left: navOpen ? NAV_W : 0, right: DETAILS_W }}
         />
         <aside className={`nav${navOpen ? "" : " closed"}`} aria-hidden={!navOpen}>
@@ -200,6 +204,19 @@ export function App({ analysis }: { analysis: Analysis }) {
             <button className={`layer${showExternal ? " on" : ""}`} aria-pressed={showExternal} onClick={() => setShowExternal(!showExternal)} title="Show the outside libraries the code uses">
               Libraries
             </button>
+            {analysis.impact && (
+              <button
+                className={`layer impact${showImpact ? " on" : ""}`}
+                aria-pressed={showImpact}
+                onClick={() => {
+                  setShowImpact(!showImpact);
+                  if (!showImpact) select(null, false);
+                }}
+                title="Show what the change touches: changed code glows, and what depends on it glows paler the further away it is"
+              >
+                Changes <span className="tcount">{changedCount}</span>
+              </button>
+            )}
             {findingCount > 0 && (
               <button
                 className={`layer findings${showFindings ? " on" : ""}`}
@@ -212,7 +229,7 @@ export function App({ analysis }: { analysis: Analysis }) {
             )}
           </div>
         </div>
-        <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} />
+        <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} />
       </main>
     </div>
   );

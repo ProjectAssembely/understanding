@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import webbrowser
 from collections import Counter
@@ -67,6 +68,26 @@ def build_parser() -> argparse.ArgumentParser:
     srv.add_argument("--ollama-host", default="http://localhost:11434")
     srv.add_argument("--no-open", action="store_true", help="do not open a browser")
     _budget_options(srv.add_argument_group("usage caps (0 = no cap)"))
+
+    imp = sub.add_parser(
+        "impact",
+        help="Show what a change affects: the places a diff edits and everything that uses them.",
+        description=(
+            "Read a diff, find the functions, classes and modules it changes in an analysis "
+            "of the changed code, then follow the calls backwards to everything that depends "
+            "on them. The result is saved into the analysis and lights up on the map."
+        ),
+    )
+    imp.add_argument("analysis", nargs="?", default="analysis.json")
+    src = imp.add_mutually_exclusive_group(required=True)
+    src.add_argument("--diff", metavar="FILE", help="a unified diff or .patch file ('-' = stdin)")
+    src.add_argument("--git", metavar="RANGE", help="a git range in --repo, such as main..HEAD")
+    src.add_argument("--pr", metavar="PR", help="a GitHub pull request: owner/name#12 or its URL")
+    imp.add_argument("--repo", default=".", help="the local clone for --git (default: here)")
+    imp.add_argument("--depth", type=int, default=6, help="how many calls away to follow")
+    imp.add_argument("--html", metavar="FILE", help="also write the interactive map to FILE")
+    imp.add_argument("--open", action="store_true", help="open the map in a browser")
+    imp.add_argument("--clear", action="store_true", help="remove a saved impact and stop")
 
     view = sub.add_parser("view", help="Turn an analysis.json into the interactive map.")
     view.add_argument("analysis", nargs="?", default="analysis.json")
@@ -333,6 +354,53 @@ def _analyze(args: argparse.Namespace) -> int:
     return code
 
 
+def _impact(args: argparse.Namespace) -> int:
+    from understanding import impact as im
+
+    path = Path(args.analysis)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"error: cannot read {path}: {e}", file=sys.stderr)
+        return 1
+    if args.clear:
+        data.pop("impact", None)
+        path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        print(f"  impact removed from {path}")
+        return 0
+    source: dict = {}
+    try:
+        if args.pr:
+            diff, source = im.diff_from_pr(args.pr)
+        elif args.git:
+            diff = im.diff_from_git(Path(args.repo), args.git)
+            source = {"git": args.git}
+        else:
+            raw = sys.stdin.buffer.read() if args.diff == "-" else Path(args.diff).read_bytes()
+            diff = raw.decode("utf-8", errors="replace")
+            source = {"diff": "stdin" if args.diff == "-" else Path(args.diff).name}
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    result = im.compute(data, diff, source, max_depth=args.depth)
+    data["impact"] = result
+    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    files = result["files"]
+    unread = [f for f in files if not f["analysed"] and f["status"] != "deleted"]
+    print(f"  {len(files)} files in the diff, {len(unread)} not in the analysis")
+    print(
+        f"  changed: {len(result['changed'])} places; "
+        f"affected: {len(result['affected'])} places that call them"
+    )
+    for ep in result["entry_points"][:10]:
+        print(f"  reaches {ep['kind']} entry point {ep['node']}")
+    if not files:
+        print("  the diff is empty")
+    if args.html or args.open:
+        _write_html(data, Path(args.html) if args.html else path.with_suffix(".html"), args.open)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "fetch":
@@ -343,6 +411,8 @@ def main(argv: list[str] | None = None) -> int:
         return _serve(args)
     if args.command == "explain":
         return _explain_file(args)
+    if args.command == "impact":
+        return _impact(args)
     return _analyze(args)
 
 

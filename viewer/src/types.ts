@@ -51,6 +51,8 @@ export interface Analysis {
   sources?: Record<string, string>;
   /** Plain-language explanations by node id, from `understanding explain` (opt-in). */
   explanations?: Record<string, Explanation>;
+  /** The impact of a change, from `understanding impact` (opt-in). */
+  impact?: Impact;
   schema_version: string;
 }
 
@@ -89,4 +91,18 @@ export interface EntryPoint {
   kind: string;
   detail: string;
   evidence: Evidence;
+}
+
+/** What a diff changes and what depends on it, from `understanding impact`. */
+export interface Impact {
+  source: { pr?: string; title?: string; url?: string; git?: string; diff?: string; base?: string; head?: string };
+  files: { path: string; old_path: string; status: string; added: number; removed: number; analysed: boolean }[];
+  /** Innermost function, class or module around each changed line, with the changed lines. */
+  changed: { node: string; path: string; lines: [number, number][]; status: string }[];
+  /** Places that call a changed place, directly (distance 1) or through others. */
+  affected: { node: string; distance: number; via: string }[];
+  entry_points: { node: string; kind: string; detail: string }[];
+  effects: { node: string; category: string }[];
+  /** Indexes into the analysis's findings: those on lines the diff touches. */
+  findings?: number[];
 }

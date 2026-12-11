@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { FINDING_COLOR, markers } from "./findings";
+import { impactView } from "./impact";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
@@ -29,6 +30,8 @@ interface Props {
   libraries: boolean;
   /** Icons over the places with security findings (red) and likely bugs (orange). */
   showFindings: boolean;
+  /** With nothing selected, light up what a diff changed and what depends on it. */
+  showImpact: boolean;
   /** Width of the panels over the left and right edges, so the view centres between them. */
   insets: { left: number; right: number };
 }
@@ -322,10 +325,11 @@ interface Lab {
   sign: boolean;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect, theme, shape, libraries, showFindings, insets }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape, libraries, showFindings, showImpact, insets }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
+    setImpact: (on: boolean) => void;
     fly: (to: string) => void;
     resize: () => void;
   } | null>(null);
@@ -333,6 +337,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   onSelectRef.current = onSelect;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
+  const impactRef = useRef(showImpact);
+  impactRef.current = showImpact;
   const insetsRef = useRef(insets);
   insetsRef.current = insets;
 
@@ -917,6 +923,42 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       }
     };
 
+    // ---- change impact: the changed buildings glow, what depends on them glows paler the
+    // further away it is, and the calls that carry the change are drawn; the rest turns to glass
+    const iv = impactView(index, map);
+    const CHANGE = new THREE.Color(T.change);
+    const showImpactView = (glass: (keep: Set<string>) => void) => {
+      if (!iv) return;
+      setRoads(() => false);
+      const keep = new Set<string>([...iv.changed, ...iv.affected.keys()]);
+      for (const cid of iv.cities) map.cityById.get(cid)?.buildings.forEach((b) => keep.add(b.id));
+      glass(keep);
+      const tint = (id: string, k: number) => {
+        for (const { mat, ground } of buildingParts.get(id) ?? []) {
+          if (ground) continue;
+          mat.color.lerp(CHANGE, Math.min(0.85, k * 1.4));
+          mat.emissive.copy(CHANGE).multiplyScalar(k * 0.6);
+        }
+      };
+      for (const cid of iv.cities) map.cityById.get(cid)?.buildings.forEach((b) => tint(b.id, 0.12));
+      for (const [id, d] of iv.affected) tint(id, 0.32 * Math.pow(0.7, d - 1));
+      for (const id of iv.changed) {
+        tint(id, 0.6);
+        // name the changed buildings when they are few enough to read
+        if (iv.changed.size <= 24) showBuildingLab(id, "self", 2);
+      }
+      const drawn = new Set<string>();
+      for (const [src, via] of iv.links) {
+        const e = (index.out.get(src) ?? []).find((x) => x.kind === "calls" && x.target === via);
+        const pts = e ? callPath(map, e) : null;
+        if (!pts || pts.length < 2) continue;
+        const key = pts.map((p) => p.join(",")).join(";");
+        if (drawn.has(key)) continue;
+        drawn.add(key);
+        flow(pts, CHANGE, 2.5);
+      }
+    };
+
     let currentSelection: Selection = null;
     const setSelection = (s: Selection) => {
       currentSelection = s;
@@ -945,6 +987,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       };
       if (!s) {
         setRoads(null);
+        if (impactRef.current && iv) showImpactView(glass);
         return;
       }
       const maxRoad = Math.max(1, ...map.roads.map((r) => r.edges.length));
@@ -1127,7 +1170,15 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const to = new THREE.Vector3(p.x, 0, p.z);
       flight = arc(to, offset.clone().normalize(), offset.length());
     };
-    api.current = { setSelection, fly: flyTo, resize: () => resize() };
+    api.current = {
+      setSelection,
+      setImpact: (on: boolean) => {
+        impactRef.current = on;
+        setSelection(currentSelection);
+      },
+      fly: flyTo,
+      resize: () => resize(),
+    };
 
     // ---- picking and hover -----------------------------------------------------------------------
     const ray = new THREE.Raycaster();
@@ -1291,6 +1342,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   useEffect(() => {
     if (fly) api.current?.fly(fly.to);
   }, [fly]);
+
+  useEffect(() => {
+    api.current?.setImpact(showImpact);
+  }, [showImpact]);
 
   useEffect(() => {
     api.current?.resize();

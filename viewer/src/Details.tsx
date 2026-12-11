@@ -10,6 +10,7 @@ import { Breakdown, KeyBox } from "./Breakdown";
 import { highlight } from "./highlight";
 import { ask, isLive, NeedKey } from "./live";
 import { THEMES, type ThemeName } from "./theme";
+import { impactOf, rangesText } from "./impact";
 import type { Evidence, Explanation, GEdge, GNode } from "./types";
 
 interface Props {
@@ -18,6 +19,142 @@ interface Props {
   selection: Selection;
   theme: ThemeName;
   onSelect: (s: Selection, fly?: boolean) => void;
+  showImpact?: boolean;
+}
+
+const KIND_WORD: Record<string, string> = { main: "script", cli: "command", http: "web route" };
+
+/** What a change touches, listed nearest first: the places it edits, then their callers. */
+function ImpactPanel({ index, onGo }: { index: Index; onGo: (id: string) => void }) {
+  const imp = index.analysis.impact;
+  if (!imp) return null;
+  const name = (id: string) => index.byId.get(id)?.name ?? id;
+  const byDistance = new Map<number, string[]>();
+  for (const a of imp.affected) byDistance.set(a.distance, [...(byDistance.get(a.distance) ?? []), a.node]);
+  const unread = imp.files.filter((f) => !f.analysed && f.status !== "deleted");
+  const removed = imp.files.filter((f) => f.status === "deleted");
+  const s = imp.source;
+  const title = s.pr ? (
+    <>
+      {s.url ? <a href={s.url} target="_blank" rel="noreferrer">{s.pr}</a> : s.pr}
+      {s.title ? ` · ${s.title}` : ""}
+    </>
+  ) : s.git ? <span className="mono">{s.git}</span> : <span className="mono">{s.diff ?? "a diff"}</span>;
+  const where = (id: string) => {
+    const n = index.byId.get(id);
+    const parent = n?.parent ? index.byId.get(n.parent) : undefined;
+    return parent && parent.kind !== "repo" ? parent.name : "";
+  };
+  const row = (id: string, extra?: ReactNode) => (
+    <li key={id}>
+      <button className="link" onClick={() => onGo(id)}>{name(id)}</button>
+      {where(id) && <span className="muted small"> in {where(id)}</span>}
+      {extra}
+    </li>
+  );
+  // a new file is one line, not one per function in it
+  const newFiles = new Map<string, number>();
+  const edited = imp.changed.filter((c) => {
+    if (c.status !== "added") return true;
+    newFiles.set(c.path, (newFiles.get(c.path) ?? 0) + 1);
+    return false;
+  });
+  const moduleOf = (path: string) => imp.changed.find((c) => c.path === path && index.byId.get(c.node)?.kind === "module")?.node;
+  const ways = (d: number) => (d === 1 ? "Call it directly" : `${d} calls away`);
+  return (
+    <section className="impact">
+      <div className="facts-label">Change</div>
+      <p>{title}</p>
+      <p className="muted">
+        {plural(imp.files.length, "file")} in the diff · {plural(imp.changed.length, "place")} changed ·{" "}
+        {plural(imp.affected.length, "place")} that depend on them
+      </p>
+      {imp.entry_points.length > 0 && (
+        <p>
+          Reaches{" "}
+          {imp.entry_points.map((e, i) => (
+            <span key={e.node}>
+              {i > 0 && ", "}
+              <button className="link" onClick={() => onGo(e.node)}>{name(e.node)}</button> ({KIND_WORD[e.kind] ?? e.kind})
+            </span>
+          ))}
+          , so people using the program can notice it.
+        </p>
+      )}
+      {(imp.findings ?? []).length > 0 && (
+        <details className="group" open>
+          <summary>Flagged on changed lines <span className="tcount">{imp.findings!.length}</span></summary>
+          <ul>
+            {imp.findings!.map((i) => {
+              const f = index.analysis.findings[i];
+              if (!f) return null;
+              return (
+                <li key={i}>
+                  <span className={`sev ${f.kind} ${f.severity}`}>{f.severity}</span> {f.message}
+                  {f.node && (
+                    <>
+                      {" "}
+                      <button className="link" onClick={() => onGo(f.node!)}>{name(f.node)}</button>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
+      <details className="group" open>
+        <summary>Changed <span className="tcount">{imp.changed.length}</span></summary>
+        <ul>
+          {[...newFiles].map(([path, n]) => {
+            const mod = moduleOf(path);
+            return (
+              <li key={path}>
+                {mod ? <button className="link" onClick={() => onGo(mod)}>{path}</button> : <span className="mono small">{path}</span>}
+                <span className="muted small"> new file, {plural(n, "place")}</span>
+              </li>
+            );
+          })}
+          {edited.map((c) => row(c.node, <span className="muted small"> · {rangesText(c.lines)}</span>))}
+        </ul>
+      </details>
+      {[...byDistance].sort((a, b) => a[0] - b[0]).map(([d, ids]) => (
+        <details className="group" key={d} open={d === 1}>
+          <summary>{ways(d)} <span className="tcount">{ids.length}</span></summary>
+          <ul>{ids.map((id) => row(id))}</ul>
+        </details>
+      ))}
+      {(unread.length > 0 || removed.length > 0) && (
+        <details className="group">
+          <summary>Not on the map <span className="tcount">{unread.length + removed.length}</span></summary>
+          <ul>
+            {unread.map((f) => <li key={f.path} className="mono small">{f.path} <span className="muted">({f.status}, not code the map reads)</span></li>)}
+            {removed.map((f) => <li key={f.path} className="mono small">{f.path} <span className="muted">(deleted)</span></li>)}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+/** One line on a selected place: changed by the diff, or depending on something that was. */
+function ImpactNote({ index, id, onGo }: { index: Index; id: string; onGo: (id: string) => void }) {
+  const info = impactOf(index.analysis.impact, id);
+  if (!info) return null;
+  const name = (x: string) => index.byId.get(x)?.name ?? x;
+  if (info.kind === "changed")
+    return <p className="impact-note">Changed in this diff{info.status === "added" ? " (new)" : info.lines.length ? `, ${rangesText(info.lines)}` : ""}.</p>;
+  return (
+    <p className="impact-note">
+      Depends on the change:{" "}
+      {info.path.map((x, i) => (
+        <span key={x}>
+          {i > 0 && " → "}
+          {i === 0 ? name(x) : <button className="link" onClick={() => onGo(x)}>{name(x)}</button>}
+        </span>
+      ))}
+    </p>
+  );
 }
 
 function Where({ ev }: { ev: Evidence }) {
@@ -783,7 +920,7 @@ export function ExplanationCard({ e: given, id, lead = true }: { e: Explanation;
   );
 }
 
-export function Details({ index, map, selection, theme, onSelect }: Props) {
+export function Details({ index, map, selection, theme, onSelect, showImpact }: Props) {
   const T = THEMES[theme];
   const [breakdown, setBreakdown] = useState<string | null>(null);
   const [askAt, setAskAt] = useState(0);
@@ -1027,6 +1164,8 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
     <NamesContext.Provider value={names}>
     <aside className="details">
       {header}
+      {!selection && showImpact && <ImpactPanel index={index} onGo={go} />}
+      {selection?.kind === "node" && <ImpactNote index={index} id={selection.id} onGo={go} />}
       {summary && (
         <div className="summary">
           <div className="facts-label">Analyzed</div>
