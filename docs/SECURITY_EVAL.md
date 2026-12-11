@@ -20,6 +20,20 @@ After the held-out run, one rule was added for reverse shells (`nc ... -e /bin/s
 
 On the held-out set, Understanding caught 10 packages that GuardDog's threat rules missed, and GuardDog caught 1 that Understanding missed (the reverse shell above). Seven were caught by neither: four typosquats whose sample is just an empty `setup.py`, two samples with no code at all, and one package whose only payload is a dependency on another malicious package. A code scanner cannot see these; catching them needs package-name and dependency checks (see the plan).
 
+## Fresh held-out check (2026-12-11)
+
+After all the tuning above, a third set was drawn that nothing had been tuned on:
+60 more malicious PyPI packages (none from the earlier 200; seed 2027) and 60 more popular
+Python repos (search results 301 to 500, minus the 300 already used). Each was run once.
+
+| | Result |
+| --- | --- |
+| Malicious caught | **55 / 60** (91.7%) |
+| Good repos flagged | **5 / 60** (8.3%) |
+
+The 5 misses and 5 flags, and why each is out of reach for rules on code, are in
+`docs/LIMITS.md`.
+
 ## False alarms on 300 popular Python repos
 
 The 45 good repos above are too few to say how often honest code gets flagged, so 300 popular Python repos were added: the top results of a GitHub search for Python repos by stars, cloned shallowly and read only, never run. Every third repo was held out (100 repos); the other 200 were used to find and fix the rules that misfired. The list is `benchmark/security/clean-python-repos.txt` and the runner `benchmark/security/clean_sweep.py`.
