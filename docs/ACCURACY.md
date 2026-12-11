@@ -3,6 +3,39 @@
 Each entry records a hand audit of the Python adapter's output on a real repo. Results are
 from random samples, so they are estimates, not proofs.
 
+## 2026-12-11: type tracking, measured on a six-repo benchmark
+
+`benchmark/` now holds a repeatable benchmark: six repos pinned to commits (requests, flask,
+click, httpx, starlette, httpie: a library, two web frameworks, a CLI toolkit, an async client
+and a CLI app) and 180 call sites drawn at random from their package code, 30 per repo, each
+checked by hand against the source. Run `python benchmark/run.py`; it clones the repos into
+a cache folder and only reads them.
+
+A label is the callee a reader of the code can name: a node id, `builtin` for a method of a
+built-in value (`"a,b".split`, `items.append`), or `unknown` when it can't be told without
+running the code or reading an outside library's source.
+
+The adapter now tracks types: return annotations, annotated parameters and attributes,
+`self.x = ...`, class attributes that hold a class (`response_class = Response`), module
+variables (also when imported), list element types in `for` loops, tuple unpacking, and a
+small table of standard-library results (`re.compile`, `logging.getLogger`, `gettext`,
+`os.path`). A name assigned on only some paths, or to different types, becomes unknown.
+Methods of built-in values are left out like `print()`.
+
+| Run | Call sites | Named | Built-in, left out | Unnamed | Labelled: right | wrong | missed |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| before | 7,679 | 4,478 | 0 | 3,201 | 112 | 3 | 46 |
+| after | 7,679 | 4,796 | 1,121 | 1,762 | 151 | 0 | 7 |
+
+On the labelled sites, precision went from 97.4% to 100% and recall from 70.9% to 95.6%.
+Unnamed calls fell by 45%. A separate audit of 40 newly named calls and 30 newly built-in
+calls found one error (a parameter reassigned in an `if` took the reassigned type), which led
+to the path rule above.
+
+Known limits: names re-exported from a compat module that shadow builtins
+(`from .compat import str`), `isinstance` narrowing, tuple results of function calls, values
+from outside libraries' functions, and dynamic attributes on `threading.local`.
+
 ## 2026-12-10: psf/requests and pallets/itsdangerous
 
 Method: clone the repo, run `understanding analyze --local <repo>/src`, draw a seeded random

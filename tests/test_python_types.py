@@ -1,0 +1,228 @@
+"""Type tracking in the Python adapter: which method a call on a typed value names."""
+
+import textwrap
+
+from understanding.adapters.base import SourceFile
+from understanding.adapters.python import _Project
+
+
+def calls(*files: tuple[str, str]) -> dict[str, str | None]:
+    """Map each call's text (``obj.meth``) to what it resolved to; last one wins."""
+    proj = _Project([SourceFile(p, textwrap.dedent(src).encode(), "x") for p, src in files])
+    proj.run()
+    return {expr: target for _, _, _, expr, target in proj.call_log}
+
+
+def test_return_annotation_types_the_result():
+    got = calls(
+        (
+            "m.py",
+            """
+            class Conn:
+                def send(self): ...
+            def connect() -> "Conn":
+                return Conn()
+            def main():
+                c = connect()
+                c.send()
+            """,
+        )
+    )
+    assert got["c.send"] == "m:Conn.send"
+
+
+def test_method_return_type_and_optional():
+    got = calls(
+        (
+            "m.py",
+            """
+            from typing import Optional
+            class Adapter:
+                def send(self): ...
+            class Session:
+                def get_adapter(self) -> Optional[Adapter]: ...
+                def run(self):
+                    a = self.get_adapter()
+                    a.send()
+            """,
+        )
+    )
+    assert got["a.send"] == "m:Adapter.send"
+
+
+def test_attribute_from_annotated_parameter_and_class_annotation():
+    got = calls(
+        (
+            "m.py",
+            """
+            class Store:
+                def save(self): ...
+            class Service:
+                cache: Store
+                def __init__(self, store: Store):
+                    self.store = store
+                def go(self):
+                    self.store.save()
+                    self.cache.save()
+            """,
+        )
+    )
+    assert got["self.store.save"] == "m:Store.save"
+    assert got["self.cache.save"] == "m:Store.save"
+
+
+def test_class_held_in_an_attribute_is_called_to_make_an_instance():
+    got = calls(
+        (
+            "m.py",
+            """
+            class Response: ...
+            class App:
+                response_class: type[Response] = Response
+                config_class = Response
+                def make(self):
+                    self.response_class()
+                    self.config_class()
+            """,
+        )
+    )
+    assert got["self.response_class"] == "m:Response"
+    assert got["self.config_class"] == "m:Response"
+
+
+def test_module_variable_imported_from_another_module():
+    got = calls(
+        ("pkg/__init__.py", ""),
+        ("pkg/manager.py", "class Manager:\n    def load(self): ...\n"),
+        ("pkg/registry.py", "from .manager import Manager\nmanager = Manager()\n"),
+        ("pkg/use.py", "from .registry import manager\ndef f():\n    manager.load()\n"),
+    )
+    assert got["manager.load"] == "pkg.manager:Manager.load"
+
+
+def test_list_element_type_in_a_for_loop():
+    got = calls(
+        (
+            "m.py",
+            """
+            class Tag:
+                def check(self): ...
+            class Tagger:
+                def __init__(self):
+                    self.order: list[Tag] = []
+                def run(self):
+                    for tag in self.order:
+                        tag.check()
+            """,
+        )
+    )
+    assert got["tag.check"] == "m:Tag.check"
+
+
+def test_methods_of_builtin_values_are_marked_builtin():
+    got = calls(
+        (
+            "m.py",
+            """
+            def f(name: str, items: list[str], **kwargs):
+                parts = name.split(",")
+                first, rest = parts[0].strip(), parts[1:]
+                rest.append(first.lower())
+                kwargs.pop("x")
+                ", ".join(items)
+                f"{name}".upper()
+            """,
+        )
+    )
+    for expr in (
+        "name.split",
+        "parts[0].strip",
+        "rest.append",
+        "first.lower",
+        "kwargs.pop",
+        "', '.join",
+        "f'{name}'.upper",
+    ):
+        assert got[expr] == "builtin", expr
+
+
+def test_str_subclass_inherits_builtin_methods():
+    got = calls(("m.py", "class Color(str):\n    def mix(self):\n        return self.split()\n"))
+    assert got["self.split"] == "builtin"
+
+
+def test_types_assigned_on_only_some_paths_are_unknown():
+    got = calls(
+        (
+            "m.py",
+            """
+            from io import StringIO
+            class Foo:
+                def go(self): ...
+            def f(out=None):
+                if out is None:
+                    out = StringIO()
+                out.write("x")
+                y = Foo()
+                try:
+                    pass
+                except ValueError:
+                    y = None
+                y.go()
+            """,
+        )
+    )
+    assert got["out.write"] is None
+    assert got["y.go"] is None
+
+
+def test_attribute_with_conflicting_types_is_unknown():
+    got = calls(
+        (
+            "m.py",
+            """
+            class A:
+                def run(self): ...
+            class B:
+                def run(self): ...
+            class Pool:
+                def __init__(self, fast: bool):
+                    if fast:
+                        self.impl = A()
+                    else:
+                        self.impl = B()
+                def go(self):
+                    self.impl.run()
+            """,
+        )
+    )
+    assert got["self.impl.run"] is None
+
+
+def test_attribute_in_a_chain_is_not_guessed_on_an_outside_base():
+    got = calls(
+        (
+            "m.py",
+            """
+            from werkzeug.wrappers import Request as BaseRequest
+            class Request(BaseRequest): ...
+            def f(request: Request):
+                request.form.getlist("k")
+            """,
+        )
+    )
+    assert got["request.form.getlist"] is None
+
+
+def test_abstract_annotations_are_not_types():
+    got = calls(
+        (
+            "m.py",
+            """
+            from collections.abc import MutableMapping
+            def f(env: MutableMapping[str, str]):
+                env.get("x")
+            """,
+        )
+    )
+    assert got["env.get"] is None

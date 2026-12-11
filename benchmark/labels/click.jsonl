@@ -1,0 +1,30 @@
+{"path": "src/click/_compat.py", "line": 430, "col": 23, "call": "os.path.join", "expected": "ext:os.path.join", "checked": true}
+{"path": "src/click/_termui_impl.py", "line": 184, "col": 23, "call": "'{d}{day_label} {h:02}:{m:02}:{s:02}'.format", "expected": "builtin", "checked": true}
+{"path": "src/click/_termui_impl.py", "line": 474, "col": 11, "call": "os.environ.get", "expected": "ext:os.environ.get", "checked": true}
+{"path": "src/click/_termui_impl.py", "line": 532, "col": 21, "call": "less_env.split", "expected": "builtin", "checked": true}
+{"path": "src/click/_termui_impl.py", "line": 803, "col": 11, "call": "url.startswith", "expected": "builtin", "checked": true}
+{"path": "src/click/_winconsole.py", "line": 48, "col": 21, "call": "WINFUNCTYPE", "expected": "ext:ctypes.WINFUNCTYPE", "checked": true}
+{"path": "src/click/core.py", "line": 1399, "col": 17, "call": "self._build_opt_tables", "expected": "click.core:Command._build_opt_tables", "checked": true}
+{"path": "src/click/core.py", "line": 1489, "col": 32, "call": "_('The option name {name!r} is used more than once, which makes all but one of them unreachable. Give each option a uni\u2026", "expected": "builtin", "checked": true}
+{"path": "src/click/core.py", "line": 1531, "col": 32, "call": "_('Parsing optional argument {argument!r} before required variadic argument {variadic!r} is ambiguous. Use an option in\u2026", "expected": "builtin", "checked": true}
+{"path": "src/click/core.py", "line": 1763, "col": 22, "call": "ngettext", "expected": "ext:gettext.ngettext", "checked": true}
+{"path": "src/click/core.py", "line": 3353, "col": 12, "call": "ctx.set_parameter_source", "expected": "click.core:Context.set_parameter_source", "checked": true}
+{"path": "src/click/core.py", "line": 3879, "col": 42, "call": "_split_opt", "expected": "click._base_utils:_split_opt", "checked": true}
+{"path": "src/click/core.py", "line": 4097, "col": 33, "call": "self.process_value", "expected": "click.core:Option.process_value", "checked": true}
+{"path": "src/click/core.py", "line": 4236, "col": 24, "call": "self.callback", "expected": "unknown", "checked": true}
+{"path": "src/click/decorators.py", "line": 254, "col": 10, "call": "t.TypeVar", "expected": "ext:typing.TypeVar", "checked": true}
+{"path": "src/click/decorators.py", "line": 305, "col": 15, "call": "command(cls=cls, **attrs)", "expected": "unknown", "checked": true}
+{"path": "src/click/decorators.py", "line": 520, "col": 30, "call": "importlib.metadata.version", "expected": "ext:importlib.metadata.version", "checked": true}
+{"path": "src/click/decorators.py", "line": 548, "col": 4, "call": "kwargs.setdefault", "expected": "builtin", "checked": true}
+{"path": "src/click/shell_completion.py", "line": 52, "col": 8, "call": "echo", "expected": "click.utils:echo", "checked": true}
+{"path": "src/click/shell_completion.py", "line": 544, "col": 20, "call": "item.help.replace", "expected": "builtin", "checked": true}
+{"path": "src/click/shell_completion.py", "line": 777, "col": 30, "call": "incomplete.partition", "expected": "builtin", "checked": true}
+{"path": "src/click/shell_completion.py", "line": 784, "col": 28, "call": "_start_of_option", "expected": "click.shell_completion:_start_of_option", "checked": true}
+{"path": "src/click/termui.py", "line": 764, "col": 8, "call": "bits.append", "expected": "builtin", "checked": true}
+{"path": "src/click/testing.py", "line": 175, "col": 22, "call": "io.BytesIO", "expected": "ext:io.BytesIO", "checked": true}
+{"path": "src/click/testing.py", "line": 733, "col": 25, "call": "t.cast", "expected": "ext:typing.cast", "checked": true}
+{"path": "src/click/types.py", "line": 467, "col": 42, "call": "self._normalized_mapping", "expected": "click.types:Choice._normalized_mapping", "checked": true}
+{"path": "src/click/types.py", "line": 1179, "col": 20, "call": "_('{name} {filename!r} is not readable.').format", "expected": "builtin", "checked": true}
+{"path": "src/click/types.py", "line": 1244, "col": 55, "call": "convert_type", "expected": "click.types:convert_type", "checked": true}
+{"path": "src/click/utils.py", "line": 325, "col": 9, "call": "should_strip_ansi", "expected": "click._compat:should_strip_ansi", "checked": true}
+{"path": "src/click/utils.py", "line": 615, "col": 12, "call": "out.append", "expected": "builtin", "checked": true}

@@ -1,0 +1,44 @@
+[
+  {
+    "name": "requests",
+    "url": "https://github.com/psf/requests",
+    "commit": "76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+    "kind": "HTTP client library",
+    "sample": "src/requests/"
+  },
+  {
+    "name": "flask",
+    "url": "https://github.com/pallets/flask",
+    "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+    "kind": "web framework",
+    "sample": "src/flask/"
+  },
+  {
+    "name": "click",
+    "url": "https://github.com/pallets/click",
+    "commit": "656c391b60c93f2cb052967f7e9c66a8d678900d",
+    "kind": "command-line toolkit",
+    "sample": "src/click/"
+  },
+  {
+    "name": "httpx",
+    "url": "https://github.com/encode/httpx",
+    "commit": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+    "kind": "async HTTP client",
+    "sample": "httpx/"
+  },
+  {
+    "name": "starlette",
+    "url": "https://github.com/encode/starlette",
+    "commit": "3b1f01ec1e1900837158b08651377a41d25e9817",
+    "kind": "async web framework (ASGI)",
+    "sample": "starlette/"
+  },
+  {
+    "name": "httpie",
+    "url": "https://github.com/httpie/cli",
+    "commit": "5b604c37c6c67e18e7c3e9aee6c88a8c22b98345",
+    "kind": "command-line application",
+    "sample": "httpie/"
+  }
+]
