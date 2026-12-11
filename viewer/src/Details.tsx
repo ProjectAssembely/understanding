@@ -12,6 +12,7 @@ import { ask, isLive, NeedKey } from "./live";
 import { THEMES, type ThemeName } from "./theme";
 import { impactOf, rangesText } from "./impact";
 import { TracePanel } from "./TracePanel";
+import { createPortal } from "react-dom";
 import { SaveControl } from "./Tray";
 import { NeighbourMap } from "./MiniMap";
 import { overview } from "./overview";
@@ -1259,7 +1260,9 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
       {foot}
       <KeyBar index={index} map={map} selection={selection} theme={theme} />
       {breakdown && index.byId.get(breakdown) && (
-        <Breakdown index={index} node={index.byId.get(breakdown)!} onClose={() => setBreakdown(null)} />
+        // on the page itself, not inside this panel, so it sits above the top bar and can be
+        // moved anywhere on screen
+        createPortal(<Breakdown index={index} node={index.byId.get(breakdown)!} onClose={() => setBreakdown(null)} />, document.body)
       )}
     </aside>
     </NamesContext.Provider>

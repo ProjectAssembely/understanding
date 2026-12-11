@@ -191,9 +191,9 @@ main { flex: 1; display: flex; min-height: 0; }
 .ex-row { margin: 8px 0; }
 .ex-label { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
 .ex-row p { margin: 0; }
-.details .explained ol { margin: 0; padding-left: 20px; }
-.details .explained ol li, .details .explained .ex-list li { border: 0; padding: 1px 0; }
-.details .explained .ex-list li::before { content: "• "; color: var(--faint); }
+:is(.details, .bd) .explained ol { margin: 0; padding-left: 20px; }
+:is(.details, .bd) .explained ol li, :is(.details, .bd) .explained .ex-list li { border: 0; padding: 1px 0; }
+:is(.details, .bd) .explained .ex-list li::before { content: "• "; color: var(--faint); }
 .ex-foot { margin: 8px 0 0; font-size: 11px; color: var(--faint); }
 .hint code { font-size: 11px; }
 
@@ -521,8 +521,8 @@ code.nm {
 .explained .ex-lead, .bd-card .ex-lead { font-size: 15.5px; font-weight: 650; line-height: 1.5; margin: 4px 0 10px; }
 .ex-row { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
 .ex-label { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--faint); margin-bottom: 3px; }
-.details .explained ol, .bd-steps { margin: 2px 0 0; padding-left: 22px; }
-.details .explained ol li, .bd-steps li { padding: 2px 0; }
+:is(.details, .bd) .explained ol, .bd-steps { margin: 2px 0 0; padding-left: 22px; }
+:is(.details, .bd) .explained ol li, .bd-steps li { padding: 2px 0; }
 .ex-wait { margin: 12px 0; font-style: italic; }
 
 /* breakdown: lines picked together, and the hint */
@@ -795,3 +795,12 @@ html[data-theme="light"] .details {
 .details .neighbours .mm-foot { margin-top: 2px; font-size: 11px; opacity: 0.75; }
 .details .neighbours .mm-link { cursor: pointer; }
 .details .neighbours .mm-link:hover rect { fill-opacity: 0.32; }
+/* the breakdown window moves by its title bar and resizes from its bottom-right corner */
+.bd { position: relative; max-width: none; max-height: none; background: var(--panel-solid, var(--panel)); }
+.bd-head { cursor: grab; user-select: none; touch-action: none; }
+.bd-head button { cursor: pointer; }
+body.dragging-win, body.dragging-win * { cursor: grabbing !important; user-select: none !important; }
+.bd-grip { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none; z-index: 2; opacity: 0.55;
+  background: linear-gradient(135deg, transparent 0 55%, currentColor 55% 60%, transparent 60% 70%, currentColor 70% 75%, transparent 75%); }
+.bd-grip:hover { opacity: 0.9; }
+.bd-back { padding: 0; }

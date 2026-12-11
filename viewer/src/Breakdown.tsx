@@ -7,6 +7,7 @@ import { FlowGraph } from "./FlowGraph";
 import { glossary } from "./glossary";
 import { kidWords } from "./kid";
 import { useLevel } from "./level";
+import { useWindowBox } from "./winbox";
 import { highlight, type Tok } from "./highlight";
 import { ask, isLive, NeedKey, onUsage, OverBudget, sendKey, status, type Status, type Usage } from "./live";
 import type { Index } from "./model";
@@ -281,11 +282,18 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
   };
   const wd = word ? define(word) : null;
   const lead = fn?.summary ?? firstSentence(node.doc);
+  const win = useWindowBox("understanding.breakdown.box");
 
   return (
     <div className="bd-back" onClick={onClose}>
-      <div className="bd" role="dialog" aria-label={`Breakdown of ${node.name}`} onClick={(e) => e.stopPropagation()}>
-        <div className="bd-head">
+      <div
+        className="bd"
+        role="dialog"
+        aria-label={`Breakdown of ${node.name}`}
+        onClick={(e) => e.stopPropagation()}
+        style={{ width: win.box.w, height: win.box.h, transform: `translate(${win.box.x}px, ${win.box.y}px)` }}
+      >
+        <div className="bd-head" onPointerDown={win.onMoveStart} onDoubleClick={(e) => !(e.target as HTMLElement).closest("button") && win.reset()} title="Drag to move. Double-click to put it back.">
           <div>
             <div className="bd-kicker">Breakdown</div>
             <h2>{node.name}</h2>
@@ -444,6 +452,7 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
             {fn && <ExplanationCard e={fn} id={node.id} lead={false} />}
           </div>
         </div>
+        <div className="bd-grip" onPointerDown={win.onSizeStart} aria-hidden title="Drag to resize" />
       </div>
       {word && wd && tipAt &&
         createPortal(
