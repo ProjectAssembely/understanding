@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
+from understanding.about import about
 from understanding.adapters.base import LanguageAdapter, SourceFile
 from understanding.adapters.javascript import JavaScriptAdapter
 from understanding.adapters.python import PythonAdapter
@@ -50,6 +51,7 @@ def analyze(snapshot: Snapshot, adapters: tuple[LanguageAdapter, ...] = ADAPTERS
         analysis.errors.extend(result.errors)
     texts = {f.path: f.content.decode("utf-8", errors="replace") for f in snapshot.files}
     detect(analysis, texts, snapshot.binaries, snapshot.oversized)
+    analysis.about = about(texts)
     analysis.check()
     return analysis
 
