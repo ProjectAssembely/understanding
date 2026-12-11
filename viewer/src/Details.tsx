@@ -855,7 +855,7 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
       {header}
       {summary && (
         <div className="summary">
-          <div className="facts-label">What the analyzer found</div>
+          <div className="facts-label">Analyzed</div>
           {summary}
         </div>
       )}

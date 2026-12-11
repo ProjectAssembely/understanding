@@ -5,13 +5,30 @@ const token = document.querySelector<HTMLMetaElement>('meta[name="understanding-
 
 export const isLive = token !== null;
 
+export interface Usage {
+  session: { requests: number; tokens: number };
+  today: { requests: number; tokens: number };
+  caps: { session_requests: number; session_tokens: number; daily_requests: number; daily_tokens: number };
+}
+
 export interface Status {
   connected: boolean;
-  provider: "claude" | "ollama";
+  provider: "claude" | "ollama" | "claude-code";
   model: string | null;
+  usage?: Usage;
 }
 
 export class NeedKey extends Error {}
+/** A usage cap was reached: the helper stops asking the model until it is restarted. */
+export class OverBudget extends Error {}
+
+type UsageListener = (u: Usage) => void;
+const usageListeners = new Set<UsageListener>();
+/** Called with the latest usage after every request that reaches the helper. */
+export function onUsage(fn: UsageListener) {
+  usageListeners.add(fn);
+  return () => usageListeners.delete(fn);
+}
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
   if (!token) throw new Error("not connected to a helper");
@@ -20,8 +37,10 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
     headers: { "X-Understanding-Token": token, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const out = (await r.json().catch(() => ({}))) as T & { error?: string; need_key?: boolean };
+  const out = (await r.json().catch(() => ({}))) as T & { error?: string; need_key?: boolean; usage?: Usage; over_budget?: boolean };
+  if (out.usage) for (const fn of usageListeners) fn(out.usage);
   if (r.status === 401 || out.need_key) throw new NeedKey(out.error ?? "add an API key");
+  if (r.status === 429 || out.over_budget) throw new OverBudget(out.error ?? "usage cap reached");
   if (!r.ok) throw new Error(out.error ?? `helper answered ${r.status}`);
   return out;
 }

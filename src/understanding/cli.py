@@ -66,6 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     srv.add_argument("--model")
     srv.add_argument("--ollama-host", default="http://localhost:11434")
     srv.add_argument("--no-open", action="store_true", help="do not open a browser")
+    _budget_options(srv.add_argument_group("usage caps (0 = no cap)"))
 
     view = sub.add_parser("view", help="Turn an analysis.json into the interactive map.")
     view.add_argument("analysis", nargs="?", default="analysis.json")
@@ -86,10 +87,39 @@ def _ai_options(p: argparse.ArgumentParser) -> None:
     )
     g.add_argument("--ollama-host", default="http://localhost:11434")
     g.add_argument("--workers", type=int, default=4, help="requests in parallel (default 4)")
+    _budget_options(g)
     g.add_argument("--include-tests", action="store_true", help="explain test functions too")
     g.add_argument("--limit", type=int, help="explain at most N functions (to try it out)")
     g.add_argument("--force", action="store_true", help="rewrite existing explanations")
     g.add_argument("-y", "--yes", action="store_true", help="do not ask before starting")
+
+
+def _budget_options(g: argparse._ActionsContainer) -> None:
+    from understanding.budget import DEFAULTS
+
+    for flag, key, what in (
+        ("--max-requests", "session_requests", "requests to the model in this run"),
+        ("--max-tokens", "session_tokens", "tokens in this run"),
+        ("--daily-requests", "daily_requests", "requests today, across runs"),
+        ("--daily-tokens", "daily_tokens", "tokens today, across runs"),
+    ):
+        g.add_argument(
+            flag,
+            type=int,
+            default=DEFAULTS[key],
+            help=f"at most this many {what} (default {DEFAULTS[key]:,}; 0 = no cap)",
+        )
+
+
+def _budget(args: argparse.Namespace):
+    from understanding.budget import Budget
+
+    return Budget(
+        session_requests=args.max_requests,
+        session_tokens=args.max_tokens,
+        daily_requests=args.daily_requests,
+        daily_tokens=args.daily_tokens,
+    )
 
 
 def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
@@ -122,6 +152,10 @@ def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
             provider = ex.OllamaProvider(model or OLLAMA_MODEL, args.ollama_host)
         else:
             provider = ex.ClaudeCodeProvider(model)
+        from understanding.budget import Budgeted
+
+        budget = _budget(args)
+        provider = Budgeted(provider, budget)
         counts = ex.explain(
             data,
             provider,
@@ -138,6 +172,8 @@ def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
         print(f"error: {e}", file=sys.stderr)
         return 1
     print(f"  explanations: {counts['written']} written, {counts['failed']} skipped -> {save_to}")
+    used = budget.used
+    print(f"  used: {used['requests']} requests, about {used['tokens']:,} tokens")
     return 0
 
 
@@ -165,7 +201,8 @@ def _serve(args: argparse.Namespace) -> int:
         print(f"error: cannot read {src}: {e}", file=sys.stderr)
         return 1
     try:
-        helper = Helper(data, src, args.provider, args.model, args.ollama_host)
+        budget = _budget(args)
+        helper = Helper(data, src, args.provider, args.model, args.ollama_host, budget=budget)
         httpd = serve(helper, args.port)
     except ex.ExplainError as e:
         print(f"error: {e}", file=sys.stderr)

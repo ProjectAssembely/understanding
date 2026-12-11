@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from understanding import explain as ex
+from understanding.budget import Budget, Budgeted, OverBudget
 from understanding.report import render_html
 
 MAX_BODY = 16_384
@@ -44,6 +45,7 @@ class Helper:
         model: str | None = None,
         ollama_host: str = "http://localhost:11434",
         make_claude: Callable[[str, str | None], ex.Provider] | None = None,
+        budget: Budget | None = None,
     ) -> None:
         self.data = data
         self.path = analysis_path
@@ -53,6 +55,7 @@ class Helper:
         self.model: str | None = model or defaults.get(provider)
         self.token = secrets.token_hex(16)
         self.lock = threading.Lock()
+        self.budget = budget or Budget(path=None)  # tests and embedders: no daily file
         self._make_claude = make_claude or self._claude
         self.provider: ex.Provider | None = None
         if provider == "ollama":
@@ -83,6 +86,7 @@ class Helper:
             "connected": self.provider is not None,
             "provider": self.kind,
             "model": (self.model or "Claude Code default") if self.provider else None,
+            "usage": self.budget.snapshot(),
         }
 
     def set_key(self, key: str) -> dict:
@@ -108,13 +112,16 @@ class Helper:
             return {"result": self.cache[key], "cached": True}
         if self.provider is None:
             raise NeedKey()
+        provider = Budgeted(self.provider, self.budget)
         try:
             if what == "node":
-                result = ex.explain_one(self.data, self.provider, nid)
+                result = ex.explain_one(self.data, provider, nid)
             elif what == "lines":
-                result = ex.explain_lines(self.data, self.provider, nid)
+                result = ex.explain_lines(self.data, provider, nid)
             else:
-                result = ex.explain_token(self.data, self.provider, nid, line, token)
+                result = ex.explain_token(self.data, provider, nid, line, token)
+        except OverBudget:
+            raise
         except ex.StopExplaining:
             if self.kind == "claude":
                 self.provider = None  # the key was refused: ask for another
@@ -125,7 +132,7 @@ class Helper:
             else:
                 self.cache[key] = result
                 self.cache_path.write_text(json.dumps(self.cache, indent=1), encoding="utf-8")
-        return {"result": result, "cached": False}
+        return {"result": result, "cached": False, "usage": self.budget.snapshot()}
 
 
 class NeedKey(ex.ExplainError):
@@ -191,6 +198,10 @@ def make_handler(helper: Helper, port_ref: list[int]) -> type[BaseHTTPRequestHan
                     return self._json(200, helper.explain(req))
             except NeedKey as e:
                 return self._json(401, {"error": str(e), "need_key": True})
+            except OverBudget as e:
+                return self._json(
+                    429, {"error": str(e), "over_budget": True, "usage": helper.budget.snapshot()}
+                )
             except ex.StopExplaining as e:
                 return self._json(
                     401 if helper.provider is None else 503,
