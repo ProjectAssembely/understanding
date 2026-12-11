@@ -13,6 +13,7 @@ import { THEMES, type ThemeName } from "./theme";
 import { impactOf, rangesText } from "./impact";
 import { TracePanel } from "./TracePanel";
 import { SaveControl } from "./Tray";
+import { NeighbourMap } from "./MiniMap";
 import { overview } from "./overview";
 import { KIND_PLAIN, useLevel } from "./level";
 import type { TrayItem } from "./tray";
@@ -1239,6 +1240,12 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
       {showTrace && onTraceStep && <TracePanel index={index} map={map} step={traceStep} onStep={onTraceStep} onGo={go} full={!selection} />}
       {!selection && showImpact && <ImpactPanel index={index} onGo={go} />}
       {selection?.kind === "node" && <ImpactNote index={index} id={selection.id} onGo={go} />}
+      {selection?.kind === "node" && ["function", "class"].includes(index.byId.get(selection.id)?.kind ?? "") && (
+        <details className="neighbours" open>
+          <summary className="facts-label">Neighbours</summary>
+          <NeighbourMap index={index} id={selection.id} theme={theme} onGo={go} />
+        </details>
+      )}
       {summary && (
         <div className="summary">
           <div className="facts-label">Analyzed</div>
