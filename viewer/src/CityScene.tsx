@@ -560,6 +560,8 @@ const SIGN_POST = 16; // px from a sign to the ground it stands on
 
 /** A screen-space label: always the same size on screen, placed so labels never overlap. */
 interface Lab {
+  /** a module's sign (thinned out and made smaller on big repos) */
+  city?: boolean;
   el: HTMLDivElement;
   at: THREE.Vector3;
   normal: THREE.Vector3;
@@ -1080,10 +1082,15 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       if (color) div.style.setProperty("--c", color);
       div.style.display = "none";
       layer.appendChild(div);
-      const lab = { el: div, at: W(x, y, z), normal: normalAt(x, z), pri, on: true, w: 0, h: 0, sign: /^(district|city)/.test(cls) };
+      const lab = { el: div, at: W(x, y, z), normal: normalAt(x, z), pri, on: true, w: 0, h: 0, sign: /^(district|city)/.test(cls), city: /^city/.test(cls) };
       labs.push(lab);
       return lab;
     };
+    // the more modules a repo has, the smaller their signs (down to about two thirds); the
+    // group (district) signs keep their size, so they stay the biggest on the map
+    const signCount = cityLabels.filter(({ city }) => !city.external).length;
+    const signK = THREE.MathUtils.clamp(1 - (signCount - 25) / 160, 0.66, 1);
+    layer.style.setProperty("--sign-k", signK.toFixed(3));
     for (const d of map.districts) makeLab(d.name, "district", d.x + 4, 0.3, d.labelZ, 500, d.color);
     for (const { city: c, at } of cityLabels) {
       makeLab(c.label, c.external ? (libraries ? "city ext" : "city ext off") : "city", at[0], 0.3, at[1], 10 + Math.min(80, (c.w * c.d) / 8), c.external ? "#8a7356" : c.color);
@@ -1117,6 +1124,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         x >= insetsRef.current.left && y >= 58 && x + lw <= w - insetsRef.current.right && y + lh <= h &&
         !taken.some(([tx, ty, tw, th]) => x < tx + tw + 3 && tx < x + lw + 3 && y < ty + th + 2 && ty < y + lh + 2);
       const order = labs.filter((l) => l.on).sort((a, b) => b.pri - a.pri);
+      // and only so many module signs at once: about one per 26 000 square pixels of map,
+      // a few more when they are smaller; the biggest modules win, the rest show as you zoom in
+      const cityBudget = Math.max(12, Math.round((w * h) / 26000 / signK));
+      let citiesShown = 0;
       for (const l of labs) if (!l.on) l.el.style.display = "none";
       for (const l of order) {
         if (sphere && tmp.copy(camera.position).sub(l.at).dot(l.normal) < 0) {
@@ -1145,6 +1156,13 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           if (post == null) {
             l.el.style.display = "none";
             continue;
+          }
+          if (l.city && l.pri < 3000) {
+            if (citiesShown >= cityBudget) {
+              l.el.style.display = "none";
+              continue;
+            }
+            citiesShown++;
           }
           taken.push([sx - l.w / 2, sy - l.h - post, l.w, l.h]);
           l.el.style.display = "block";
