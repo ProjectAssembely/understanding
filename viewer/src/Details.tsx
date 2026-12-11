@@ -14,6 +14,7 @@ import { impactOf, rangesText } from "./impact";
 import { TracePanel } from "./TracePanel";
 import { SaveControl } from "./Tray";
 import { overview } from "./overview";
+import { KIND_PLAIN, useLevel } from "./level";
 import type { TrayItem } from "./tray";
 import type { Evidence, Explanation, GEdge, GNode } from "./types";
 
@@ -562,6 +563,7 @@ function Tally({ title, rows, color, onPick }: {
 }
 
 function Code({ index, node }: { index: Index; node: GNode }) {
+  const level = useLevel();
   const text = node.path ? index.analysis.sources?.[node.path] : undefined;
   if (!text || !node.line_start) {
     return node.kind === "function" || node.kind === "class" ? (
@@ -573,7 +575,7 @@ function Code({ index, node }: { index: Index; node: GNode }) {
   const LIMIT = 400;
   const lines = all.slice(node.line_start - 1, Math.min(end, node.line_start - 1 + LIMIT));
   return (
-    <details className="codebox" open={node.kind === "function"}>
+    <details className="codebox" open={level === "expert" || (level === "standard" && node.kind === "function")}>
       <summary>
         Code <span className="tcount">{node.path}:{node.line_start}-{end}</span>
       </summary>
@@ -979,6 +981,7 @@ export function ExplanationCard({ e: given, id, lead = true }: { e: Explanation;
 }
 
 export function Details({ index, map, selection, theme, onSelect, showImpact, showTrace, traceStep = null, onTraceStep, tray = [], onTrayAdd, onTour }: Props) {
+  const level = useLevel();
   const T = THEMES[theme];
   const [breakdown, setBreakdown] = useState<string | null>(null);
   const [askAt, setAskAt] = useState(0);
@@ -1031,6 +1034,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
         <>
           <h2>{r.source} → {r.target}</h2>
           <p className="muted">{plural(r.edges.length, r.kind === "imports" ? "import" : "call")}</p>
+          {level === "beginner" && <p className="plain">{KIND_PLAIN.road}</p>}
         </>
       );
       body = (
@@ -1063,6 +1067,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
         <>
           <h2><Swatch color={d.color} shape="ring" /> {d.name}</h2>
           <p className="muted">district · {plural(cities.length, "module")} · {cities.reduce((s, c) => s + c.buildings.length, 0)} functions</p>
+          {level === "beginner" && <p className="plain">{KIND_PLAIN.district}</p>}
         </>
       );
       body = (
@@ -1107,6 +1112,8 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
               </span>
             )}
           </p>
+          {level === "beginner" && KIND_PLAIN[node.kind] && <p className="plain">{KIND_PLAIN[node.kind]}</p>}
+          {level === "expert" && <p className="muted mono small">{node.id}</p>}
         </>
       );
       if (city) {
@@ -1157,7 +1164,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
   if (!header) {
     const a = index.analysis;
     // background reading sits at the foot of the panel, just above the colour key
-    foot = (
+    foot = level === "beginner" ? null : (
       <div className="panel-foot">
         <details className="explain">
           <summary>Why are some calls unnamed?</summary>
@@ -1194,7 +1201,8 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
         </div>
         <p className="muted mono">commit {a.commit_sha.slice(0, 12)}</p>
         <RepoOverview index={index} map={map} onGo={go} onDistrict={goDistrict} onTour={onTour} />
-        <details className="explain">
+        {level !== "beginner" && (
+        <details className="explain" open={level === "expert"}>
           <summary>In numbers</summary>
           <p className="summary">{describeSystem(index, map)}</p>
         <ul className="stats">
@@ -1211,6 +1219,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
           <li>{a.unresolved.length} calls left unnamed</li>
         </ul>
         </details>
+        )}
       </>
     );
   }

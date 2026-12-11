@@ -761,3 +761,7 @@ html[data-theme="light"] .stage > .nav-open:hover, html[data-theme="light"] .lay
 .tour-dots span { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.22; }
 .tour-dots span.on { opacity: 0.8; }
 .details .overview .tour-start { margin: 0 0 8px; }
+
+/* skill level */
+.toolbar select.level { height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid rgb(120 95 60 / 0.25); background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.details .plain { margin: 2px 0 8px; padding: 6px 10px; border-radius: 8px; background: rgb(162 172 148 / 0.18); font-size: 14px; }
