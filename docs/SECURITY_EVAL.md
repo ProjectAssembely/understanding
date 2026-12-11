@@ -56,6 +56,14 @@ The held-out good repos flagged: vscode (a VS Code task that runs on folder open
 
 Of the 38 held-out npm packages missed, about 20 are registry spam (packages published by the thousand to farm tea.xyz rewards or fill the registry, with a script that only republishes itself) and 6 have no code at all. The rest are mostly packages whose payload is in a dependency or loaded at run time. Spam and dependency payloads need registry checks, not code rules.
 
+## Dependencies and the registry
+
+`understanding registry` (or `analyze --registry`) looks each declared dependency up on PyPI and npm. Run on the 38 held-out npm packages the code rules missed, it flagged 8 more, mostly because npm had already replaced them with its "security holding package"; that makes the held-out npm set about 70 / 100. Spam packages that are still published look like any small package, and still slip through.
+
+False alarms: 0 of 25 popular Python repos and 1 of 30 popular JS repos were flagged. The one was a `package.json` inside a test-fixtures folder naming an unpublished package; findings in tests, docs and examples are now shown as low, so it no longer flags the repo.
+
+The OSV malware lookup (`api.osv.dev`) could not be reached from the session that built this, so it is tested only against a stand-in. Look-alike names found without the registry are shown as low: on 146 popular repos, 6 depended on real packages that happen to sit one letter from a popular one (`jtorch`, `efinance`).
+
 ## What the good-repo flags are
 
 The 4 good repos flagged in the tuning set:

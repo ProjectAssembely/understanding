@@ -164,6 +164,8 @@ class Analysis:
     sources: dict[str, str] = field(default_factory=dict)
     # opt-in plain-language explanations by node id, written by `understanding explain`
     explanations: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # packages named in the repo's manifests: ecosystem, name, spec, path, line, dev
+    dependencies: list[dict[str, Any]] = field(default_factory=list)
     schema_version: str = SCHEMA_VERSION
 
     def check(self) -> None:

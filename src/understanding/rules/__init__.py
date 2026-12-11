@@ -11,7 +11,8 @@ import configparser
 import re
 import tomllib
 
-from understanding.rules import bugs, javascript, security
+from understanding import deps as deplist
+from understanding.rules import bugs, dependencies, javascript, security
 from understanding.rules.common import Context
 from understanding.schema import Analysis, EntryKind, EntryPoint
 
@@ -28,6 +29,9 @@ def detect(
     for rule in security.RULES:
         rule(ctx)
     javascript.check(ctx)
+    found = deplist.collect(texts)
+    analysis.dependencies = [d.__dict__ | {} for d in found]
+    dependencies.check(ctx, found)
     bugs.check(ctx)
     seen: set[tuple] = set()
     for f in ctx.findings:
