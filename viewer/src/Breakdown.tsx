@@ -286,6 +286,12 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
   const wd = word ? define(word) : null;
   const lead = fn?.summary ?? firstSentence(node.doc);
   const win = useWindowBox("understanding.breakdown.box");
+  const [hintOn, setHintOn] = useState(true);
+  useEffect(() => {
+    setHintOn(true);
+    const t = window.setTimeout(() => setHintOn(false), 3000);
+    return () => window.clearTimeout(t);
+  }, [node.id]);
 
   return (
     <div className="bd-back" onClick={onClose}>
@@ -304,6 +310,10 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
               {node.path}:{node.line_start}-{node.line_end}
             </span>
           </div>
+          {/* how to use it, in the empty space of the title bar; gone after three seconds */}
+          <p className={`bd-hint bd-hint-head${hintOn ? "" : " gone"}`} aria-hidden={!hintOn}>
+            Click a step in the picture, a line, or any dotted word for its meaning; rest on a word for the simplest one. Hold <kbd>Shift</kbd> and drag over lines to explain them together.
+          </p>
           <div className="bd-tools">
             {st?.model && <span className="tcount">{st.model}</span>}
             {(usage ?? st?.usage) && <UsageMeter u={(usage ?? st?.usage)!} />}
@@ -432,12 +442,6 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
               </div>
             )}
 
-            {!range && selLine === null && !picked && (
-              <p className="bd-hint">
-                Click a step in the picture, a line, or any dotted word for its meaning; rest on a word for the simplest one. Hold <kbd>Shift</kbd> and drag over lines to explain them
-                together.
-              </p>
-            )}
 
             {flow && (flow.steps.length > 0 || flow.inputs.length > 0) && (
               <div className="bd-card flow-card">

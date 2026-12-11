@@ -853,3 +853,7 @@ body.dragging-win, body.dragging-win * { cursor: grabbing !important; user-selec
 .sunk.solid, .sunk.solid:hover { padding-top: 2px; padding-bottom: 2px; }
 .sunk.solid, .ex-chip.sunk.solid, .save-form .chips button.sunk.solid { color: #fbf6ec; }
 [data-theme="dark"] .sunk.solid, [data-theme="dark"] .ex-chip.sunk.solid, [data-theme="dark"] .save-form .chips button.sunk.solid { color: #14202c; }
+/* the how-to line sits in the title bar's empty middle and fades away after three seconds */
+.bd-head { gap: 16px; }
+.bd-hint.bd-hint-head { flex: 1; align-self: center; margin: 0; padding: 0; background: none; box-shadow: none; font-size: 12.5px; line-height: 1.4; color: color-mix(in srgb, var(--text) 75%, transparent); transition: opacity 0.8s ease; }
+.bd-hint.bd-hint-head.gone { opacity: 0; pointer-events: none; }
