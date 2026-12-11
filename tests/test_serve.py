@@ -133,3 +133,20 @@ def test_refused_key_asks_again(running):
     code, body = call(base, "/api/explain", {"what": "lines", "id": "todo.cli:main"}, helper.token)
     assert code == 401 and json.loads(body)["need_key"]
     assert helper.provider is None
+
+
+def test_range_explains_lines_together_and_caches(running):
+    helper, base, fake, keys, path = running
+    t = helper.token
+    call(base, "/api/key", {"key": "sk-ant-test123"}, t)
+    node = next(n for n in helper.data["nodes"] if n["id"] == "todo.cli:main")
+    a, b = node["line_start"], node["line_end"]
+    # reversed, and running past the end
+    req = {"what": "range", "id": "todo.cli:main", "line": b + 50, "end": a}
+    code, body = call(base, "/api/explain", req, t)
+    out = json.loads(body)
+    assert code == 200 and out["result"]["start"] == a and out["result"]["end"] == b
+    assert f"Explain lines {a} to {b}" in fake.calls[-1][2]
+    n = len(fake.calls)
+    assert json.loads(call(base, "/api/explain", req, t)[1])["cached"] is True
+    assert len(fake.calls) == n

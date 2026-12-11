@@ -482,3 +482,96 @@ html[data-theme="light"] .nav input::placeholder, html[data-theme="light"] .deta
 .fold[open] > summary::before { transform: rotate(90deg); }
 .fold > summary h3 { margin: 0; }
 .fold > summary:hover h3 { color: var(--text); }
+
+/* ------------------------------------------------------------------------------------------ */
+/* Explain: one button, sunk into the panel like the word on it, and narrower */
+.explain-btn, [data-theme="dark"] .explain-btn {
+  margin: 4px 2px 4px 10px; padding: 6px 13px; border-radius: 10px; flex: none;
+  background: color-mix(in srgb, var(--panel-solid) 82%, black);
+  border: 1px solid rgb(0 0 0 / 0.25);
+  box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.45), inset 0 -1px 0 rgb(255 255 255 / 0.08), 0 1px 0 rgb(255 255 255 / 0.1);
+}
+.explain-btn .engraved, [data-theme="dark"] .explain-btn .engraved {
+  font-size: 15px; color: color-mix(in srgb, var(--text) 78%, transparent);
+  text-shadow: 0 -1px 0 rgb(0 0 0 / 0.55), 0 1px 0 rgb(255 255 255 / 0.12);
+}
+.explain-btn:hover { filter: none; }
+.explain-btn:hover .engraved { color: var(--accent); }
+.explain-btn:active { box-shadow: inset 0 3px 7px rgb(0 0 0 / 0.55); }
+
+/* code names inside explanations: a small box a shade lighter than what is behind it */
+code.nm {
+  font: 0.86em/1.2 ui-monospace, Menlo, monospace; padding: 0.05em 0.38em; margin: 0 0.05em; border-radius: 4px;
+  background: color-mix(in srgb, currentColor 13%, transparent); white-space: nowrap;
+}
+
+/* explanations: room to breathe, clear labels, one idea per line */
+.explained, .bd-card { line-height: 1.6; font-size: 14.5px; }
+.explained .ex-lead, .bd-card .ex-lead { font-size: 15.5px; font-weight: 650; line-height: 1.5; margin: 4px 0 10px; }
+.ex-row { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
+.ex-label { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--faint); margin-bottom: 3px; }
+.details .explained ol, .bd-steps { margin: 2px 0 0; padding-left: 22px; }
+.details .explained ol li, .bd-steps li { padding: 2px 0; }
+.ex-wait { margin: 12px 0; font-style: italic; }
+
+/* breakdown: lines picked together, and the hint */
+.bd-line.inrange { background: color-mix(in srgb, var(--accent) 16%, transparent); border-left-color: var(--accent); }
+.bd-line.has .ln { position: relative; }
+.bd-line.has .ln::before { content: ""; position: absolute; left: 6px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 60%, transparent); }
+.bd-hint { margin: 0; padding: 10px 12px; border-radius: 8px; color: var(--muted); background: var(--panel2); line-height: 1.55; font-size: 14px; }
+kbd { font: 600 11.5px ui-monospace, Menlo, monospace; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel2); box-shadow: 0 1px 0 var(--line); }
+.range-card { border-left: 3px solid var(--accent); }
+.range-card .ex-head { align-items: center; }
+.bd-say { font-size: 14.5px; }
+
+/* breakdown, round 15: code untouched on the left; a picture and short notes around it */
+.bd-body { grid-template-columns: minmax(0, 1.2fr) minmax(380px, 1fr); }
+.bd-line.lit { background: color-mix(in srgb, var(--accent) 10%, transparent); border-left-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.bd-line.has .ln::before { display: none; }
+.bd-lead { margin: 0; font-size: 16px; line-height: 1.5; font-weight: 600; }
+.flow-card { padding: 8px 6px; }
+.focus-card { border-left: 3px solid var(--accent); }
+.focus-card .ex-head { align-items: center; }
+.bd-notes { list-style: none; margin: 4px 0 0; padding: 0; }
+.bd-notes li { display: flex; gap: 10px; padding: 4px 0; line-height: 1.5; font-size: 14px; }
+.bd-notes .ln { flex: none; width: 32px; text-align: right; color: var(--faint); font: 12px/1.9 ui-monospace, Menlo, monospace; }
+.bd-watch { margin: 8px 0 0; padding: 6px 10px; border-radius: 6px; background: var(--hover); font-size: 14px; }
+.bd-more > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.bd-more[open] > summary { margin-bottom: 8px; }
+
+/* the flow picture */
+.flow { display: block; font: 12px ui-monospace, Menlo, monospace; --fl-out: #3f6a7f; --fl-back: #8a4b2a; }
+[data-theme="dark"] .flow, :root .flow { --fl-out: #8fd0ff; --fl-back: #ffb37a; }
+html[data-theme="light"] .flow { --fl-out: #3f6a7f; --fl-back: #8a4b2a; }
+.flow text { fill: var(--text); }
+.flow .fl-title { font: 700 11px var(--font-deco, serif); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+.fl-in rect { fill: color-mix(in srgb, var(--fl-out) 16%, transparent); stroke: color-mix(in srgb, var(--fl-out) 55%, transparent); }
+.fl-spine { stroke: color-mix(in srgb, var(--text) 22%, transparent); stroke-width: 2; fill: none; }
+.fl-step-arrow { stroke: color-mix(in srgb, var(--text) 35%, transparent); stroke-width: 1.5; }
+.fl-arrowhead { fill: color-mix(in srgb, var(--text) 45%, transparent); }
+.fl-step { cursor: pointer; }
+.fl-step rect, .fl-step polygon { fill: var(--panel2); stroke: color-mix(in srgb, var(--text) 30%, transparent); stroke-width: 1.2; transition: stroke 0.15s, fill 0.15s; }
+.fl-step:hover rect, .fl-step:hover polygon { stroke: var(--accent); }
+.fl-step.on rect, .fl-step.on polygon { stroke: var(--accent); stroke-width: 2; fill: color-mix(in srgb, var(--accent) 18%, var(--panel2)); }
+.fl-step.k-branch polygon { fill: color-mix(in srgb, var(--accent) 10%, var(--panel2)); }
+.fl-step.k-guard rect { stroke-dasharray: 4 3; }
+.fl-step.k-return rect { fill: color-mix(in srgb, var(--fl-out) 22%, var(--panel2)); }
+.fl-step.k-raise rect { fill: color-mix(in srgb, var(--fl-back) 22%, var(--panel2)); }
+.fl-icon { fill: var(--accent) !important; font-weight: 700; }
+.fl-call-out { fill: none; stroke: color-mix(in srgb, var(--fl-out) 55%, transparent); stroke-width: 1.4; }
+.fl-call-back { fill: none; stroke: color-mix(in srgb, var(--fl-back) 45%, transparent); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.fl-call.on .fl-call-out { stroke: var(--fl-out); stroke-width: 2; }
+.fl-call.on .fl-call-back { stroke: var(--fl-back); }
+.fl-callee rect { fill: var(--panel2); stroke: color-mix(in srgb, var(--text) 22%, transparent); stroke-dasharray: 3 2; }
+.fl-callee.known rect { stroke: color-mix(in srgb, var(--fl-out) 60%, transparent); stroke-dasharray: none; }
+.fl-exit { fill: none; stroke: color-mix(in srgb, var(--fl-back) 55%, transparent); stroke-width: 1.2; stroke-dasharray: 2 3; }
+.fl-out rect { fill: color-mix(in srgb, var(--fl-out) 10%, transparent); stroke: color-mix(in srgb, var(--fl-out) 40%, transparent); }
+.flow .fl-code { font-weight: 700; }
+.flow .fl-line { fill: var(--faint); font-size: 11px; }
+.flow .fl-raise { fill: var(--fl-back); }
+.fl-dot { fill: var(--accent); opacity: 0.85; }
+.fl-dot-out { fill: var(--fl-out); opacity: 0.7; }
+.fl-dot-back { fill: var(--fl-back); opacity: 0.6; }
+@media (prefers-reduced-motion: reduce) { .flow-dot { display: none; } }
+.ex-more > summary { cursor: pointer; color: var(--accent); font-size: 13px; margin-top: 2px; }
+.ex-more > summary::marker { color: var(--faint); }

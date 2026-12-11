@@ -103,9 +103,10 @@ class Helper:
         nid = str(req.get("id", ""))
         line = int(req.get("line") or 0)
         token = str(req.get("token") or "")
-        if what not in ("node", "lines", "token"):
-            raise ex.ExplainError("ask for node, lines or token")
-        key = f"{what}|{nid}|{line}|{token}"
+        end = int(req.get("end") or 0)
+        if what not in ("node", "lines", "token", "range"):
+            raise ex.ExplainError("ask for node, lines, range or token")
+        key = f"{what}|{nid}|{line}|{token}" + (f"|{end}" if what == "range" else "")
         if what == "node" and nid in (self.data.get("explanations") or {}):
             return {"result": self.data["explanations"][nid], "cached": True}
         if key in self.cache:
@@ -118,6 +119,8 @@ class Helper:
                 result = ex.explain_one(self.data, provider, nid)
             elif what == "lines":
                 result = ex.explain_lines(self.data, provider, nid)
+            elif what == "range":
+                result = ex.explain_range(self.data, provider, nid, line, end)
             else:
                 result = ex.explain_token(self.data, provider, nid, line, token)
         except OverBudget:

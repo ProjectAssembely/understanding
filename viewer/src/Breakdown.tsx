@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Rich } from "./Rich";
 import { ExplanationCard } from "./Details";
+import { readFlow } from "./flow";
+import { FlowGraph } from "./FlowGraph";
 import { glossary } from "./glossary";
 import { highlight, type Tok } from "./highlight";
 import { ask, isLive, NeedKey, onUsage, OverBudget, sendKey, status, type Status, type Usage } from "./live";
@@ -75,13 +78,15 @@ function UsageMeter({ u }: { u: Usage }) {
 
 type Word = { line: number; token: string; kind: Tok["k"] };
 type Lines = { overview: string; lines: { line: number; text: string }[] };
-type WordEx = { summary?: string; meaning: string; here: string; related: string[] };
+type RangeEx = { summary: string; steps: string[]; watch_for: string; start: number; end: number };
+
+const firstSentence = (s?: string | null) => (s ? (s.split(/(?<=\.)\s/)[0] ?? s).trim() : "");
 
 /**
- * The in-depth breakdown of one function or class: what it does as a whole, then each line,
- * then any single word. Reserved words and built-ins are explained from a fixed glossary;
- * everything else is asked of the model through the local helper, grounded on the analyzer's
- * facts, and cached.
+ * The breakdown of one function or class. The code stays as it is on the left. On the right:
+ * one line on what it does, then a picture of how it flows, then short notes for whatever is
+ * picked (a step, a line, a word, or lines picked together with Shift and a drag). Words are
+ * answered from the glossary and the analyzer, never by the model.
  */
 export function Breakdown({ index, node, onClose }: { index: Index; node: GNode; onClose: () => void }) {
   const [st, setSt] = useState<Status | null>(null);
@@ -92,8 +97,13 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
   const [loading, setLoading] = useState<Set<string>>(new Set());
   const [selLine, setSelLine] = useState<number | null>(null);
   const [word, setWord] = useState<Word | null>(null);
-  const [wordEx, setWordEx] = useState<WordEx | null>(null);
-  const [notes, setNotes] = useState(true);
+  const [step, setStep] = useState<number | null>(null);
+  const [hot, setHot] = useState<number | null>(null);
+  // lines picked together with Shift and a drag
+  const [range, setRange] = useState<[number, number] | null>(null);
+  const [rangeEx, setRangeEx] = useState<RangeEx | null>(null);
+  const dragging = useRef<[number, number] | null>(null);
+  const codeBox = useRef<HTMLDivElement>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [capped, setCapped] = useState("");
   useEffect(() => {
@@ -107,7 +117,20 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
   const start = node.line_start ?? 1;
   const src = useMemo(() => (text ? text.split("\n").slice(start - 1, node.line_end ?? start) : []), [text, start, node.line_end]);
   const toks = useMemo(() => highlight(src), [src]);
+  const flow = useMemo(() => (src.length ? readFlow(src, start) : null), [src, start]);
   const noteAt = useMemo(() => new Map((lines?.lines ?? []).map((l) => [l.line, l.text])), [lines]);
+  // what the analyzer knows about the names this code calls
+  const known = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const e of index.out.get(node.id) ?? []) {
+      if (e.kind !== "calls") continue;
+      const t = index.byId.get(e.target);
+      if (!t) continue;
+      const what = `${t.kind} ${t.id.replace(/^ext:/, "")}${t.doc ? `: ${firstSentence(t.doc)}` : ""}`;
+      for (const c of flow?.callees ?? []) if (c.split(".").pop() === t.name && !m.has(c)) m.set(c, what);
+    }
+    return m;
+  }, [index, node.id, flow]);
 
   const busy = (k: string, on: boolean) =>
     setLoading((s) => {
@@ -161,22 +184,84 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const pickWord = (w: Word) => {
-    setWord(w);
-    setSelLine(w.line);
-    setWordEx(null);
-    const g = glossary(w.token);
-    if (g?.kind === "keyword") return; // reserved words need no model
+  const clearPick = () => {
+    setRange(null);
+    setWord(null);
+    setSelLine(null);
+    setStep(null);
+  };
+  const askRange = (a: number, b: number) => {
+    const [s, e] = [Math.min(a, b), Math.max(a, b)];
+    clearPick();
+    setRange([s, e]);
+    setRangeEx(null);
     if (!isLive || needKey) return;
-    busy("word", true);
-    ask({ what: "token", id: node.id, line: w.line, token: w.token })
-      .then(({ result }) => setWordEx(result as unknown as WordEx))
+    busy("range", true);
+    ask({ what: "range", id: node.id, line: s, end: e })
+      .then(({ result }) => setRangeEx(result as unknown as RangeEx))
       .catch(fail)
-      .finally(() => busy("word", false));
+      .finally(() => busy("range", false));
+  };
+  useEffect(() => {
+    // the drag ends wherever the mouse is let go
+    const up = () => {
+      const r = dragging.current;
+      if (!r) return;
+      dragging.current = null;
+      askRange(r[0], r[1]);
+    };
+    window.addEventListener("mouseup", up);
+    return () => window.removeEventListener("mouseup", up);
+  });
+  const downOn = (n: number, e: React.MouseEvent) => {
+    if (!e.shiftKey) return;
+    e.preventDefault(); // no text selection while picking lines
+    window.getSelection()?.removeAllRanges();
+    const r: [number, number] = [selLine ?? n, n];
+    dragging.current = r;
+    setRange(r);
+  };
+  const overLine = (n: number) => {
+    if (!dragging.current) return;
+    dragging.current = [dragging.current[0], n];
+    setRange(dragging.current);
   };
 
+  const pickStep = (i: number) => {
+    clearPick();
+    setStep(i);
+    const s = flow?.steps[i];
+    codeBox.current?.querySelector(`[data-line="${s?.from}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+
+  const lo = range ? Math.min(...range) : 0;
+  const hi = range ? Math.max(...range) : 0;
+  const picked = step !== null && flow ? flow.steps[step] : null;
+  const lit = hot !== null && flow ? flow.steps[hot] : picked;
   const clickable = (k: Tok["k"]) => k === "name" || k === "kw" || k === "bi" || k === "self" || k === "def";
-  const g = word ? glossary(word.token) : null;
+
+  /** A word's meaning without the model: the glossary, else what the analyzer and the code say. */
+  const define = (w: Word): { tag: string; text: string } => {
+    const g = glossary(w.token);
+    if (g) return { tag: `Python ${g.kind}`, text: g.text };
+    if (w.token === node.name) return { tag: "this " + node.kind, text: fn?.summary ?? firstSentence(node.doc) ?? "" };
+    const line = (index.analysis.sources?.[node.path ?? ""] ?? "").split("\n")[w.line - 1] ?? "";
+    for (const e of index.out.get(node.id) ?? []) {
+      const t = index.byId.get(e.target);
+      if (e.kind === "calls" && e.evidence.line === w.line && t?.name === w.token) {
+        return { tag: t.kind === "external" ? "from a library" : `a ${t.kind} in this repo`, text: `${t.id.replace(/^ext:/, "")}${t.doc ? `: ${firstSentence(t.doc)}` : ""}` };
+      }
+    }
+    if (flow?.inputs.some((p) => p.replace(/^\*+/, "") === w.token)) return { tag: "an input", text: `One of the values handed to ${node.name} when it is called.` };
+    const set = src.findIndex((l) => new RegExp(`(^|[\\s,(])${w.token}\\s*(=[^=]|:[^=]|\\+=|-=)`).test(l) || new RegExp(`\\bfor\\s+.*\\b${w.token}\\b.*\\bin\\b`).test(l));
+    if (set >= 0) return { tag: "a local name", text: `A value this ${node.kind} keeps for itself, first set on line ${start + set}.` };
+    if (new RegExp(`\\.${w.token}\\b`).test(line)) return { tag: "an attribute", text: `A field or method of the value just before the dot.` };
+    const def = index.analysis.nodes.find((n) => n.name === w.token && n.kind !== "external");
+    if (def) return { tag: `a ${def.kind} in this repo`, text: `${def.id}${def.doc ? `: ${firstSentence(def.doc)}` : ""}` };
+    return { tag: "a name", text: "A name from outside this code: an import, a library or a global." };
+  };
+  const wd = word ? define(word) : null;
+  const lead = fn?.summary ?? firstSentence(node.doc);
 
   return (
     <div className="bd-back" onClick={onClose}>
@@ -190,11 +275,6 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
             </span>
           </div>
           <div className="bd-tools">
-            {lines && (
-              <label>
-                <input type="checkbox" checked={notes} onChange={(e) => setNotes(e.target.checked)} /> notes under each line
-              </label>
-            )}
             {st?.model && <span className="tcount">{st.model}</span>}
             {(usage ?? st?.usage) && <UsageMeter u={(usage ?? st?.usage)!} />}
             <button className="icon round" onClick={onClose} aria-label="Close">✕</button>
@@ -206,14 +286,24 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
           </div>
         )}
         <div className="bd-body">
-          <div className="bd-code">
+          <div className="bd-code" ref={codeBox}>
             {!text && <p className="muted">No source in this analysis.</p>}
             {toks.map((line, i) => {
               const n = start + i;
-              const note = noteAt.get(n);
+              const cls =
+                (selLine === n ? " on" : "") +
+                (range && n >= lo && n <= hi ? " inrange" : "") +
+                (lit && n >= lit.from && n <= lit.to ? " lit" : "");
               return (
-                <div key={n} className={`bd-line${selLine === n ? " on" : ""}${note ? " has" : ""}`}>
-                  <div className="bd-src" onClick={() => (setSelLine(n), setWord(null))}>
+                <div key={n} data-line={n} className={`bd-line${cls}`} onMouseDown={(e) => downOn(n, e)} onMouseEnter={() => overLine(n)}>
+                  <div
+                    className="bd-src"
+                    onClick={(e) => {
+                      if (e.shiftKey) return;
+                      clearPick();
+                      setSelLine(n);
+                    }}
+                  >
                     <span className="ln">{n}</span>
                     <span className="bd-text">
                       {line.map((t, j) =>
@@ -223,7 +313,10 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
                             className={`tk-${t.k} word${word?.line === n && word.token === t.t ? " picked" : ""}`}
                             onClick={(e) => {
                               e.stopPropagation();
-                              pickWord({ line: n, token: t.t, kind: t.k });
+                              if (e.shiftKey) return;
+                              clearPick();
+                              setSelLine(n);
+                              setWord({ line: n, token: t.t, kind: t.k });
                             }}
                           >
                             {t.t}
@@ -234,74 +327,127 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
                       )}
                     </span>
                   </div>
-                  {notes && note && <div className="bd-note">{note}</div>}
                 </div>
               );
             })}
           </div>
           <div className="bd-side">
-            {!isLive && (
-              <div className="bd-card">
-                <div className="kb-title">Live explanations are off</div>
-                <p>
-                  This map was opened as a file, so it cannot reach a model. To explain every line and word, open it
-                  with <code>understanding serve analysis.json</code>. Reserved words still work: click one in the code.
-                </p>
-              </div>
+            {lead ? (
+              <p className="bd-lead"><Rich text={lead} /></p>
+            ) : (
+              loading.has("fn") && <p className="bd-lead muted">Reading what it does…</p>
             )}
+
             {needKey && <KeyBox onDone={loadAll} />}
             {err && <p className="error small">{err}</p>}
 
-            {word && (
-              <div className="bd-card word-card">
+            {picked && (
+              <div className="bd-card focus-card">
                 <div className="ex-head">
-                  <span>
-                    The word <code>{word.token}</code> · line {word.line}
-                  </span>
-                  {g && <span className="tcount">Python {g.kind}</span>}
+                  <span>{picked.from === picked.to ? `Line ${picked.from}` : `Lines ${picked.from} to ${picked.to}`}</span>
+                  <button className="link small" onClick={() => askRange(picked.from, picked.to)} title="Explain these lines together">
+                    explain together
+                  </button>
                 </div>
-                {g && <p>{g.text}</p>}
-                {loading.has("word") && <p className="muted">Looking at this line…</p>}
-                {wordEx && (
+                <Notes from={picked.from} to={picked.to} noteAt={noteAt} waiting={loading.has("lines")} />
+              </div>
+            )}
+
+            {range && (
+              <div className="bd-card focus-card">
+                <div className="ex-head">
+                  <span>{lo === hi ? `Line ${lo}` : `Lines ${lo} to ${hi}, together`}</span>
+                  <button className="link small" onClick={() => setRange(null)}>clear</button>
+                </div>
+                {loading.has("range") && <p className="muted">Reading these lines together…</p>}
+                {rangeEx && (
                   <>
-                    {!g && <p>{wordEx.meaning}</p>}
-                    <div className="ex-label">Here</div>
-                    <p>{wordEx.here}</p>
-                    {wordEx.related?.length > 0 && (
-                      <p className="muted small">Goes with: {wordEx.related.join(", ")}</p>
+                    <p className="bd-say"><Rich text={rangeEx.summary} /></p>
+                    {rangeEx.steps?.length > 0 && (
+                      <ol className="bd-steps">{rangeEx.steps.map((s, i) => <li key={i}><Rich text={s} /></li>)}</ol>
                     )}
+                    {rangeEx.watch_for && <p className="bd-watch"><Rich text={rangeEx.watch_for} /></p>}
                   </>
                 )}
-                {!g && !wordEx && !loading.has("word") && !isLive && (
-                  <p className="muted">A name from this code. Open with <code>understanding serve</code> to have it explained.</p>
-                )}
+                {!isLive && <p className="muted small">Open the map with <code>understanding serve</code> to explain lines.</p>}
               </div>
             )}
-            {selLine !== null && !word && (
-              <div className="bd-card">
+
+            {word && wd && (
+              <div className="bd-card focus-card">
                 <div className="ex-head">
-                  <span>Line {selLine}</span>
+                  <span>
+                    <code className="nm">{word.token}</code> · line {word.line}
+                  </span>
+                  <span className="tcount">{wd.tag}</span>
                 </div>
-                <pre className="bd-quote">{src[selLine - start]?.trim()}</pre>
-                {noteAt.get(selLine) ? (
-                  <p>{noteAt.get(selLine)}</p>
-                ) : (
-                  <p className="muted small">{loading.has("lines") ? "Reading the lines…" : "No note for this line (blank, a bracket or part of the line above)."}</p>
-                )}
-                <p className="muted small">Click any word on the line to go one level deeper.</p>
+                <p className="bd-say"><Rich text={wd.text} /></p>
               </div>
             )}
-            {lines && (
-              <div className="bd-card">
-                <div className="ex-head"><span>How the code is laid out</span></div>
-                <p>{lines.overview}</p>
+
+            {selLine !== null && !word && !range && !picked && (
+              <div className="bd-card focus-card">
+                <div className="ex-head"><span>Line {selLine}</span></div>
+                <Notes from={selLine} to={selLine} noteAt={noteAt} waiting={loading.has("lines")} />
               </div>
             )}
-            {loading.has("lines") && !lines && <p className="muted">Reading it line by line…</p>}
-            {fn ? <ExplanationCard e={fn} /> : loading.has("fn") && <p className="muted">Explaining the whole {node.kind}…</p>}
+
+            {!range && !word && selLine === null && !picked && (
+              <p className="bd-hint">
+                Click a step in the picture, a line or a word. Hold <kbd>Shift</kbd> and drag over lines to explain them
+                together.
+              </p>
+            )}
+
+            {flow && (flow.steps.length > 0 || flow.inputs.length > 0) && (
+              <div className="bd-card flow-card">
+                <FlowGraph flow={flow} picked={step} onPick={pickStep} onHover={setHot} known={known} />
+              </div>
+            )}
+
+            {!isLive && (
+              <p className="muted small">
+                Opened as a file: the picture and the word meanings work; for notes on lines, open it with{" "}
+                <code>understanding serve analysis.json</code>.
+              </p>
+            )}
+
+            {(fn || lines) && (
+              <details className="bd-more">
+                <summary>More about it</summary>
+                {lines?.overview && <p className="bd-say"><Rich text={lines.overview} /></p>}
+                {fn && <ExplanationCard e={fn} />}
+              </details>
+            )}
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+/** The short notes for a run of lines, one per line that has one. */
+function Notes({ from, to, noteAt, waiting }: { from: number; to: number; noteAt: Map<number, string>; waiting: boolean }) {
+  const rows: [number, string][] = [];
+  for (let n = from; n <= to; n++) {
+    const t = noteAt.get(n);
+    if (t) rows.push([n, t]);
+  }
+  if (!rows.length) {
+    return (
+      <p className="muted small">
+        {waiting ? "Reading the lines…" : isLive ? "Nothing to say about these lines on their own." : "Notes need the live helper."}
+      </p>
+    );
+  }
+  return (
+    <ul className="bd-notes">
+      {rows.map(([n, t]) => (
+        <li key={n}>
+          <span className="ln">{n}</span>
+          <span><Rich text={t} /></span>
+        </li>
+      ))}
+    </ul>
   );
 }
