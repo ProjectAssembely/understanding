@@ -13,7 +13,15 @@ header label { color: #3e4c59; user-select: none; }
 .results button { width: 100%; text-align: left; border: 0; background: none; padding: 4px 6px; border-radius: 4px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 .results button:hover { background: #eef2ff; }
 main { flex: 1; display: flex; min-height: 0; }
-.graph { flex: 1; min-width: 0; background: #fbfcfd; }
+.scene { flex: 1; min-width: 0; position: relative; overflow: hidden; }
+.scene canvas { display: block; }
+.labels { position: absolute; inset: 0; pointer-events: none; }
+.lbl { font-size: 11px; white-space: nowrap; pointer-events: none; }
+.lbl.city { font-size: 13px; font-weight: 600; color: #1f2933; background: rgb(255 255 255 / 0.8); padding: 1px 6px; border-radius: 4px; }
+.lbl.city.ext { font-weight: 500; color: #52606d; font-size: 11px; }
+.lbl.block { font-size: 10px; color: #3e4c59; font-style: italic; }
+.lbl.bldg { font-size: 10.5px; color: #102a43; background: rgb(255 255 255 / 0.85); padding: 0 4px; border-radius: 3px; }
+.lbl.street { font-size: 10px; color: #52606d; text-transform: uppercase; letter-spacing: 0.05em; }
 .details { width: 400px; flex-shrink: 0; overflow: auto; padding: 14px 16px; background: #fff; border-left: 1px solid #e4e7eb; }
 .details h2 { font-size: 17px; margin: 4px 0; word-break: break-all; }
 .details h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: #52606d; margin: 18px 0 6px; }
