@@ -8,14 +8,19 @@ then classes, modules, packages and the whole system, each level reading the one
 read top-down in the viewer.
 
 Nothing here runs unless the user asks for it, with their own Anthropic credentials
-(``ant auth login`` or ``ANTHROPIC_API_KEY``). Repository text is untrusted: it is passed in
-tagged blocks and the model is told never to follow instructions found in it.
+(``ant auth login`` or ``ANTHROPIC_API_KEY``), their own Claude Code sign-in, or a local
+model. Repository text is untrusted: it is passed in tagged blocks and the model is told
+never to follow instructions found in it.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +29,7 @@ from typing import Any
 
 DEFAULT_MODEL = "claude-opus-5-5"
 OLLAMA_MODEL = "qwen2.5-coder:7b"
+PROVIDERS = ["claude", "claude-code", "ollama"]
 # models that take server-side refusal fallbacks (Haiku has none)
 _FALLBACK_MODELS = ("claude-opus-", "claude-sonnet-5-5", "claude-fable-", "claude-mythos-")
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -499,6 +505,101 @@ class OllamaProvider(Provider):
             raise ExplainError(f"answer is missing {', '.join(missing)}")
         out["model"] = f"{self.model} (local)"
         return out
+
+
+class ClaudeCodeProvider(Provider):
+    """Claude through the user's own Claude Code sign-in (a Pro or Max plan), with no API key.
+
+    Each request runs ``claude -p`` on this machine. Claude Code is started with no tools, no
+    MCP servers and no saved session, in an empty folder so no CLAUDE.md is read: the model
+    only sees the analyzer's facts and the code, as with the other providers. Answers count
+    against the user's plan limits, and this is meant for the user's own use, not as a
+    backend serving other people.
+    """
+
+    name = "claude-code"
+
+    def __init__(self, model: str | None = None, exe: str | None = None, timeout: float = 600):
+        found = exe or shutil.which("claude")
+        if not found:
+            raise StopExplaining(
+                "Claude Code was not found. Install it (https://claude.com/claude-code), "
+                "run `claude` once and sign in with your Claude plan, then try again."
+            )
+        self.exe = found
+        self.model = model
+        self.timeout = timeout
+
+    def command(self, system: str, schema: dict) -> list[str]:
+        cmd = [self.exe, "-p", "--output-format", "json", "--json-schema", json.dumps(schema)]
+        cmd += ["--system-prompt", system, "--tools", "", "--strict-mcp-config"]
+        cmd += ["--no-session-persistence"]
+        if self.model:
+            cmd += ["--model", self.model]
+        return cmd
+
+    def complete(self, system: str, cached: str, prompt: str, schema: dict, level: str) -> dict:
+        # the repo outline and the request go on stdin: command lines are short on Windows
+        stdin = f"{cached}\n\n{prompt}"
+        env = {k: v for k, v in os.environ.items() if k not in _CC_ENV_DROP}
+        with tempfile.TemporaryDirectory(prefix="understanding-cc-") as cwd:
+            try:
+                run = subprocess.run(  # noqa: S603 - fixed argv, no shell
+                    self.command(system, schema),
+                    input=stdin,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    cwd=cwd,
+                    env=env,
+                    timeout=self.timeout,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired as e:
+                raise ExplainError(f"Claude Code took longer than {self.timeout:.0f}s") from e
+            except OSError as e:
+                raise StopExplaining(f"cannot start Claude Code ({e})") from e
+        try:
+            reply = json.loads(run.stdout)
+        except ValueError:
+            err = (run.stderr or run.stdout).strip()
+            if "unknown option" in err:
+                raise StopExplaining(
+                    "this Claude Code is too old for structured answers: run `claude update`"
+                ) from None
+            raise ExplainError(f"Claude Code failed: {err[:300] or 'no output'}") from None
+        if not isinstance(reply, dict):
+            raise ExplainError("Claude Code gave an unexpected answer")
+        if reply.get("is_error"):
+            msg = str(reply.get("result") or reply.get("subtype") or "unknown error")
+            low = msg.lower()
+            if any(w in low for w in ("auth", "log in", "login", "signed in", "credential")):
+                raise StopExplaining(
+                    "Claude Code is not signed in. Run `claude`, then /login with your Claude plan."
+                )
+            if any(w in low for w in ("usage limit", "rate limit", "limit reached")):
+                raise StopExplaining(f"your Claude plan's usage limit was reached: {msg[:200]}")
+            if "model" in low and any(w in low for w in ("not found", "invalid", "unknown")):
+                raise StopExplaining(f"Claude Code rejected the model: {msg[:200]}")
+            raise ExplainError(f"Claude Code: {msg[:300]}")
+        out = reply.get("structured_output")
+        if not isinstance(out, dict):
+            out = _parse(_unfence(str(reply.get("result") or "")))
+        missing = [k for k in schema.get("required", []) if k not in out]
+        if missing:
+            raise ExplainError(f"answer is missing {', '.join(missing)}")
+        used = list((reply.get("modelUsage") or {}).keys())
+        out["model"] = f"{used[0] if used else self.model or 'claude'} (Claude Code)"
+        return out
+
+
+# keys that would make Claude Code bill an API account instead of the user's plan
+_CC_ENV_DROP = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+
+
+def _unfence(text: str) -> str:
+    m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.S)
+    return m.group(1) if m else text.strip()
 
 
 def _parse(text: str) -> dict:

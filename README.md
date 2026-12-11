@@ -87,14 +87,20 @@ understanding explain analysis.json --limit 20   # try it on 20 functions first
 understanding explain analysis.json --html analysis.html
 understanding analyze owner/repo --summarize     # analyze and explain in one go
 
+# or use your own Claude Pro or Max plan through Claude Code (no API key):
+claude                                           # once: sign in with /login
+understanding explain analysis.json --provider claude-code --workers 2
+
 # or run a local model with Ollama, free and private (no key):
 ollama pull qwen2.5-coder:7b
 understanding explain analysis.json --provider ollama
 ```
 
+With `--provider claude-code`, each explanation runs `claude -p` on your machine with your own Claude Code sign-in. Claude Code is started with no tools, no MCP servers and no saved session, in an empty folder, so it sees only the analyzer's facts and the code. `ANTHROPIC_API_KEY` is not passed on, so the work goes to your plan and not to an API account. It counts against your plan's usage limits, and a whole repository can use a lot of them: try `--limit 20` first and keep `--workers` low. It is meant for your own use, not as a backend that explains code for other people. `--model sonnet` (or `opus`, `haiku`) picks a model; by default Claude Code's own default is used.
+
 #### Live breakdowns
 
-`understanding serve analysis.json` opens the map with a small helper running on this computer (127.0.0.1 only). Select a function or class and press **Explain** to open a breakdown. It explains the whole function, puts a note under each line, and explains any word you click. Reserved words and built-ins come from a built-in glossary. Everything else is asked of the model, grounded on the analyzer's facts, and the answer is cached next to the analysis. If the helper finds no credentials, the page asks for your API key. The key is held only in the helper's memory and is never written to disk or into the page. A map saved as a plain HTML file cannot connect anywhere.
+`understanding serve analysis.json` opens the map with a small helper running on this computer (127.0.0.1 only). Select a function or class and press **Explain** to open a breakdown. It explains the whole function, puts a note under each line, and explains any word you click. Reserved words and built-ins come from a built-in glossary. Everything else is asked of the model, grounded on the analyzer's facts, and the answer is cached next to the analysis. `understanding serve analysis.json --provider claude-code` uses your Claude plan instead and never asks for a key. With the default provider, if the helper finds no credentials, the page asks for your API key. The key is held only in the helper's memory and is never written to disk or into the page. A map saved as a plain HTML file cannot connect anywhere.
 
 The default Claude model is `claude-opus-5-5`; pass `--model claude-haiku-5-5` for a much cheaper run. Local models do reasonably on single functions but write weaker module and system overviews. Code from the repo is sent to the model as data, and the model is told never to follow instructions found in it.
 

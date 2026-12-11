@@ -45,8 +45,8 @@ export function KeyBox({ onDone }: { onDone: () => void }) {
       <p className="muted small">
         No key? Create one at{" "}
         <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">console.anthropic.com</a>, or
-        stop the helper and run <code>ant auth login</code> first. To run free on this computer instead, start it with{" "}
-        <code>--provider ollama</code>.
+        stop the helper and run <code>ant auth login</code> first. To use your Claude Pro or Max plan instead, start it with{" "}
+        <code>--provider claude-code</code>; to run free on this computer, with <code>--provider ollama</code>.
       </p>
     </form>
   );
