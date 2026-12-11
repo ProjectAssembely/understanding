@@ -5,6 +5,7 @@ import { ExplanationCard } from "./Details";
 import { readFlow } from "./flow";
 import { FlowGraph } from "./FlowGraph";
 import { glossary } from "./glossary";
+import { kidWords } from "./kid";
 import { highlight, type Tok } from "./highlight";
 import { ask, isLive, NeedKey, onUsage, OverBudget, sendKey, status, type Status, type Usage } from "./live";
 import type { Index } from "./model";
@@ -100,6 +101,13 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
   const [word, setWord] = useState<Word | null>(null);
   // where the clicked word sits on screen: its meaning floats just above it
   const [tipAt, setTipAt] = useState<{ x: number; y: number; below: boolean } | null>(null);
+  // hovering a word for a moment gives its meaning in the plainest words ("like I'm four")
+  const [peek, setPeek] = useState<{ w: Word; x: number; y: number; below: boolean } | null>(null);
+  const peekTimer = useRef<number | undefined>(undefined);
+  const unpeek = () => {
+    window.clearTimeout(peekTimer.current);
+    setPeek(null);
+  };
   const tipTimer = useRef<number | undefined>(undefined);
   const keepTip = () => window.clearTimeout(tipTimer.current);
   const dropTip = () => {
@@ -295,7 +303,10 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
           </div>
         )}
         <div className="bd-body">
-          <div className="bd-code" ref={codeBox} onScroll={() => word && (setWord(null), setTipAt(null))}>
+          <div className="bd-code" ref={codeBox} onScroll={() => {
+            unpeek();
+            if (word) (setWord(null), setTipAt(null));
+          }}>
             {!text && <p className="muted">No source in this analysis.</p>}
             {toks.map((line, i) => {
               const n = start + i;
@@ -325,14 +336,27 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
                               if (e.shiftKey) return;
                               clearPick();
                               keepTip();
+                              unpeek();
                               setSelLine(n);
                               setWord({ line: n, token: t.t, kind: t.k });
                               const r = e.currentTarget.getBoundingClientRect();
                               const below = r.top < 140; // no room above: show it underneath
                               setTipAt({ x: r.left + r.width / 2, y: below ? r.bottom : r.top, below });
                             }}
-                            onMouseEnter={keepTip}
-                            onMouseLeave={() => word && dropTip()}
+                            onMouseEnter={(e) => {
+                              keepTip();
+                              const r = e.currentTarget.getBoundingClientRect();
+                              const w: Word = { line: n, token: t.t, kind: t.k };
+                              window.clearTimeout(peekTimer.current);
+                              peekTimer.current = window.setTimeout(() => {
+                                const below = r.top < 100;
+                                setPeek({ w, x: r.left + r.width / 2, y: below ? r.bottom : r.top, below });
+                              }, 450);
+                            }}
+                            onMouseLeave={() => {
+                              unpeek();
+                              if (word) dropTip();
+                            }}
                           >
                             {t.t}
                           </span>
@@ -397,7 +421,7 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
 
             {!range && selLine === null && !picked && (
               <p className="bd-hint">
-                Click a step in the picture, a line, or any dotted word for its meaning. Hold <kbd>Shift</kbd> and drag over lines to explain them
+                Click a step in the picture, a line, or any dotted word for its meaning; rest on a word for the simplest one. Hold <kbd>Shift</kbd> and drag over lines to explain them
                 together.
               </p>
             )}
@@ -434,6 +458,18 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
               <span>{wd.tag}</span>
             </div>
             <div className="word-tip-text"><Rich text={wd.text} /></div>
+            <div className="word-tip-kid">Simply: {kidWords(word.token, wd.tag, node.kind)}</div>
+          </div>,
+          document.body,
+        )}
+      {peek && !word &&
+        createPortal(
+          <div
+            className={`word-tip kid${peek.below ? " below" : ""}`}
+            role="tooltip"
+            style={{ left: Math.min(Math.max(peek.x, 120), window.innerWidth - 120), top: peek.y }}
+          >
+            {kidWords(peek.w.token, define(peek.w).tag, node.kind)}
           </div>,
           document.body,
         )}
