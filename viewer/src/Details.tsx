@@ -766,6 +766,7 @@ export function Details({ index, map, selection, theme, onSelect }: Props) {
         </div>
       )}
       <Explained index={index} id={explainId} />
+      <Legend theme={theme} />
       {body}
       {breakdown && index.byId.get(breakdown) && (
         <Breakdown index={index} node={index.byId.get(breakdown)!} onClose={() => setBreakdown(null)} />

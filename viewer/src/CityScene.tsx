@@ -24,6 +24,10 @@ interface Props {
   onSelect: (s: Selection) => void;
   theme: ThemeName;
   shape: Shape;
+  /** Outside libraries are on the map (the globe always shows them, greyed until this is on). */
+  libraries: boolean;
+  /** Width of the panels over the left and right edges, so the view centres between them. */
+  insets: { left: number; right: number };
 }
 
 // heights of the flat layers, low to high; the depth buffer is logarithmic so these small
@@ -100,16 +104,19 @@ interface Lab {
   h: number;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect, theme, shape }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape, libraries, insets }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
     fly: (to: string) => void;
+    resize: () => void;
   } | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
+  const insetsRef = useRef(insets);
+  insetsRef.current = insets;
 
   useEffect(() => {
     const el = box.current!;
@@ -128,24 +135,29 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
 
     const scene = new THREE.Scene();
     scene.background = skyTexture(T.skyTop, T.skyHorizon);
-    scene.add(new THREE.HemisphereLight("#ffffff", theme === "dark" ? "#1e293b" : "#b8c2cc", theme === "dark" ? 1.7 : 2.2));
+    scene.add(new THREE.HemisphereLight("#fffaf0", theme === "dark" ? "#2a2620" : "#b9b4a6", theme === "dark" ? 1.6 : 1.85));
 
     // ---- geometry of the ground: flat board or a globe ----------------------------------------
     const cx = map.width / 2;
     const cz = map.depth / 2;
     const span = Math.max(map.width, map.depth, 20);
-    const R = span / 2.6; // the map covers about 150 degrees of the globe
-    const centre = sphere ? new THREE.Vector3(cx, -R, cz) : new THREE.Vector3(cx, 0, cz);
+    // On the globe the map wraps east-west round the equator, like land on a globe: the
+    // repo's own code faces you, the outside libraries (east of the highway) sit on the far
+    // side. North stays up, so buildings and names never turn sideways.
+    const inner = map.cities.filter((c) => !c.external);
+    const xm = inner.length ? (Math.min(...inner.map((c) => c.x)) + Math.max(...inner.map((c) => c.x + c.w))) / 2 : cx;
+    const R = Math.max((map.width + span * 0.12) / (2 * Math.PI), map.depth / (0.6 * Math.PI), 8);
+    const centre = new THREE.Vector3(cx, 0, cz);
     /** Flat map coordinates (x east, y up, z south) to the scene: identity, or onto the globe. */
     const W = (x: number, y: number, z: number) => {
       if (!sphere) return new THREE.Vector3(x, y, z);
-      const lon = (x - cx) / R;
-      const lat = (z - cz) / R;
+      const lon = (x - xm) / R;
+      const lat = -(z - cz) / R;
       const r = R + y;
       return new THREE.Vector3(
         cx + r * Math.cos(lat) * Math.sin(lon),
-        -R + r * Math.cos(lat) * Math.cos(lon),
-        cz + r * Math.sin(lat),
+        r * Math.sin(lat),
+        cz + r * Math.cos(lat) * Math.cos(lon),
       );
     };
     const normalAt = (x: number, z: number) =>
@@ -153,7 +165,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
 
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, span * 20);
     scene.add(camera);
-    const sun = new THREE.DirectionalLight("#ffffff", theme === "dark" ? 1.3 : 1.6);
+    const sun = new THREE.DirectionalLight("#fff4e0", theme === "dark" ? 1.1 : 1.3);
     sun.position.set(-0.5, 0.8, 0.4); // relative to the camera, so the side in view is lit
     camera.add(sun);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -162,11 +174,20 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
     controls.rotateSpeed = 0.6;
     controls.zoomSpeed = 0.8;
     controls.zoomToCursor = !sphere; // zoom toward what is under the pointer, like a map app
-    controls.maxPolarAngle = sphere ? Math.PI : Math.PI * 0.47;
     controls.screenSpacePanning = false;
+    if (sphere) {
+      // spin like a globe: freely east-west, only a little north-south
+      controls.minPolarAngle = Math.PI * 0.2;
+      controls.maxPolarAngle = Math.PI * 0.8;
+      controls.enablePan = false;
+      controls.rotateSpeed = 0.45;
+      controls.minDistance = R + 3;
+    } else {
+      controls.maxPolarAngle = Math.PI * 0.47;
+    }
 
     const homeDir = sphere
-      ? new THREE.Vector3(0, 0.94, 0.34).normalize()
+      ? new THREE.Vector3(0, 0.18, 1).normalize()
       : new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(36)), Math.cos(THREE.MathUtils.degToRad(36)));
     // Nearest distance at which the whole map (plus a margin) fits inside the canvas, found by
     // bisection on a scratch camera; perspective makes the near edge larger than the far one.
@@ -317,7 +338,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
     };
     const cityLabels: { city: City; at: [number, number] }[] = [];
     for (const c of map.cities) {
+      // on the globe, outside libraries wait greyed out on the far side until switched on
+      const asleep = c.external && !libraries;
       const plot = plane(c.x, c.z, c.w, c.d, Y.plot, new THREE.Color(c.external ? T.yard : T.paving));
+      if (asleep) (plot.material as THREE.MeshBasicMaterial).color.lerp(bg, 0.5);
       plot.userData = { select: { kind: "node", id: c.id } };
       pickable.push(plot);
       outlines.push(line(rect(c.x, c.z, c.w, c.d), Y.plot + 0.005, new THREE.Color(c.external ? "#8a96a3" : c.color), 2.2));
@@ -339,8 +363,13 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
           const m = new THREE.Mesh(geo, mat);
           m.scale.set(sx, sy, sz);
           m.position.set(x, y, z);
-          m.userData = { select: { kind: "node", id: b.id } };
           world.add(m);
+          if (asleep) {
+            mat.color.lerp(bg, 0.55);
+            mat.opacity = 0.55;
+            return;
+          }
+          m.userData = { select: { kind: "node", id: b.id } };
           pickable.push(m);
           parts.push({ mat, base: mat.color.clone(), ground: geo === GEO.lot });
         };
@@ -445,11 +474,20 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
     const roadLines = new Map<string, Line2>();
     const roadBase = new Map<string, THREE.Color>();
     const maxCount = Math.max(1, ...map.roads.map((r) => r.edges.length));
-    const roadPx = (r: Road) => 1 + (2.6 * Math.log2(1 + r.edges.length)) / Math.log2(1 + maxCount);
+    // how much a road is used, 0..1: busy roads are wider and more solid, and they are the
+    // ones that stay when you zoom out
+    const weight = (r: Road) => Math.log2(1 + r.edges.length) / Math.log2(1 + maxCount);
+    const roadWeight = new Map<Line2, number>();
+    const roadPx = (r: Road) => 1 + 3 * weight(r);
+    const externalCity = (id: string) => map.cityById.get(id)?.external ?? false;
     for (const r of map.roads) {
-      let color = new THREE.Color(r.kind === "imports" ? "#a78bfa" : r.color);
+      if (!libraries && (externalCity(r.source) || externalCity(r.target))) continue;
+      let color = new THREE.Color(r.kind === "imports" ? "#9a8fb8" : r.color);
       if (r.likely) color = color.lerp(bg, 0.45);
       const l = line(r.points, Y.road, color, roadPx(r));
+      l.material.transparent = true;
+      l.material.opacity = 0.3 + 0.7 * weight(r);
+      roadWeight.set(l, weight(r));
       l.userData = { select: { kind: "road", id: r.id } };
       roadBase.set(r.id, color);
       roadLines.set(r.id, l);
@@ -472,7 +510,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
     };
     for (const d of map.districts) makeLab(d.name, "district", d.x + 4, 0.3, d.labelZ, 500, d.color);
     for (const { city: c, at } of cityLabels) {
-      makeLab(c.label, c.external ? "city ext" : "city", at[0], 0.3, at[1], 10 + Math.min(80, (c.w * c.d) / 8), c.external ? "#94a3b8" : c.color);
+      makeLab(c.label, c.external ? (libraries ? "city ext" : "city ext off") : "city", at[0], 0.3, at[1], 10 + Math.min(80, (c.w * c.d) / 8), c.external ? "#94a3b8" : c.color);
     }
     const buildingLabs = new Map<string, Lab>();
     const buildingLab = (id: string) => {
@@ -500,7 +538,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
       const h = el.clientHeight;
       const taken: [number, number, number, number][] = [];
       const free = (x: number, y: number, lw: number, lh: number) =>
-        x >= 0 && y >= 0 && x + lw <= w && y + lh <= h &&
+        x >= insetsRef.current.left && y >= 0 && x + lw <= w - insetsRef.current.right && y + lh <= h &&
         !taken.some(([tx, ty, tw, th]) => x < tx + tw + 3 && tx < x + lw + 3 && y < ty + th + 2 && ty < y + lh + 2);
       const order = labs.filter((l) => l.on).sort((a, b) => b.pri - a.pri);
       for (const l of labs) if (!l.on) l.el.style.display = "none";
@@ -709,12 +747,14 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
 
     // ---- camera flights ------------------------------------------------------------------------
     let flight: { from: THREE.Vector3; to: THREE.Vector3; camFrom: THREE.Vector3; camTo: THREE.Vector3; t: number; secs: number } | null = null;
+    // (on the globe the target stays at the centre and only the direction changes)
     const flyTo = (to: string) => {
       let target = centre.clone();
       let dist = fitDistance();
       let dir: THREE.Vector3;
       if (to === "home" || to === "top") {
         dir = to === "top" ? new THREE.Vector3(0, 1, 0.001).normalize() : homeDir.clone();
+        if (sphere) dir = globeDir(dir);
       } else {
         const c = map.cityById.get(to);
         const b = map.buildingById.get(map.buildingOf.get(to) ?? to);
@@ -734,6 +774,12 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
           at = [d.x + d.w / 2, d.z + d.d / 2];
           dist = Math.max(d.w, d.d) * 1.3 + 8;
         } else return;
+        if (sphere) {
+          // turn the globe so the place faces you, from a little closer in
+          const n = normalAt(at[0], at[1]);
+          flight = arc(centre, globeDir(n), R + THREE.MathUtils.clamp(dist * 1.5, R * 0.35, R * 0.9));
+          return;
+        }
         target = W(at[0], 0, at[1]);
         // when the selection has lit paths, frame all of them, so you see where its calls go
         if (highlight.children.length && currentSelection && "id" in currentSelection && currentSelection.id === to) {
@@ -747,17 +793,40 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
         // keep the current heading, but look down at least ~60 degrees
         dir = cur.addScaledVector(up, -cur.dot(up)).multiplyScalar(0.8).addScaledVector(up, 0.6).normalize();
       }
-      flight = {
+      flight = arc(target, dir, sphere && to !== "top" ? dist : dist);
+    };
+    /** A flight to look at `target` from direction `dir` at distance `dist`. */
+    function arc(target: THREE.Vector3, dir: THREE.Vector3, dist: number) {
+      const camTo = target.clone().addScaledVector(dir, dist);
+      const far = controls.target.distanceTo(target) + camera.position.distanceTo(camTo) * 0.5;
+      return {
         from: controls.target.clone(),
-        to: target,
+        to: target.clone(),
         camFrom: camera.position.clone(),
-        camTo: target.clone().addScaledVector(dir, dist),
+        camTo,
         t: 0,
         // longer trips take a little longer, so the camera never lurches
-        secs: THREE.MathUtils.clamp(0.7 + controls.target.distanceTo(target) / (span * 1.5), 0.7, 1.6),
+        secs: THREE.MathUtils.clamp(0.8 + far / (span * 1.2), 0.8, 1.8),
       };
+    }
+    /** A direction from the globe's centre, kept inside the north-south limits of the controls. */
+    function globeDir(n: THREE.Vector3) {
+      const sp = new THREE.Spherical().setFromVector3(n);
+      sp.phi = THREE.MathUtils.clamp(sp.phi, controls.minPolarAngle, controls.maxPolarAngle);
+      sp.radius = 1;
+      return new THREE.Vector3().setFromSpherical(sp);
+    }
+    /** Gently bring a clicked point to the middle of the view, keeping height and angle. */
+    const glide = (p: THREE.Vector3) => {
+      if (sphere) {
+        flight = arc(centre, globeDir(p.clone().sub(centre).normalize()), camera.position.distanceTo(centre));
+        return;
+      }
+      const offset = camera.position.clone().sub(controls.target);
+      const to = new THREE.Vector3(p.x, 0, p.z);
+      flight = arc(to, offset.clone().normalize(), offset.length());
     };
-    api.current = { setSelection, fly: flyTo };
+    api.current = { setSelection, fly: flyTo, resize: () => resize() };
 
     // ---- picking and hover -----------------------------------------------------------------------
     const ray = new THREE.Raycaster();
@@ -776,14 +845,17 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
       const sel = (hit?.object.userData.select as Selection) ?? null;
       // buildings and class blocks win; on open ground a road under the pointer wins
       if (sel?.kind === "node" && (buildingParts.has(sel.id) || !map.cityById.has(sel.id))) return sel;
-      const road = ray.intersectObjects(roadList, false)[0];
+      const road = ray.intersectObjects(roadList, false).find((h) => h.object.visible);
       return (road?.object.userData.select as Selection) ?? sel;
     };
     let down: [number, number] | null = null;
     const onDown = (ev: PointerEvent) => (down = [ev.clientX, ev.clientY]);
     const onUp = (ev: PointerEvent) => {
       if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;
-      onSelectRef.current(pick(ev));
+      const sel = pick(ev);
+      onSelectRef.current(sel);
+      const hit = ray.intersectObjects(pickable, false)[0];
+      if (sel && hit) glide(hit.point);
     };
     const onDbl = (ev: MouseEvent) => {
       const s = pick(ev);
@@ -798,7 +870,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
     const onMove = (ev: PointerEvent) => {
       if (ev.buttons) return;
       const r = aim(ev);
-      const hit = ray.intersectObjects(roadList, false)[0];
+      const hit = ray.intersectObjects(roadList, false).find((h) => h.object.visible);
       const id = (hit?.object.userData.select as Selection)?.id ?? null;
       const place = () => (tip.style.transform = `translate(${ev.clientX - r.left + 14}px, ${ev.clientY - r.top + 14}px)`);
       if (id === hovered) {
@@ -841,12 +913,16 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
       const h = el.clientHeight;
       renderer.setSize(w, h);
       camera.aspect = w / Math.max(h, 1);
+      // centre the picture in the part of the canvas the side panels leave open
+      const { left, right } = insetsRef.current;
+      camera.setViewOffset(w, h, (right - left) / 2, 0, w, h);
       camera.updateProjectionMatrix();
       for (const m of lineMats) m.resolution.set(w, h);
     };
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     resize();
+    const fitDistance0 = fitDistance();
     home();
     setSelection(selectionRef.current);
 
@@ -871,6 +947,12 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
         camera.position.copy(controls.target).addScaledVector(dir, len);
         if (flight.t >= 1) flight = null;
       }
+      // zoomed out, only the busiest roads stay; zoom in to see the quiet ones
+      const far = sphere
+        ? (camera.position.distanceTo(centre) - R) / Math.max(1, fitDistance0 - R)
+        : camera.position.distanceTo(controls.target) / fitDistance0;
+      const cut = THREE.MathUtils.clamp((far - 0.35) * 0.75, 0, 0.6);
+      for (const [l, w] of roadWeight) l.visible = w >= cut;
       // dashes run from caller to callee
       for (const m of flowMats) m.dashOffset -= dt * 3;
       controls.update();
@@ -894,7 +976,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
       el.innerHTML = "";
       api.current = null;
     };
-  }, [map, index, theme, shape]);
+  }, [map, index, theme, shape, libraries]);
 
   useEffect(() => {
     api.current?.setSelection(selection);
@@ -903,6 +985,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape }
   useEffect(() => {
     if (fly) api.current?.fly(fly.to);
   }, [fly]);
+
+  useEffect(() => {
+    api.current?.resize();
+  }, [insets.left, insets.right]);
 
   return <div className="scene" ref={box} />;
 }
