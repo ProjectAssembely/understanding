@@ -471,10 +471,16 @@ html[data-theme="light"] {
 
 /* light mode side panels: a plain cream, slightly see-through like the dark mode panels */
 html[data-theme="light"] .nav, html[data-theme="light"] .details {
-  --panel: rgb(247 240 227 / 0.84); --panel-solid: #f4ecdd; --panel2: rgb(255 251 243 / 0.6);
+  --panel: rgb(250 241 222 / 0.9); --panel-solid: #f7ecd6; --panel2: rgb(255 249 236 / 0.7);
   background: var(--panel);
 }
 html[data-theme="light"] { --wood-grain: linear-gradient(transparent, transparent); }
+/* cream by day: the top toolbar matches the side panels, and their writing is a dark brown */
+html[data-theme="light"] .nav, html[data-theme="light"] .details {
+  --text: #4a2f1c; --muted: #6f5039; --faint: #97785d;
+  color: var(--text);
+}
+
 
 /* Calls and Used by fold shut; each new building starts with them closed */
 .fold { margin: 2px 0; }
@@ -613,3 +619,25 @@ html[data-theme="light"] .flow { --fl-out: #3f6a7f; --fl-back: #8a4b2a; }
 .layers .layer.findings.on { background: linear-gradient(180deg, #e0443a, #b8302a); border-color: rgb(120 20 20 / 0.5); color: #fff; }
 .layers .layer .tcount { margin-left: 4px; }
 
+
+/* "Why are some calls unnamed?" and skipped files: at the bottom, above the colour key */
+.panel-foot { margin-top: auto; padding-top: 18px; }
+
+/* The top bar keeps its dark-mode look in both modes, and the System hamburger and the Imports
+   and Libraries buttons use the same frosted grey */
+.toolbar, .stage > .nav-open, .layers .layer:not(.on) {
+  --glass: rgb(30 34 41 / 0.86); --glass-line: rgb(170 200 230 / 0.14);
+  --seg-bg: rgb(170 200 230 / 0.07); --seg-on: rgb(170 200 230 / 0.18);
+  --text: #e6ecf3; --muted: #aab6c3; --faint: #7c8896; --accent: #8fd0ff;
+  --bar-shadow: 0 8px 24px rgb(0 0 0 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+.toolbar { color: var(--text); }
+.toolbar input { color: var(--text); }
+.toolbar input::placeholder { color: var(--faint); }
+.stage > .nav-open, .layers .layer:not(.on) {
+  background: var(--glass); border: 1px solid var(--glass-line); color: var(--muted); box-shadow: var(--bar-shadow);
+  backdrop-filter: blur(22px) saturate(170%); -webkit-backdrop-filter: blur(22px) saturate(170%); text-shadow: none;
+}
+.stage > .nav-open { padding: 7px; border-radius: 10px; }
+.stage > .nav-open .burger { filter: none; }
+.stage > .nav-open:hover, .layers .layer:not(.on):hover { background: rgb(44 49 58 / 0.92); color: var(--text); }
