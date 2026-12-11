@@ -363,6 +363,91 @@ function skyVisitor(night: boolean) {
   return mesh;
 }
 
+/** The sun, by day only: a soft yellow disc with a calm, friendly face (closed, smiling eyes
+ *  and rosy cheeks) and gentle rays that turn very slowly behind it. Far off and still, like
+ *  the title: it only shows when you look up. Two planes: the rays, then the face over them. */
+function skySun() {
+  const S = 512;
+  const mk = (draw: (g: CanvasRenderingContext2D) => void) => {
+    const c = document.createElement("canvas");
+    c.width = c.height = S;
+    draw(c.getContext("2d")!);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+  const m = S / 2;
+  const rays = mk((g) => {
+    // a wide warm haze, then twelve soft rounded rays
+    const haze = g.createRadialGradient(m, m, S * 0.12, m, m, m);
+    haze.addColorStop(0, "rgba(255, 226, 120, 0.55)");
+    haze.addColorStop(0.45, "rgba(255, 222, 120, 0.18)");
+    haze.addColorStop(1, "rgba(255, 222, 120, 0)");
+    g.fillStyle = haze;
+    g.fillRect(0, 0, S, S);
+    g.translate(m, m);
+    for (let i = 0; i < 12; i++) {
+      g.rotate(Math.PI / 6);
+      const r = g.createLinearGradient(0, S * 0.2, 0, S * 0.47);
+      r.addColorStop(0, "rgba(255, 214, 90, 0.75)");
+      r.addColorStop(1, "rgba(255, 214, 90, 0)");
+      g.fillStyle = r;
+      g.beginPath();
+      g.moveTo(-S * 0.045, S * 0.2);
+      g.quadraticCurveTo(0, S * 0.52, S * 0.045, S * 0.2);
+      g.closePath();
+      g.fill();
+    }
+  });
+  const face = mk((g) => {
+    const R = S * 0.21;
+    const disc = g.createRadialGradient(m - R * 0.3, m - R * 0.35, R * 0.1, m, m, R);
+    disc.addColorStop(0, "#fff3b0");
+    disc.addColorStop(0.6, "#ffd95a");
+    disc.addColorStop(1, "#f6c23e");
+    g.shadowColor = "rgba(255, 210, 80, 0.9)";
+    g.shadowBlur = S * 0.05;
+    g.fillStyle = disc;
+    g.beginPath();
+    g.arc(m, m, R, 0, Math.PI * 2);
+    g.fill();
+    g.shadowBlur = 0;
+    // rosy cheeks
+    g.fillStyle = "rgba(240, 140, 110, 0.32)";
+    for (const sx of [-1, 1]) {
+      g.beginPath();
+      g.ellipse(m + sx * R * 0.52, m + R * 0.2, R * 0.16, R * 0.1, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    // closed, smiling eyes and a small smile, in a soft warm brown
+    g.strokeStyle = "rgba(140, 88, 30, 0.85)";
+    g.lineCap = "round";
+    g.lineWidth = R * 0.07;
+    for (const sx of [-1, 1]) {
+      g.beginPath();
+      g.arc(m + sx * R * 0.34, m - R * 0.08, R * 0.13, Math.PI * 1.1, Math.PI * 1.9);
+      g.stroke();
+    }
+    g.beginPath();
+    g.arc(m, m + R * 0.12, R * 0.3, Math.PI * 0.18, Math.PI * 0.82);
+    g.stroke();
+  });
+  const plane = (map: THREE.Texture, order: number) => {
+    const mat = new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = order;
+    return mesh;
+  };
+  const group = new THREE.Group();
+  const rayMesh = plane(rays, -902);
+  const faceMesh = plane(face, -901);
+  group.add(rayMesh, faceMesh);
+  group.userData = { rays: rayMesh, face: faceMesh };
+  return group;
+}
+
 /** The name in the sky: one soft, rounded word, very faint, only seen when you look up. The
  *  person's own Qurova is used when installed; the page bundles Comfortaa Bold (OFL), the
  *  closest open look. Drawn again once the font has loaded. */
@@ -505,6 +590,11 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const skyTmp = new THREE.Vector3();
     const skyTmp2 = new THREE.Vector3();
     scene.add(skyWord);
+    // by day, a sun far off in the sky, out of sight until you look up
+    const daySun = theme === "dark" ? null : skySun();
+    if (daySun) scene.add(daySun);
+    let sunSpin = 0;
+    let sunYaw: number | null = null;
     // very rarely something crosses the far sky: a bird by day, a ship by night. Never when the
     // person has asked their system for less motion.
     const visitor = skyVisitor(theme === "dark");
@@ -1632,6 +1722,34 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         const floor = Math.max(0.3, Math.min(1, mapTop) + 0.04);
         const clear = THREE.MathUtils.smoothstep(low, floor, floor + 0.12);
         (skyWord.material as THREE.MeshBasicMaterial).opacity = (skyWord.userData.full as number) * k * clear;
+
+        if (daySun) {
+          // fixed in the sky (it never follows the camera round), higher than the title and off
+          // to one side, so the two never meet; like the title it fades in as you look up and
+          // stays clear of the map
+          const SD = span * 7;
+          // set once, up and to the right of where the view starts, then left there
+          if (sunYaw === null) sunYaw = yaw - 0.34;
+          const sEl = THREE.MathUtils.degToRad(sphere ? 10 : 11);
+          const sYaw = sphere ? yaw - 0.34 : sunYaw;
+          daySun.position.set(
+            camera.position.x + SD * Math.cos(sEl) * Math.sin(sYaw),
+            camera.position.y + SD * Math.sin(sEl),
+            camera.position.z + SD * Math.cos(sEl) * Math.cos(sYaw),
+          );
+          const size = SD * 0.1;
+          daySun.scale.set(size, size, 1);
+          daySun.lookAt(camera.position);
+          if (!calm) sunSpin += dt * 0.02; // a full turn of the rays takes about five minutes
+          const rayMesh = daySun.userData.rays as THREE.Mesh;
+          rayMesh.rotation.z = sunSpin;
+          const sunLow = skyTmp2.copy(daySun.position).addScaledVector(camUp, -size * 0.25).project(camera);
+          const behind = sunLow.z > 1;
+          const sunClear = behind ? 0 : THREE.MathUtils.smoothstep(sunLow.y, floor, floor + 0.12);
+          const o = 0.92 * k * sunClear;
+          ((daySun.userData.face as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = o;
+          (rayMesh.material as THREE.MeshBasicMaterial).opacity = o * 0.85;
+        }
 
         // the visitor: across about 50 degrees of sky in 30 to 40 seconds, just above the
         // horizon, easing in and out of sight
