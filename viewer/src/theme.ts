@@ -9,8 +9,10 @@ export interface Theme {
   /** Sky: top and horizon of the gradient behind the map. */
   skyTop: string;
   skyHorizon: string;
-  ground: string; // open land around the districts
-  grass: string; // district plates
+  ground: string; // open land around the districts (by day, multiplies the grass texture)
+  grass: string; // district plates (likewise)
+  /** What faded roads and buildings blend toward, when the ground is textured. */
+  fade?: string;
   plateTint: number; // how much of the district colour shows in its grass
   ocean: string; // the globe under the map in sphere view
   street: string;
@@ -39,12 +41,13 @@ export const THEMES: Record<ThemeName, Theme> = {
     name: "light",
     skyTop: "#6f9cbf",
     skyHorizon: "#b8d4e6",
-    ground: "#8d9a6c",
-    grass: "#98a679",
+    ground: "#b4bda8",
+    grass: "#ffffff",
+    fade: "#3a6418",
     plateTint: 0.12,
     ocean: "#6e93a8",
-    street: "#7f8d5c",
-    highway: "#8a7a55",
+    street: "#7c6a48",
+    highway: "#8a7550",
     paving: "#d2bf94",
     plaza: "#c2a777",
     lot: "#7d9258",
