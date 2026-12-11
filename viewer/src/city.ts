@@ -372,7 +372,7 @@ export function buildCityMap(index: Index, opts: CityOptions): CityMap {
         .sort((a, b) => (a.id < b.id ? -1 : 1))
         .map((n) => {
           const c = buildCity(index, n, true);
-          c.color = "#7b8794";
+          c.color = "#8a7356";
           c.district = "outside";
           c.label = n.name;
           return c;

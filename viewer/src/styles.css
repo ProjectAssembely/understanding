@@ -281,7 +281,7 @@ main > .scene { position: absolute; inset: 0; }
   background: color-mix(in srgb, var(--c) 70%, #3a3125);
 }
 .lbl.district { font-size: 15px; font-weight: 800; letter-spacing: 0.05em; padding: 3px 11px; background: color-mix(in srgb, var(--c) 90%, transparent); }
-.lbl.city.ext { color: #fffaf2; --c: #8c8a84; font-weight: 650; }
+.lbl.city.ext { color: #fffaf2; --c: #8a7356; font-weight: 650; }
 .lbl.city.ext.off { opacity: 0.45; }
 .lbl.bldg { border-radius: 6px; border-width: 1px; }
 [data-theme="light"] .lbl.bldg.self { color: #4a3a10; background: #f6ead0; --c: #b8952e; }
@@ -415,3 +415,30 @@ html[data-theme="light"] {
 }
 :root, [data-theme="dark"] { --wood-grain: linear-gradient(transparent, transparent); }
 .keybar { background: var(--panel-solid); }
+
+/* signs on posts: the post runs from the sign down to the place it names */
+.lbl.city::after, .lbl.district::after {
+  height: var(--post, 6px); width: 3px; margin-left: -1.5px; border-radius: 0 0 2px 2px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c) 55%, #2e2418), color-mix(in srgb, var(--c) 75%, #2e2418));
+  box-shadow: 1px 0 2px rgb(0 0 0 / 0.2);
+}
+
+/* see-through controls: the System button always, Imports and Libraries while off */
+.stage > .nav-open, .layers .layer:not(.on) {
+  background: rgb(255 255 255 / 0.08); border: 1px solid color-mix(in srgb, var(--text) 30%, transparent);
+  box-shadow: none; color: var(--text); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+  text-shadow: 0 1px 2px color-mix(in srgb, var(--bg) 70%, transparent);
+}
+.stage > .nav-open:hover, .layers .layer:not(.on):hover { background: rgb(255 255 255 / 0.22); color: var(--text); }
+
+/* dark mode: a space station. Gunmetal panels, cool light */
+:root, [data-theme="dark"] {
+  --bg: #0b0e13; --panel: rgb(34 38 46 / 0.93); --panel-solid: #22262e; --panel2: rgb(54 60 70 / 0.6); --line: rgb(170 200 230 / 0.14);
+  --text: #e6ecf3; --muted: #aab6c3; --faint: #7c8896; --accent: #8fd0ff; --input: rgb(14 17 22 / 0.7);
+  --hover: rgb(143 208 255 / 0.08); --code: rgb(14 17 22 / 0.7); --on: rgb(143 208 255 / 0.16);
+  --glass: rgb(30 34 41 / 0.86); --glass-line: rgb(170 200 230 / 0.14); --seg-bg: rgb(170 200 230 / 0.07); --seg-on: rgb(170 200 230 / 0.18);
+}
+[data-theme="dark"] .explain-btn { background: linear-gradient(180deg, #8a95a3, #6b7684); border-color: rgb(143 208 255 / 0.3); box-shadow: 0 3px 8px rgb(0 0 0 / 0.4), inset 0 1px 0 rgb(200 230 255 / 0.18); }
+[data-theme="dark"] .explain-btn .engraved { color: #262c34; text-shadow: 0 1px 0 rgb(200 230 255 / 0.3), 0 -1px 0 rgb(0 0 0 / 0.5); }
+[data-theme="dark"] .layers .layer.on { background: linear-gradient(180deg, #3e7aa3, #2c5e80); border-color: rgb(143 208 255 / 0.45); color: #eaf6ff; }
+[data-theme="dark"] .lbl.city, [data-theme="dark"] .lbl.district { box-shadow: 0 0 0 1px rgb(143 208 255 / 0.18), 0 2px 8px rgb(0 0 0 / 0.5); }

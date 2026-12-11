@@ -38,7 +38,7 @@ function Swatch({ color, shape = "square" }: { color: string; shape?: "square" |
   return <span className={`sw ${shape}`} style={{ ["--c" as string]: color }} />;
 }
 
-const KIND_COLOR: Record<string, string> = { class: "#b08d4a", function: "#5a7f99", external: "#9a958a" };
+const KIND_COLOR: Record<string, string> = { class: "#b08d4a", function: "#5a7f99", external: "#8a7356" };
 
 export function SystemTree({ index, map, selection, onSelect }: Omit<Props, "theme">) {
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -157,7 +157,7 @@ function ShapeIcon({ kind }: { kind: "slab" | "round" | "test" | "spire" | "pavi
     test: <><rect x="3" y="11" width="14" height="7" fill={glass} stroke={edge} /><rect x="6" y="7" width="8" height="4" fill={glass} stroke={edge} /></>,
     spire: <path d="M10 1 L14 18 H6 Z" fill={glass} stroke={edge} strokeLinejoin="round" />,
     pavilion: <><path d="M4 11 L10 7 L16 11 Z" fill="#6c8846" stroke={edge} strokeLinejoin="round" /><rect x="6" y="11" width="8" height="7" fill={glass} stroke={edge} /></>,
-    warehouse: <><path d="M3 10 L10 6 L17 10 V18 H3 Z" fill="#a8a092" stroke={edge} strokeLinejoin="round" /></>,
+    warehouse: <><path d="M3 10 L10 6 L17 10 V18 H3 Z" fill="#8f7a5c" stroke={edge} strokeLinejoin="round" /></>,
   }[kind];
   return <svg className="shape-icon" viewBox="0 0 20 20" aria-hidden>{art}</svg>;
 }
@@ -180,7 +180,7 @@ export function Legend({ theme }: { theme: ThemeName }) {
         <li><ShapeIcon kind="test" /><span><b>Low two-step block</b>: a test</span></li>
         <li><ShapeIcon kind="spire" /><span><b>Spire</b>: a special method such as <code>__init__</code>, which Python calls for you</span></li>
         <li><ShapeIcon kind="pavilion" /><span><b>Small pavilion</b>: a private helper (its name starts with <code>_</code>)</span></li>
-        <li><ShapeIcon kind="warehouse" /><span><b>Grey warehouse</b>: code from an outside library</span></li>
+        <li><ShapeIcon kind="warehouse" /><span><b>Brown warehouse</b>: code from an outside library</span></li>
       </ol>
       <h4>Roads, when something is selected</h4>
       <ol>
@@ -195,7 +195,7 @@ export function Legend({ theme }: { theme: ThemeName }) {
 
 /** What a building's shape says, decided the same way the map draws it. */
 function shapeOf(name: string, kind: string, external: boolean): string {
-  if (external) return "a grey warehouse: code from an outside library";
+  if (external) return "a brown warehouse: code from an outside library";
   if (/^test/i.test(name)) return "a low two-step block: a test";
   if (/^__.*__$/.test(name)) return "a tapered spire: a special __method__ Python calls for you";
   if (name.startsWith("_")) return "a small pavilion: a private _helper";

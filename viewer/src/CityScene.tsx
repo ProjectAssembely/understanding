@@ -35,19 +35,53 @@ interface Props {
 const Y = { ground: -0.03, plate: 0, street: 0.01, plot: 0.03, road: 0.05, block: 0.06, text: 0.075, base: 0.08, flow: 0.18 };
 
 /** A vertical gradient for the sky, drawn behind everything. */
-function skyTexture(top: string, horizon: string) {
+function skyTexture(top: string, horizon: string, stars = false) {
   const c = document.createElement("canvas");
-  c.width = 2;
-  c.height = 256;
+  c.width = stars ? 1024 : 2;
+  c.height = stars ? 512 : 256;
   const g = c.getContext("2d")!;
-  const grad = g.createLinearGradient(0, 0, 0, 256);
+  const grad = g.createLinearGradient(0, 0, 0, c.height);
   grad.addColorStop(0, top);
   grad.addColorStop(1, horizon);
   g.fillStyle = grad;
-  g.fillRect(0, 0, 2, 256);
+  g.fillRect(0, 0, c.width, c.height);
+  if (stars) {
+    let seed = 7; // the same sky every time
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 420; i++) {
+      const y = rnd() ** 1.6 * c.height * 0.85;
+      g.fillStyle = `rgba(220, 232, 255, ${0.25 + rnd() * 0.6})`;
+      g.fillRect(rnd() * c.width, y, rnd() < 0.08 ? 2 : 1, rnd() < 0.08 ? 2 : 1);
+    }
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+/** Metal deck plating: a light square with a seam on two edges and a rivet in each corner.
+ *  Tinted by the material colour, so one texture serves every surface. */
+let seamTex: THREE.CanvasTexture | null = null;
+function seams() {
+  if (seamTex) return seamTex;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, 64, 64);
+  g.fillStyle = "rgba(0, 0, 0, 0.32)";
+  g.fillRect(0, 0, 64, 2);
+  g.fillRect(0, 0, 2, 64);
+  g.fillStyle = "rgba(255, 255, 255, 0.0)";
+  g.fillStyle = "rgba(0, 0, 0, 0.18)";
+  for (const [x, y] of [[6, 6], [58, 6], [6, 58], [58, 58]]) g.fillRect(x - 1, y - 1, 2, 2);
+  g.fillStyle = "rgba(0, 0, 0, 0.06)";
+  g.fillRect(31, 2, 1, 62);
+  seamTex = new THREE.CanvasTexture(c);
+  seamTex.wrapS = seamTex.wrapT = THREE.RepeatWrapping;
+  seamTex.colorSpace = THREE.SRGBColorSpace;
+  seamTex.anisotropy = 4;
+  return seamTex;
 }
 
 /** Text painted flat on the ground, so it scales with the map and never piles up. */
@@ -93,6 +127,8 @@ interface Part {
   ground: boolean;
 }
 
+const SIGN_POST = 16; // px from a sign to the ground it stands on
+
 /** A screen-space label: always the same size on screen, placed so labels never overlap. */
 interface Lab {
   el: HTMLDivElement;
@@ -102,6 +138,8 @@ interface Lab {
   on: boolean;
   w: number;
   h: number;
+  /** A sign on a post (districts and cities): always sits above its spot, post down to it. */
+  sign: boolean;
 }
 
 export function CityScene({ map, index, selection, fly, onSelect, theme, shape, libraries, insets }: Props) {
@@ -134,7 +172,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     el.appendChild(layer);
 
     const scene = new THREE.Scene();
-    scene.background = skyTexture(T.skyTop, T.skyHorizon);
+    scene.background = skyTexture(T.skyTop, T.skyHorizon, !!T.station);
     scene.add(new THREE.HemisphereLight("#fffaf0", theme === "dark" ? "#2a2620" : "#b9b4a6", theme === "dark" ? 1.6 : 1.85));
 
     // ---- geometry of the ground: flat board or a globe ----------------------------------------
@@ -283,8 +321,16 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const world = new THREE.Group();
     scene.add(world);
     const pickable: THREE.Object3D[] = [];
-    const plane = (x: number, z: number, w: number, d: number, y: number, color: THREE.Color) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color }));
+    const plane = (x: number, z: number, w: number, d: number, y: number, color: THREE.Color, plated = false) => {
+      const mat = new THREE.MeshBasicMaterial({ color });
+      if (plated && T.station) {
+        // the station's deck: plating seams every 6 units
+        const t = seams().clone();
+        t.needsUpdate = true;
+        t.repeat.set(w / 6, d / 6);
+        mat.map = t;
+      }
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
       m.rotation.x = -Math.PI / 2;
       m.position.set(x + w / 2, y, z + d / 2);
       world.add(m);
@@ -299,17 +345,22 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       globe.position.copy(centre);
       scene.add(globe);
     } else {
-      plane(-20, -20, map.width + 40, map.depth + 40, Y.ground, new THREE.Color(T.ground));
+      plane(-20, -20, map.width + 40, map.depth + 40, Y.ground, new THREE.Color(T.ground), true);
     }
     for (const s of map.streets) {
       const len = s.to - s.from;
       const color = new THREE.Color(s.highway ? T.highway : T.street);
       if (s.axis === "h") plane(s.from, s.at - s.width / 2, len, s.width, Y.street, color);
       else plane(s.at - s.width / 2, s.from, s.width, len, Y.street, color);
+      if (T.station && s.highway) {
+        // a lit strip down the middle of each trench
+        const pts: Pt[] = s.axis === "h" ? [[s.from, s.at], [s.to, s.at]] : [[s.at, s.from], [s.at, s.to]];
+        line(pts, Y.street + 0.004, new THREE.Color(T.trenchLight ?? "#6fc3ff"), 1.5);
+      }
     }
     const outlines: THREE.Object3D[] = [];
     for (const d of map.districts) {
-      const plate = plane(d.x, d.z, d.w, d.d, Y.plate, new THREE.Color(T.grass).lerp(new THREE.Color(d.color), T.plateTint));
+      const plate = plane(d.x, d.z, d.w, d.d, Y.plate, new THREE.Color(T.grass).lerp(new THREE.Color(d.color), T.plateTint), true);
       plate.userData = { select: { kind: "district", id: d.id } };
       pickable.push(plate);
       outlines.push(line(rect(d.x, d.z, d.w, d.d), Y.plate + 0.005, new THREE.Color(d.color), 2));
@@ -340,7 +391,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     for (const c of map.cities) {
       // on the globe, outside libraries wait greyed out on the far side until switched on
       const asleep = c.external && !libraries;
-      const plot = plane(c.x, c.z, c.w, c.d, Y.plot, new THREE.Color(c.external ? T.yard : T.paving));
+      const plot = plane(c.x, c.z, c.w, c.d, Y.plot, new THREE.Color(c.external ? T.yard : T.paving), true);
       if (asleep) (plot.material as THREE.MeshBasicMaterial).color.lerp(bg, 0.5);
       plot.userData = { select: { kind: "node", id: c.id } };
       pickable.push(plot);
@@ -504,13 +555,13 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       if (color) div.style.setProperty("--c", color);
       div.style.display = "none";
       layer.appendChild(div);
-      const lab = { el: div, at: W(x, y, z), normal: normalAt(x, z), pri, on: true, w: 0, h: 0 };
+      const lab = { el: div, at: W(x, y, z), normal: normalAt(x, z), pri, on: true, w: 0, h: 0, sign: /^(district|city)/.test(cls) };
       labs.push(lab);
       return lab;
     };
     for (const d of map.districts) makeLab(d.name, "district", d.x + 4, 0.3, d.labelZ, 500, d.color);
     for (const { city: c, at } of cityLabels) {
-      makeLab(c.label, c.external ? (libraries ? "city ext" : "city ext off") : "city", at[0], 0.3, at[1], 10 + Math.min(80, (c.w * c.d) / 8), c.external ? "#94a3b8" : c.color);
+      makeLab(c.label, c.external ? (libraries ? "city ext" : "city ext off") : "city", at[0], 0.3, at[1], 10 + Math.min(80, (c.w * c.d) / 8), c.external ? "#8a7356" : c.color);
     }
     const buildingLabs = new Map<string, Lab>();
     const buildingLab = (id: string) => {
@@ -538,7 +589,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const h = el.clientHeight;
       const taken: [number, number, number, number][] = [];
       const free = (x: number, y: number, lw: number, lh: number) =>
-        x >= insetsRef.current.left && y >= 0 && x + lw <= w - insetsRef.current.right && y + lh <= h &&
+        x >= insetsRef.current.left && y >= 58 && x + lw <= w - insetsRef.current.right && y + lh <= h &&
         !taken.some(([tx, ty, tw, th]) => x < tx + tw + 3 && tx < x + lw + 3 && y < ty + th + 2 && ty < y + lh + 2);
       const order = labs.filter((l) => l.on).sort((a, b) => b.pri - a.pri);
       for (const l of labs) if (!l.on) l.el.style.display = "none";
@@ -560,6 +611,21 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           l.w = l.el.offsetWidth;
           l.h = l.el.offsetHeight;
           l.el.style.visibility = "";
+        }
+        if (l.sign) {
+          // a sign stands on a post planted in its place: a short post, or a taller one to
+          // clear a neighbour
+          const posts = [SIGN_POST, SIGN_POST + l.h + 6, SIGN_POST + 2 * (l.h + 6)];
+          const post = posts.find((p) => free(sx - l.w / 2, sy - l.h - p, l.w, l.h)) ?? (l.pri >= 3000 ? posts[0] : null);
+          if (post == null) {
+            l.el.style.display = "none";
+            continue;
+          }
+          taken.push([sx - l.w / 2, sy - l.h - post, l.w, l.h]);
+          l.el.style.display = "block";
+          l.el.style.setProperty("--post", `${post}px`);
+          l.el.style.transform = `translate(${Math.round(sx - l.w / 2)}px, ${Math.round(sy - l.h - post)}px)`;
+          continue;
         }
         const spots: [number, number][] = [
           [sx - l.w / 2, sy - l.h - 4],
