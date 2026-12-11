@@ -147,21 +147,48 @@ export function SystemTree({ index, map, selection, onSelect }: Omit<Props, "the
   );
 }
 
+/** Small drawings of the building shapes, so the key matches what's on the map. */
+function ShapeIcon({ kind }: { kind: "slab" | "round" | "test" | "spire" | "pavilion" | "warehouse" }) {
+  const glass = "#8ea8b2";
+  const edge = "#4a5a5e";
+  const art = {
+    slab: <rect x="6" y="2" width="8" height="16" rx="1" fill={glass} stroke={edge} />,
+    round: <><rect x="6" y="3" width="8" height="15" fill={glass} stroke={edge} /><ellipse cx="10" cy="3" rx="4" ry="1.6" fill={glass} stroke={edge} /></>,
+    test: <><rect x="3" y="11" width="14" height="7" fill={glass} stroke={edge} /><rect x="6" y="7" width="8" height="4" fill={glass} stroke={edge} /></>,
+    spire: <path d="M10 1 L14 18 H6 Z" fill={glass} stroke={edge} strokeLinejoin="round" />,
+    pavilion: <><path d="M4 11 L10 7 L16 11 Z" fill="#6c8846" stroke={edge} strokeLinejoin="round" /><rect x="6" y="11" width="8" height="7" fill={glass} stroke={edge} /></>,
+    warehouse: <><path d="M3 10 L10 6 L17 10 V18 H3 Z" fill="#a8a092" stroke={edge} strokeLinejoin="round" /></>,
+  }[kind];
+  return <svg className="shape-icon" viewBox="0 0 20 20" aria-hidden>{art}</svg>;
+}
+
 export function Legend({ theme }: { theme: ThemeName }) {
   const T = THEMES[theme];
   return (
     <div className="legend">
-      <ul>
-        <li><span className="flowkey" style={{ ["--c" as string]: T.out }} /> calls going out of the selection (dashes run caller → callee)</li>
-        <li><span className="flowkey" style={{ ["--c" as string]: T.in }} /> calls coming in to the selection</li>
-        <li><span className="sw square" style={{ ["--c" as string]: T.self }} /> the selection itself</li>
-        <li><span className="sw ring" style={{ ["--c" as string]: "#404c24" }} /> district: a top-level package, outlined plate</li>
-        <li><span className="sw square" style={{ ["--c" as string]: "#4f7390" }} /> city: one module; its roads carry its colour</li>
-        <li><span className="sw dot" style={{ ["--c" as string]: KIND_COLOR.class }} /> class: a walled block of method buildings</li>
-        <li><span className="sw dot" style={{ ["--c" as string]: KIND_COLOR.function }} /> function: a building on its own green lot, taller when it takes part in more calls</li>
-        <li className="shapes">Buildings by shape: <b>square glass tower</b> function · <b>round tower</b> method · <b>low two-step block</b> test · <b>tapered spire</b> special __method__ · <b>small pavilion</b> private _helper · <b>grey warehouse</b> outside library. Frames and bands carry the module's colour.</li>
-        <li><span className="faded">faded road</span>: only <i>likely</i> calls (the analyzer could not prove them)</li>
-      </ul>
+      <h4>The map, from largest to smallest</h4>
+      <ol>
+        <li><span className="sw ring" style={{ ["--c" as string]: "#404c24" }} /><span><b>District</b>: a top-level package, drawn as an outlined plate.</span></li>
+        <li><span className="sw square" style={{ ["--c" as string]: "#4f7390" }} /><span><b>City</b>: one module (one file). Its colour marks its plot, its sign and the roads that leave it.</span></li>
+        <li><span className="sw square" style={{ ["--c" as string]: "#b08d4a" }} /><span><b>Walled block</b>: a class. Its methods stand inside the walls.</span></li>
+        <li><span className="sw dot" style={{ ["--c" as string]: "#5a7f99" }} /><span><b>Building</b>: one function or method. The more calls it takes part in, the taller it is.</span></li>
+      </ol>
+      <h4>Building shapes</h4>
+      <ol className="shapes">
+        <li><ShapeIcon kind="slab" /><span><b>Square glass tower</b>: a function</span></li>
+        <li><ShapeIcon kind="round" /><span><b>Round tower</b>: a method of a class</span></li>
+        <li><ShapeIcon kind="test" /><span><b>Low two-step block</b>: a test</span></li>
+        <li><ShapeIcon kind="spire" /><span><b>Spire</b>: a special method such as <code>__init__</code>, which Python calls for you</span></li>
+        <li><ShapeIcon kind="pavilion" /><span><b>Small pavilion</b>: a private helper (its name starts with <code>_</code>)</span></li>
+        <li><ShapeIcon kind="warehouse" /><span><b>Grey warehouse</b>: code from an outside library</span></li>
+      </ol>
+      <h4>Roads, when something is selected</h4>
+      <ol>
+        <li><span className="sw square" style={{ ["--c" as string]: T.self }} /><span><b>Amber outline</b>: what you selected.</span></li>
+        <li><span className="flowkey" style={{ ["--c" as string]: T.out }} /><span><b>Slate blue</b>: calls it makes. The dashes move toward the code being called.</span></li>
+        <li><span className="flowkey" style={{ ["--c" as string]: T.in }} /><span><b>Chestnut</b>: calls made to it.</span></li>
+        <li><span className="flowkey solid" style={{ ["--c" as string]: "#8a7a62" }} /><span><b>Solid or faded</b>: a solid road carries many calls. A faded one carries only calls the analyzer could not prove, marked <i>likely</i>.</span></li>
+      </ol>
     </div>
   );
 }
@@ -179,7 +206,6 @@ function shapeOf(name: string, kind: string, external: boolean): string {
 /** The colour key, kept at the foot of the right panel. Hover the icon to see what the
  *  selected place's colour and shape mean, with the full key below it. */
 function KeyBar({ index, map, selection, theme }: { index: Index; map: CityMap; selection: Selection; theme: ThemeName }) {
-  const T = THEMES[theme];
   let swatch: string | null = null;
   let meaning: ReactNode = "Nothing is selected. Click a place on the map to see what its colour and shape mean.";
   if (selection?.kind === "district") {
@@ -208,7 +234,7 @@ function KeyBar({ index, map, selection, theme }: { index: Index; map: CityMap; 
         : shapeOf(node.name, b?.kind ?? node.kind, city.external);
       meaning = (
         <>
-          <b>{node.name}</b> is {what}. Its frame carries the colour of <b>{city.label}</b>, the module it lives in. Taller buildings take part in more calls. While it is selected it is outlined in <span className="keyword" style={{ color: T.self }}>amber</span>, its outgoing calls run in <span className="keyword" style={{ color: T.out }}>slate blue</span> and incoming ones in <span className="keyword" style={{ color: T.in }}>chestnut</span>.
+          <b>{node.name}</b> is {what}. It lives in the module <b>{city.label}</b> and carries its colour.
         </>
       );
     }

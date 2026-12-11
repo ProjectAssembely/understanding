@@ -377,7 +377,6 @@ html[data-theme="light"] {
 .key-meaning { display: flex; gap: 10px; padding-bottom: 10px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
 .key-meaning .keyword { font-weight: 700; }
 .key-pop .legend { margin: 0; }
-.key-pop .legend li.shapes, .key-pop .legend li:last-child { display: block; }
 html[data-theme="light"] { --panel-solid: #d2b384; }
 :root, [data-theme="dark"] { --panel-solid: #57473a; }
 
@@ -395,3 +394,24 @@ html[data-theme="light"] { --panel-solid: #d2b384; }
 .details h3, .facts-label, .key-title, .nav-head > span, .ex-head, .system > summary { font-family: var(--font-deco); letter-spacing: 0.08em; }
 .explain-btn .engraved { font-family: var(--font-display); font-size: 16px; letter-spacing: 0.03em; }
 .nav-open-label, .layers .layer { font-family: var(--font-display); font-weight: 600; }
+
+/* colour key: three short numbered lists */
+.legend h4 { margin: 10px 0 4px; font: 400 12px var(--font-deco); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.legend h4:first-child { margin-top: 0; }
+.legend ol { list-style: none; padding: 0; margin: 0; counter-reset: key; }
+.key-pop .legend li, .legend ol li { display: flex; gap: 9px; align-items: flex-start; padding: 3px 0; border: 0; font-size: 12.5px; line-height: 1.4; color: var(--text); counter-increment: key; }
+.legend ol li::before { content: counter(key) "."; min-width: 14px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.legend ol li > .sw, .legend ol li > .flowkey { margin-top: 5px; }
+.legend ol li > .flowkey { width: 22px; }
+.legend .flowkey.solid { animation: none; background: var(--c); height: 4px; }
+.shape-icon { width: 18px; height: 18px; flex: none; margin-top: 0; }
+.legend code { font-size: 11.5px; }
+
+/* side panels: plain, a slightly darker brown, no grain */
+html[data-theme="light"] {
+  --panel: rgb(168 131 92 / 0.94); --panel-solid: #a8835c; --wood-grain: linear-gradient(transparent, transparent);
+  --muted: #3b2d1d; --faint: #5a4632; --line: rgb(60 40 20 / 0.24);
+  --glass: rgb(176 140 100 / 0.9); --seg-on: rgb(240 228 206 / 0.92);
+}
+:root, [data-theme="dark"] { --wood-grain: linear-gradient(transparent, transparent); }
+.keybar { background: var(--panel-solid); }
