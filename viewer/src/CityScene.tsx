@@ -37,6 +37,8 @@ interface Props {
   /** Show a recorded run: where time went, and the call at `traceStep` playing. */
   showTrace: boolean;
   traceStep: number | null;
+  /** Resting on a building for a moment: its id and the pointer, for the neighbourhood mini-map. */
+  onPeek?: (p: { id: string; x: number; y: number } | null) => void;
   /** Width of the panels over the left and right edges, so the view centres between them. */
   insets: { left: number; right: number };
 }
@@ -411,7 +413,7 @@ interface Lab {
   sign: boolean;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect, theme, shape, libraries, showFindings, showImpact, showTrace, traceStep, insets }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
@@ -427,6 +429,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   selectionRef.current = selection;
   const impactRef = useRef(showImpact);
   impactRef.current = showImpact;
+  const onPeekRef = useRef(onPeek);
+  onPeekRef.current = onPeek;
   const traceRef = useRef(showTrace);
   traceRef.current = showTrace;
   const stepRef = useRef(traceStep);
@@ -1393,7 +1397,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       return (road?.object.userData.select as Selection) ?? sel;
     };
     let down: [number, number] | null = null;
-    const onDown = (ev: PointerEvent) => (down = [ev.clientX, ev.clientY]);
+    const onDown = (ev: PointerEvent) => {
+      unpeek();
+      down = [ev.clientX, ev.clientY];
+    };
     const onUp = (ev: PointerEvent) => {
       if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;
       const sel = pick(ev);
@@ -1411,9 +1418,24 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const hoverGroup = new THREE.Group();
     scene.add(hoverGroup);
     let hovered: string | null = null;
+    let peekId: string | null = null;
+    let peekT = 0;
+    const unpeek = () => {
+      window.clearTimeout(peekT);
+      if (peekId) onPeekRef.current?.(null);
+      peekId = null;
+    };
     const onMove = (ev: PointerEvent) => {
       if (ev.buttons) return;
       const r = aim(ev);
+      // resting on a building for a moment shows its neighbourhood
+      const bsel = ray.intersectObjects(pickable, false)[0]?.object.userData.select as Selection;
+      const bid = bsel?.kind === "node" && buildingParts.has(bsel.id) ? bsel.id : null;
+      if (bid !== peekId) {
+        unpeek();
+        peekId = bid;
+        if (bid) peekT = window.setTimeout(() => onPeekRef.current?.({ id: bid, x: ev.clientX, y: ev.clientY }), 600);
+      }
       const hit = ray.intersectObjects(roadList, false).find((h) => h.object.visible);
       const id = (hit?.object.userData.select as Selection)?.id ?? null;
       const place = () => (tip.style.transform = `translate(${ev.clientX - r.left + 14}px, ${ev.clientY - r.top + 14}px)`);
@@ -1440,6 +1462,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       if (!currentSelection) setRoads((rid) => rid === id);
     };
     const onLeave = () => {
+      unpeek();
       tip.style.display = "none";
       hovered = null;
       clearGroup(hoverGroup);

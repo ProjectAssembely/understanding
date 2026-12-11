@@ -704,3 +704,13 @@ html[data-theme="light"] .stage > .nav-open:hover, html[data-theme="light"] .lay
 .details .trace ol.calls li { margin: 0; padding-top: 0; padding-bottom: 0; border: 0; }
 .details .trace ol.calls .row { min-height: 0; line-height: 1.35; padding: 1px 6px; }
 .layers .layer.trace.on .tcount { color: inherit; opacity: 0.8; }
+
+/* neighbourhood mini-map: a small card by the pointer, calm and see-through */
+.minimap { position: fixed; z-index: 40; pointer-events: none; padding: 8px 10px 6px; border-radius: 10px; background: rgb(250 246 238 / 0.94); color: #2b241c; border: 1px solid rgb(120 95 60 / 0.22); box-shadow: 0 10px 28px rgb(0 0 0 / 0.25); backdrop-filter: blur(8px); animation: tip-in 0.15s ease-out; font: 12px/1.3 Nunito, system-ui, sans-serif; }
+[data-theme="dark"] .minimap { background: rgb(28 32 40 / 0.92); color: #e6e9ef; border-color: rgb(255 255 255 / 0.12); }
+.minimap .mm-head { margin-bottom: 4px; font-size: 13px; }
+.minimap .mm-head span { opacity: 0.65; }
+.minimap svg text { font: 11px Nunito, system-ui, sans-serif; fill: currentColor; }
+.minimap svg .mm-self { font-weight: 700; fill: #2b241c; }
+.minimap svg .mm-more { opacity: 0.6; font-style: italic; }
+.minimap .mm-foot { margin-top: 2px; font-size: 11px; opacity: 0.75; }

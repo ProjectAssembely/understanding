@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildCityMap } from "./city";
 import { CityScene, type Selection } from "./CityScene";
+import { MiniMap } from "./MiniMap";
 import { Details, SystemTree, TreeSearch } from "./Details";
 import { buildIndex, search } from "./model";
 import type { Shape, ThemeName } from "./theme";
@@ -76,6 +77,7 @@ export function App({ analysis }: { analysis: Analysis }) {
   // a saved recording shows too, unless a change impact is showing
   const [showTrace, setShowTrace] = useState(() => !!analysis.trace && !analysis.impact);
   const [traceStep, setTraceStep] = useState<number | null>(null);
+  const [peek, setPeek] = useState<{ id: string; x: number; y: number } | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
   const [fly, setFly] = useState<{ to: string; n: number } | null>(null);
   const [query, setQuery] = useState("");
@@ -137,6 +139,7 @@ export function App({ analysis }: { analysis: Analysis }) {
           showImpact={showImpact}
           showTrace={showTrace}
           traceStep={showTrace ? traceStep : null}
+          onPeek={setPeek}
           insets={{ left: navOpen ? NAV_W : 0, right: DETAILS_W }}
         />
         <aside className={`nav${navOpen ? "" : " closed"}`} aria-hidden={!navOpen}>
@@ -249,6 +252,7 @@ export function App({ analysis }: { analysis: Analysis }) {
             )}
           </div>
         </div>
+        {peek && <MiniMap index={index} id={peek.id} x={peek.x} y={peek.y} theme={theme} />}
         <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} showTrace={showTrace} traceStep={traceStep} onTraceStep={setTraceStep} />
       </main>
     </div>
