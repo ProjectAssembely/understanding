@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildCityMap } from "./city";
 import { CityScene, type Selection } from "./CityScene";
-import { Details, Legend, SystemTree, TreeSearch } from "./Details";
+import { Details, SystemTree, TreeSearch } from "./Details";
 import { buildIndex, search } from "./model";
 import type { Shape, ThemeName } from "./theme";
 import type { Analysis, EdgeKind } from "./types";
@@ -60,6 +60,9 @@ function useSleepyBar() {
   return { bar, awake, wake, poke: arm };
 }
 
+const NAV_W = 300;
+const DETAILS_W = 420;
+
 export function App({ analysis }: { analysis: Analysis }) {
   const index = useMemo(() => buildIndex(analysis), [analysis]);
   const [showExternal, setShowExternal] = useState(false);
@@ -69,7 +72,7 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<ThemeName>(() => (saved("understanding.look", "light") === "dark" ? "dark" : "light"));
   const [shape, setShape] = useState<Shape>(() => (saved("understanding.shape", "flat") === "sphere" ? "sphere" : "flat"));
-  const [navOpen, setNavOpen] = useState(() => saved("understanding.nav", "open") === "open");
+  const [navOpen, setNavOpen] = useState(() => saved("understanding.nav", "closed") === "open");
   const { bar, awake, wake, poke } = useSleepyBar();
 
   useEffect(() => {
@@ -86,8 +89,9 @@ export function App({ analysis }: { analysis: Analysis }) {
   const map = useMemo(() => {
     const kinds = new Set<EdgeKind>(["calls"]);
     if (showImports) kinds.add("imports");
-    return buildCityMap(index, { edgeKinds: kinds, showExternal });
-  }, [index, showExternal, showImports]);
+    // the globe always has room for the outside libraries: greyed out until switched on
+    return buildCityMap(index, { edgeKinds: kinds, showExternal: showExternal || shape === "sphere", wide: shape === "sphere" });
+  }, [index, showExternal, showImports, shape]);
 
   const results = useMemo(() => search(index, query), [index, query]);
   const flyTo = (to: string) => setFly((f) => ({ to, n: (f?.n ?? 0) + 1 }));
@@ -103,14 +107,25 @@ export function App({ analysis }: { analysis: Analysis }) {
   };
 
   // wake the toolbar when the pointer comes near the top edge of the map
-  const onStageMove = (e: React.PointerEvent<HTMLDivElement>) => {
+  const onStageMove = (e: React.PointerEvent<HTMLElement>) => {
     const top = e.currentTarget.getBoundingClientRect().top;
     if (e.clientY - top < 56 && !awake) wake();
   };
 
   return (
     <div className="app">
-      <main>
+      <main onPointerMove={onStageMove} style={{ ["--navw" as string]: `${navOpen ? NAV_W : 0}px`, ["--detw" as string]: `${DETAILS_W}px` }}>
+        <CityScene
+          map={map}
+          index={index}
+          selection={selection}
+          fly={fly}
+          onSelect={(s) => select(s)}
+          theme={theme}
+          shape={shape}
+          libraries={showExternal}
+          insets={{ left: navOpen ? NAV_W : 0, right: DETAILS_W }}
+        />
         <aside className={`nav${navOpen ? "" : " closed"}`} aria-hidden={!navOpen}>
           <div className="nav-head">
             <span>System</span>
@@ -120,12 +135,14 @@ export function App({ analysis }: { analysis: Analysis }) {
           </div>
           <TreeSearch index={index} map={map} onSelect={select} />
           <SystemTree index={index} map={map} selection={selection} onSelect={select} />
-          <Legend theme={theme} />
         </aside>
-        <div className="stage" onPointerMove={onStageMove}>
+        <div className="stage">
           {!navOpen && (
-            <button className="nav-open" onClick={() => setNavOpen(true)} title="Show the system panel">
-              <span aria-hidden>☰</span> System
+            <button className={`nav-open${awake ? "" : " quiet"}`} onClick={() => setNavOpen(true)} title="Show the system panel" aria-label="Show the system panel">
+              <span className="nav-open-label" aria-hidden>System</span>
+              <svg className="burger" viewBox="0 0 20 20" aria-hidden>
+                <path d="M3 4h14M3 8h14M3 12h14M3 16h14" />
+              </svg>
             </button>
           )}
           <div className={`bar-handle${awake ? "" : " show"}`} onPointerEnter={wake} onClick={wake} aria-hidden />
@@ -155,14 +172,6 @@ export function App({ analysis }: { analysis: Analysis }) {
                 </ul>
               )}
             </div>
-            <div className="seg" role="group" aria-label="Show on the map">
-              <button className={showImports ? "on" : ""} aria-pressed={showImports} onClick={() => setShowImports(!showImports)}>
-                Imports
-              </button>
-              <button className={showExternal ? "on" : ""} aria-pressed={showExternal} onClick={() => setShowExternal(!showExternal)}>
-                Libraries
-              </button>
-            </div>
             <div className="seg" role="group" aria-label="Map shape">
               <button className={shape === "flat" ? "on" : ""} onClick={() => setShape("flat")}>Flat</button>
               <button className={shape === "sphere" ? "on" : ""} onClick={() => setShape("sphere")}>Sphere</button>
@@ -180,7 +189,14 @@ export function App({ analysis }: { analysis: Analysis }) {
               {theme === "dark" ? "☀" : "☾"}
             </button>
           </div>
-          <CityScene map={map} index={index} selection={selection} fly={fly} onSelect={(s) => select(s)} theme={theme} shape={shape} />
+          <div className="layers seg" role="group" aria-label="Show on the map">
+            <button className={showImports ? "on" : ""} aria-pressed={showImports} onClick={() => setShowImports(!showImports)} title="Show which modules import which">
+              Imports
+            </button>
+            <button className={showExternal ? "on" : ""} aria-pressed={showExternal} onClick={() => setShowExternal(!showExternal)} title="Show the outside libraries the code uses">
+              Libraries
+            </button>
+          </div>
         </div>
         <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} />
       </main>

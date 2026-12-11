@@ -86,6 +86,14 @@ Ten milestones, in order. The viewer comes right after the structure graph, beca
 10. **M9 Watch a call (dynamic, in the VM).** Run an entry point the repo provides inside the sandbox, record each call with its arguments, return values, exceptions and timings, and replay it on the map hop by hop, so you can see where data changes, where it slows and where it fails or hangs.
    - Exit: on 3 repos, a recorded run replays with every hop matching the static map or flagged as dynamic dispatch.
 
+## Future ideas
+
+Not scheduled. Ideas from the person to revisit once the milestones above are further along.
+
+- **Guided tour.** A walk through the repo's streets in reading order, stopping at each main part with its explanation.
+- **Map wraps.** Alternative looks for the same city, such as a space station, a western town or a sleek minimal style.
+- **Branches as construction sites.** Show a branch's new or changed code as places under construction on the map, so you can see where work is happening before it merges.
+
 ## Security rules for v1
 
 v1 ships the rules that apply to Python repos; the npm rules from the README wait for JavaScript support.

@@ -109,6 +109,8 @@ export interface CityMap {
 export interface CityOptions {
   edgeKinds: ReadonlySet<EdgeKind>;
   showExternal: boolean;
+  /** Lay the modules out in a wide strip (about 2.6 times as many columns), for the globe. */
+  wide?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -292,12 +294,14 @@ function moveCity(c: City, x: number, z: number) {
 
 // No reds or oranges: those are kept for security findings (red) and bugs (orange).
 const PALETTE = [
-  "#2e7dd1", "#1fa67a", "#7b52c7", "#e0b21b", "#d0569e", "#1595a8",
-  "#4a5fc1", "#3c9a3c", "#a3489c", "#2aa3d6", "#8a6b2e", "#5c7cfa",
+  // natural, calm and still easy to tell apart: sage, slate blue, walnut, lavender, teal,
+  // olive, dusty plum, steel, moss, ochre, stone blue, heather
+  "#5f8f74", "#5f7fa3", "#8c6a4f", "#8577a8", "#4f8a86", "#8d8a4a",
+  "#9a6f8c", "#56768c", "#6f9458", "#a88a4c", "#6d8fae", "#9b7f9f",
 ];
 
 /** District colours are kept apart from the first city colours so a plate reads as a group. */
-const DISTRICT_PALETTE = ["#5b4bc4", "#0f8f6a", "#1d6fb8", "#b88a00", "#a13d8f", "#2f7d32", "#127c8c"];
+const DISTRICT_PALETTE = ["#6a5f8f", "#4d7a5f", "#4f6d8f", "#8f7340", "#7f5a75", "#5a7a46", "#46777a"];
 export function districtColor(i: number): string {
   return DISTRICT_PALETTE[i % DISTRICT_PALETTE.length];
 }
@@ -378,7 +382,7 @@ export function buildCityMap(index: Index, opts: CityOptions): CityMap {
   const cityById = new Map([...internal, ...externals].map((c) => [c.id, c]));
 
   // grid: shared columns; every district starts on a fresh row
-  const cols = Math.max(1, Math.ceil(Math.sqrt(internal.length * 1.2)));
+  const cols = Math.max(1, Math.ceil(Math.sqrt(internal.length * 1.2 * (opts.wide ? 2.6 : 1))));
   const cell = new Map<string, { r: number; c: number }>();
   const districtRows = new Map<string, [number, number]>(); // first row, last row
   let row = 0;

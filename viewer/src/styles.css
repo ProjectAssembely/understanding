@@ -232,3 +232,71 @@ main { flex: 1; display: flex; min-height: 0; }
 .kb-row { display: flex; gap: 8px; }
 .kb-row input { flex: 1; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
 .keybox a { color: var(--accent); }
+
+/* ------------------------------------------------------------------------------------------ */
+/* round 8: a calm, natural look. Panels are light wood, slightly see-through; labels are signs */
+html[data-theme="light"] {
+  --bg: #e7e2d7; --panel: rgb(233 219 193 / 0.84); --panel2: rgb(251 246 236 / 0.62); --line: rgb(120 95 60 / 0.2);
+  --text: #3a3125; --muted: #6b5f4f; --faint: #9a8c79; --accent: #4f7b8c; --input: rgb(255 252 246 / 0.85);
+  --hover: rgb(120 95 60 / 0.1); --code: rgb(255 251 244 / 0.78); --on: rgb(79 123 140 / 0.18);
+  --glass: rgb(244 236 222 / 0.72); --glass-line: rgb(120 95 60 / 0.16); --seg-bg: rgb(120 95 60 / 0.08); --seg-on: rgb(255 252 246 / 0.95);
+  --bar-shadow: 0 8px 24px rgb(80 60 30 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.5);
+  --shadow: 0 1px 0 rgb(80 60 30 / 0.08), 0 3px 10px rgb(80 60 30 / 0.1); --shadow-sm: 0 1px 0 rgb(80 60 30 / 0.06), 0 2px 5px rgb(80 60 30 / 0.08);
+  --wood-grain: repeating-linear-gradient(92deg, rgb(255 255 255 / 0.05) 0 3px, rgb(120 90 50 / 0.035) 3px 7px, rgb(255 255 255 / 0) 7px 13px);
+}
+:root, [data-theme="dark"] {
+  --bg: #1d1915; --panel: rgb(52 41 31 / 0.84); --panel2: rgb(84 68 52 / 0.5); --line: rgb(255 235 200 / 0.12);
+  --text: #efe6d6; --muted: #c4b6a2; --faint: #918470; --accent: #93b6c6; --input: rgb(30 24 18 / 0.6);
+  --hover: rgb(255 235 200 / 0.08); --code: rgb(30 24 18 / 0.6); --on: rgb(147 182 198 / 0.2);
+  --glass: rgb(52 41 31 / 0.7); --glass-line: rgb(255 235 200 / 0.1); --seg-bg: rgb(255 235 200 / 0.07); --seg-on: rgb(255 235 200 / 0.16);
+  --wood-grain: repeating-linear-gradient(92deg, rgb(255 255 255 / 0.025) 0 3px, rgb(0 0 0 / 0.04) 3px 7px, rgb(0 0 0 / 0) 7px 13px);
+}
+body { background: var(--bg); }
+main { position: relative; flex: 1; min-height: 0; display: block; }
+main > .scene { position: absolute; inset: 0; }
+.nav, .details {
+  position: absolute; top: 0; bottom: 0; z-index: 5; background: var(--wood-grain), var(--panel);
+  backdrop-filter: blur(14px) saturate(115%); -webkit-backdrop-filter: blur(14px) saturate(115%);
+}
+.nav { left: 0; width: 300px; margin-left: 0; transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); box-shadow: 3px 0 14px rgb(60 40 20 / 0.12); }
+.nav.closed { margin-left: 0; transform: translateX(-100%); box-shadow: none; }
+.details { right: 0; width: var(--detw, 420px); border-left: 1px solid var(--line); box-shadow: -3px 0 14px rgb(60 40 20 / 0.12); }
+.stage { position: absolute; top: 0; bottom: 0; left: var(--navw, 300px); right: var(--detw, 420px); z-index: 6; pointer-events: none; transition: left 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.stage > * { pointer-events: auto; }
+.stage > .bar-handle:not(.show) { pointer-events: none; }
+.toolbar.asleep { pointer-events: none; }
+.layers { position: absolute; right: 14px; bottom: 14px; padding: 3px; border-radius: 11px; background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--bar-shadow); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); font-size: 14px; }
+.layers button { padding: 5px 13px; border: 0; background: none; }
+.layers button.on { background: var(--seg-on); }
+.summary, .explained, .help, .bd-card, .keybox { background: var(--panel2); }
+
+/* labels as signs: a calm, semi-solid board in the place's own colour, on a little post */
+.lbl.city, .lbl.district {
+  border: 0; border-left: 0; border-radius: 6px; padding: 2px 9px; color: #fffaf2;
+  background: color-mix(in srgb, var(--c) 82%, transparent); text-shadow: 0 1px 1px rgb(0 0 0 / 0.22);
+  box-shadow: 0 2px 6px rgb(40 30 20 / 0.18);
+}
+.lbl.city::after, .lbl.district::after {
+  content: ""; position: absolute; left: 50%; top: 100%; width: 2px; height: 6px; margin-left: -1px;
+  background: color-mix(in srgb, var(--c) 70%, #3a3125);
+}
+.lbl.district { font-size: 15px; font-weight: 800; letter-spacing: 0.05em; padding: 3px 11px; background: color-mix(in srgb, var(--c) 90%, transparent); }
+.lbl.city.ext { color: #fffaf2; --c: #8c8a84; font-weight: 650; }
+.lbl.city.ext.off { opacity: 0.45; }
+.lbl.bldg { border-radius: 6px; border-width: 1px; }
+[data-theme="light"] .lbl.bldg.self { color: #4a3a10; background: #f6ead0; --c: #b8952e; }
+[data-theme="light"] .lbl.bldg.out { color: #20435a; background: #e4eef2; --c: #4f7b8c; }
+[data-theme="light"] .lbl.bldg.in { color: #4e3352; background: #efe4ef; --c: #8a6a8e; }
+.lbl.bldg.self { --c: #d4b56a; color: #f6ead0; background: #4a3d22; }
+.lbl.bldg.out { --c: #93b6c6; color: #e4eef2; background: #26343c; }
+.lbl.bldg.in { --c: #c3a5c6; color: #efe4ef; background: #3c2d3e; }
+.explain-btn, .primary { background: linear-gradient(180deg, #6b93a3, #4f7b8c); box-shadow: 0 2px 8px rgb(79 123 140 / 0.3); }
+
+/* System panel opener: a light grey hamburger at the map's top right; "System" shows beside it
+   while the toolbar is awake and fades with it. */
+.stage > .nav-open { left: auto; right: 14px; top: 14px; gap: 8px; padding: 7px; border-radius: 10px; background: rgb(238 236 232 / 0.86); border: 1px solid rgb(0 0 0 / 0.07); color: #6f6b66; box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.stage > .nav-open:hover { background: rgb(248 247 244 / 0.95); color: #4f4b46; }
+.nav-open .burger { width: 20px; height: 20px; flex: none; }
+.nav-open .burger path { stroke: currentColor; stroke-width: 2; stroke-linecap: round; fill: none; }
+.nav-open-label { max-width: 80px; overflow: hidden; white-space: nowrap; padding-left: 4px; opacity: 1; transition: opacity 0.6s ease, max-width 0.6s ease, padding 0.6s ease; }
+.nav-open.quiet .nav-open-label { opacity: 0; max-width: 0; padding-left: 0; }
