@@ -102,6 +102,8 @@ export interface CityMap {
   /** Which building stands for a node (nested functions -> their top-level function). */
   buildingOf: Map<string, string>;
   cityOf: Map<string, string>;
+  /** Modules left off the map by the Less view (tests). */
+  hidden: Set<string>;
   width: number;
   depth: number;
 }
@@ -111,6 +113,18 @@ export interface CityOptions {
   showExternal: boolean;
   /** Lay the modules out in a wide strip (about 2.6 times as many columns), for the globe. */
   wide?: boolean;
+  /** Leave test modules off the map (the Less view). Nothing is hidden if every module is a test. */
+  hideTests?: boolean;
+}
+
+/** Is this module or package test code: under a tests/ or spec/ folder, or named like a test file? */
+export function isTestModule(n: Pick<GNode, "id" | "path">): boolean {
+  const path = (n.path ?? "").replace(/\\/g, "/");
+  if (/(^|\/)(tests?|__tests__|specs?|testing)\//.test(path)) return true;
+  const file = path.split("/").pop() ?? "";
+  if (/^test_.*\.py$|_tests?\.py$|^conftest\.py$|\.(test|spec)\.[cm]?[jt]sx?$/.test(file)) return true;
+  const parts = n.id.split(".");
+  return parts.some((p) => p === "tests" || p === "test" || p === "__tests__" || p === "testing") || /^test_/.test(parts[parts.length - 1]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -331,10 +345,19 @@ export function buildCityMap(index: Index, opts: CityOptions): CityMap {
     const b = cityOf.get(e.target);
     if (a && b && a !== b) busy.add(a).add(b);
   }
-  const all = index.analysis.nodes
+  let all = index.analysis.nodes
     .filter((n) => isCityKind(n))
     .map((n) => buildCity(index, n, false))
     .filter((c) => c.buildings.length > 0 || busy.has(c.id));
+  // Less view: the tests step aside, unless the repo is nothing but tests
+  const hidden = new Set<string>();
+  if (opts.hideTests) {
+    const kept = all.filter((c) => !isTestModule(index.byId.get(c.id)!));
+    if (kept.length > 0) {
+      for (const c of all) if (!kept.includes(c)) hidden.add(c.id);
+      all = kept;
+    }
+  }
 
   // districts: one per top-level package; loose top-level modules share "scripts"
   const districtOf = (c: City) => {
@@ -676,6 +699,7 @@ export function buildCityMap(index: Index, opts: CityOptions): CityMap {
     buildingById,
     buildingOf,
     cityOf,
+    hidden,
     width: gridWidth + extW,
     depth: Math.max(gridDepth, ez),
   };

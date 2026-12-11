@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCityMap, callPath, simplify, type CityMap, type Pt } from "./city";
+import { buildCityMap, callPath, isTestModule, simplify, type CityMap, type Pt } from "./city";
 import { buildIndex } from "./model";
 import type { Analysis, EdgeKind, GEdge, GNode } from "./types";
 
@@ -201,5 +201,28 @@ describe("districts", () => {
 describe("simplify", () => {
   it("merges collinear points and drops repeats", () => {
     expect(simplify([[0, 0], [0, 0], [0, 1], [0, 2], [3, 2]])).toEqual([[0, 0], [0, 2], [3, 2]]);
+  });
+});
+
+describe("Less view: tests off the map", () => {
+  it("knows test code by folder, file name or module name", () => {
+    expect(isTestModule({ id: "pkg.tests.t_a", path: null })).toBe(true);
+    expect(isTestModule({ id: "x", path: "tests/unit/x.py" })).toBe(true);
+    expect(isTestModule({ id: "x", path: "src/test_x.py" })).toBe(true);
+    expect(isTestModule({ id: "x", path: "web/app.spec.ts" })).toBe(true);
+    expect(isTestModule({ id: "x", path: "src/__tests__/a.js" })).toBe(true);
+    expect(isTestModule({ id: "pkg.contest", path: "pkg/contest.py" })).toBe(false);
+    expect(isTestModule({ id: "pkg.latest", path: "pkg/latest.py" })).toBe(false);
+  });
+
+  it("hides the test modules and remembers which", () => {
+    const index = buildIndex(synthetic(5, 40));
+    const all = buildCityMap(index, OPTS);
+    const less = buildCityMap(index, { ...OPTS, hideTests: true });
+    expect(all.cityById.has("tests.t_a")).toBe(true);
+    expect(less.cityById.has("tests.t_a")).toBe(false);
+    expect(less.hidden.has("tests.t_a")).toBe(true);
+    expect(less.cityById.has("pkg.m0")).toBe(true);
+    for (const r of less.roads) expect(less.cityById.has(r.source) && less.cityById.has(r.target)).toBe(true);
   });
 });

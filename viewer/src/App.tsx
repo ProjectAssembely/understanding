@@ -102,6 +102,8 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<ThemeName>(() => (saved("understanding.look", "light") === "dark" ? "dark" : "light"));
   const [shape, setShape] = useState<Shape>(() => (saved("understanding.shape", "flat") === "sphere" ? "sphere" : "flat"));
+  // Less: tests off the map, only the most-used modules named, and a selection fades the rest
+  const [less, setLess] = useState(() => saved("understanding.less", "less") !== "more");
   const [navOpen, setNavOpen] = useState(() => saved("understanding.nav", "closed") === "open");
   const { bar, awake, wake, poke } = useSleepyBar();
 
@@ -113,6 +115,9 @@ export function App({ analysis }: { analysis: Analysis }) {
     save("understanding.shape", shape);
   }, [shape]);
   useEffect(() => {
+    save("understanding.less", less ? "less" : "more");
+  }, [less]);
+  useEffect(() => {
     save("understanding.nav", navOpen ? "open" : "closed");
   }, [navOpen]);
 
@@ -120,14 +125,16 @@ export function App({ analysis }: { analysis: Analysis }) {
     const kinds = new Set<EdgeKind>(["calls"]);
     if (showImports) kinds.add("imports");
     // the globe always has room for the outside libraries: greyed out until switched on
-    return buildCityMap(index, { edgeKinds: kinds, showExternal: showExternal || shape === "sphere", wide: shape === "sphere" });
-  }, [index, showExternal, showImports, shape]);
+    return buildCityMap(index, { edgeKinds: kinds, showExternal: showExternal || shape === "sphere", wide: shape === "sphere", hideTests: less });
+  }, [index, showExternal, showImports, shape, less]);
 
   const results = useMemo(() => search(index, query), [index, query]);
   const flyTo = (to: string) => setFly((f) => ({ to, n: (f?.n ?? 0) + 1 }));
 
   const select = (s: Selection, andFly = false) => {
     if (s?.kind === "node" && index.byId.get(s.id)?.kind === "external") setShowExternal(true);
+    // a test asked for by name brings the tests back
+    if (s?.kind === "node" && [...map.hidden].some((h) => s.id === h || s.id.startsWith(`${h}.`))) setLess(false);
     setSelection(s);
     if (andFly) flyTo(s && s.kind !== "road" ? s.id : "home");
   };
@@ -165,6 +172,7 @@ export function App({ analysis }: { analysis: Analysis }) {
           onSelect={(s) => select(s)}
           theme={theme}
           shape={shape}
+          less={less}
           libraries={showExternal}
           showFindings={showFindings}
           showImpact={showImpact}
@@ -221,6 +229,20 @@ export function App({ analysis }: { analysis: Analysis }) {
             <select className="level" value={level} onChange={(e) => setLevel(e.target.value as Level)} aria-label="How much you know about code" title={LEVELS.find((l) => l.id === level)?.hint}>
               {LEVELS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
             </select>
+            <div className="seg" role="group" aria-label="How much to show">
+              <button
+                className="on"
+                aria-pressed={less}
+                onClick={() => setLess(!less)}
+                title={
+                  less
+                    ? "Showing less: tests hidden, only the most-used modules named, and picking a place fades what it doesn't touch. Click for more."
+                    : "Showing more: every module, tests too, and nothing fades. Click for less."
+                }
+              >
+                {less ? "Less" : "More"}
+              </button>
+            </div>
             <div className="seg" role="group" aria-label="Map shape">
               <button className={shape === "flat" ? "on" : ""} onClick={() => setShape("flat")}>Flat</button>
               <button className={shape === "sphere" ? "on" : ""} onClick={() => setShape("sphere")}>Sphere</button>
