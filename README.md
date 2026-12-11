@@ -77,6 +77,17 @@ understanding impact analysis.json --diff fix.patch     # or any unified diff
 
 Only `git diff` runs (with external diff tools, textconv and fsmonitor turned off); the repo's code never does. The walk follows calls the analyzer could prove, so a caller it could not name is not listed.
 
+### Dependencies
+
+The analysis lists every package the repo depends on, read from `requirements*.txt`, `pyproject.toml`, `setup.cfg`, `setup.py` and `package.json`, and notes (as low) any name one slip away from a popular package, such as `reqeusts` for `requests`. The lists of popular names ship with the tool, so this needs no network.
+
+```sh
+understanding analyze owner/repo --registry      # also ask PyPI and npm about each package
+understanding registry analysis.json --open      # or check an analysis you already have
+```
+
+`--registry` asks pypi.org and registry.npmjs.org (and the OSV malware list) about each package, sending only package names. It flags known malicious packages and ones npm has taken down for malware (high), look-alikes first published in the last 30 days (high), names that aren't published at all, which anyone could claim (medium), look-alikes with three releases or fewer (medium), and new packages and npm install scripts (low). On the 38 held-out npm malware samples the code rules missed, it caught 8 more (most were already taken down by npm), and it flagged none of 55 popular repos.
+
 ### Accuracy of the map
 
 On a hand-labelled benchmark of 180 call sites across six real repos (requests, flask, click, httpx, starlette, httpie), the Python adapter named the right function every time it named one, and named 95.6% of the calls a reader could name. The JavaScript and TypeScript adapter, on 90 hand-labelled call sites in express, axios and ky, was also never wrong and named 91.3%. See [docs/ACCURACY.md](docs/ACCURACY.md). When the analyzer can't prove where a call goes, it leaves the call unnamed rather than guess.

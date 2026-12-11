@@ -40,6 +40,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="also write plain-language explanations with an AI model (see `explain`)",
     )
+    analyze.add_argument(
+        "--registry",
+        action="store_true",
+        help="also check each dependency with PyPI, npm and OSV (see `registry`)",
+    )
     _ai_options(analyze)
 
     explain = sub.add_parser(
@@ -88,6 +93,20 @@ def build_parser() -> argparse.ArgumentParser:
     imp.add_argument("--html", metavar="FILE", help="also write the interactive map to FILE")
     imp.add_argument("--open", action="store_true", help="open the map in a browser")
     imp.add_argument("--clear", action="store_true", help="remove a saved impact and stop")
+
+    reg = sub.add_parser(
+        "registry",
+        help="Check the repo's dependencies with PyPI, npm and the OSV malware database.",
+        description=(
+            "Look up each package the manifests name: known malware (OSV MAL- advisories), "
+            "names missing from the registry (dependency confusion), packages published days "
+            "ago, look-alikes of popular names and npm install scripts. Sends package names "
+            "only; downloads and installs nothing."
+        ),
+    )
+    reg.add_argument("analysis", nargs="?", default="analysis.json")
+    reg.add_argument("--html", metavar="FILE", help="also write the interactive map to FILE")
+    reg.add_argument("--open", action="store_true", help="open the map in a browser")
 
     view = sub.add_parser("view", help="Turn an analysis.json into the interactive map.")
     view.add_argument("analysis", nargs="?", default="analysis.json")
@@ -337,6 +356,8 @@ def _analyze(args: argparse.Namespace) -> int:
         return 1
     result = analyze(snap)
     data = result.to_dict()
+    if args.registry:
+        _registry_on(data)
     Path(output).write_text(json.dumps(data, indent=1), encoding="utf-8")
     kinds = Counter(n.kind for n in result.nodes)
     conf = Counter(e.confidence for e in result.edges if e.kind == EdgeKind.CALLS)
@@ -352,6 +373,37 @@ def _analyze(args: argparse.Namespace) -> int:
     if html or open_it:
         _write_html(data, Path(html) if html else Path(output).with_suffix(".html"), open_it)
     return code
+
+
+def _registry_on(data: dict) -> None:
+    from understanding import registry
+
+    deps = data.get("dependencies") or []
+    if not deps:
+        print("  registry: no dependencies found in the manifests")
+        return
+    counts = registry.check(data, progress=print)
+    print(
+        f"  registry: {counts['checked']} packages checked, {counts['malicious']} known "
+        f"malicious, {counts['missing']} missing from their registry, {counts['new']} published "
+        f"in the last {registry.NEW_DAYS} days, {counts['scripts']} with npm install scripts"
+    )
+
+
+def _registry(args: argparse.Namespace) -> int:
+    path = Path(args.analysis)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"error: cannot read {path}: {e}", file=sys.stderr)
+        return 1
+    # a second run replaces the first run's findings
+    data["findings"] = [f for f in data.get("findings", []) if f.get("source") != "registry"]
+    _registry_on(data)
+    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    if args.html or args.open:
+        _write_html(data, Path(args.html) if args.html else path.with_suffix(".html"), args.open)
+    return 0
 
 
 def _impact(args: argparse.Namespace) -> int:
@@ -413,6 +465,8 @@ def main(argv: list[str] | None = None) -> int:
         return _explain_file(args)
     if args.command == "impact":
         return _impact(args)
+    if args.command == "registry":
+        return _registry(args)
     return _analyze(args)
 
 

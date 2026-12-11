@@ -45,6 +45,8 @@ export interface Analysis {
   effects: Effect[];
   findings: Finding[];
   entry_points?: EntryPoint[];
+  /** Packages the repo depends on, read from its manifests. */
+  dependencies?: { ecosystem: string; name: string; spec: string; path: string; line: number; dev: boolean }[];
   unresolved: Unresolved[];
   errors: string[];
   /** Text of each analysed file, by path (older analyses have none). */
