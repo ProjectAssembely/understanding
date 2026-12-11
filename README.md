@@ -62,6 +62,21 @@ On 300 popular Python repos, 14 of the 100 held out from tuning were flagged, ab
 
 No scanner can prove a repo is safe: code fetched at run time, later dependency updates and well-hidden logic can all slip past static rules. Findings are reasons to read the code, not verdicts.
 
+### What a change touches
+
+Point `understanding impact` at a diff and the map shows what it reaches: the functions it edits glow teal, everything that calls them glows paler the further away it is, the calls that carry the change are drawn, and the rest turns to glass. The panel lists the changed places, their callers by distance, the entry points the change reaches (a command, a web route, a script) and any findings on the changed lines.
+
+```sh
+understanding analyze --local . -o analysis.json        # analyse the changed code
+understanding impact analysis.json --git main..HEAD --open
+understanding impact analysis.json --pr owner/repo#12   # or a GitHub pull request
+understanding impact analysis.json --diff fix.patch     # or any unified diff
+```
+
+![A one-line change to not_shipped: the changed building glows teal, its callers paler, and the panel lists them by distance](docs/img/impact.jpg)
+
+Only `git diff` runs (with external diff tools, textconv and fsmonitor turned off); the repo's code never does. The walk follows calls the analyzer could prove, so a caller it could not name is not listed.
+
 ### Accuracy of the map
 
 On a hand-labelled benchmark of 180 call sites across six real repos (requests, flask, click, httpx, starlette, httpie), the Python adapter named the right function every time it named one, and named 95.6% of the calls a reader could name. The JavaScript and TypeScript adapter, on 90 hand-labelled call sites in express, axios and ky, was also never wrong and named 91.3%. See [docs/ACCURACY.md](docs/ACCURACY.md). When the analyzer can't prove where a call goes, it leaves the call unnamed rather than guess.
@@ -120,11 +135,11 @@ Done:
 - Effects, entry points, security rules and bug rules, shown on the map and measured against DataDog's dataset.
 - A false-alarm test on 300 popular Python repos, and the rules tuned on it.
 - JavaScript and TypeScript, through the same language-neutral adapter, with npm rules and a hand-labelled benchmark.
+- Change impact: a diff, git range or pull request lit up on the map with everything that depends on it.
 
 Next:
 
-1. **Change impact.** Take a diff or pull request, find the functions it changes, and light up everything that depends on them.
-2. **Watch a call.** Run an entry point inside a disposable VM, record each call with its arguments, results and timings, and replay it on the map hop by hop, to see where data changes, where it slows and where it fails.
+1. **Watch a call.** Run an entry point inside a disposable VM, record each call with its arguments, results and timings, and replay it on the map hop by hop, to see where data changes, where it slows and where it fails.
 
 Ideas for later:
 

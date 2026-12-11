@@ -415,10 +415,16 @@ _SHELL_ABUSE = re.compile(
 )
 
 
+# regex syntax no command line carries: a scanner's own patterns, not a command to run
+_REGEX_SOURCE = re.compile(r"\(\?[:!=<]|\\[bsdwSBA]|\[\^")
+
+
 def shell_abuse(ctx: Context) -> None:
     for path, f in ctx.py.items():
         for s in strings(f, with_bytes=True):
             text = s.value.decode("latin-1") if isinstance(s.value, bytes) else s.value
+            if _REGEX_SOURCE.search(text):
+                continue
             m = _SHELL_ABUSE.search(text)
             if m:
                 ctx.add(
@@ -704,6 +710,39 @@ _DECODERS = {
     "unhexlify",
     "decrypt",
 }
+
+
+def _identifiers(tree: ast.AST) -> set[str]:
+    out: set[str] = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name):
+            out.add(n.id)
+        elif isinstance(n, ast.Attribute):
+            out.add(n.attr)
+        elif isinstance(n, ast.alias):
+            out.update(n.name.split("."))
+        elif isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            out.add(n.name)
+        elif isinstance(n, ast.arg):
+            out.add(n.arg)
+    return out
+
+
+def _marker_at(text: str, marker: str, idents: set[str]) -> int:
+    """Where an obfuscator's marker is in the code (-1 if nowhere): a name it leaves must be
+    a name in the code, and any other marker must sit in a comment or in code, not a string."""
+    i = text.find(marker)
+    if i < 0:
+        return -1
+    if re.fullmatch(r"\w+", marker):
+        return i if marker in idents else -1
+    if marker.startswith("_____"):
+        return i if "_____" in idents else -1
+    line_start = text.rfind("\n", 0, i) + 1
+    before = text[line_start:i]
+    return i if "#" in before and not re.search(r"['\"]", before.split("#", 1)[0]) else -1
+
+
 _OBFUSCATORS = [
     ("__VareObfuscator__", "Vare Obfuscator"),
     ("BlankOBF", "BlankOBF"),
@@ -814,10 +853,13 @@ def obfuscation(ctx: Context) -> None:
                     s.lineno,
                     snippet=v[:60] + "…",
                 )
-        if "__pyarmor__" in f.text or "pyarmor_runtime" in f.text:
+        # an obfuscator leaves its names in the code, or its banner in a comment; a scanner
+        # that only lists those names in strings is not obfuscated
+        idents = _identifiers(f.tree)
+        if idents & {"__pyarmor__", "pyarmor_runtime", "pyarmor"}:
             ctx.add("SEC-OBFUSCATED", M, "the code is encrypted with PyArmor", path, 1)
         for marker, tool in _OBFUSCATORS:
-            i = f.text.find(marker)
+            i = _marker_at(f.text, marker, idents)
             if i >= 0:
                 line = f.text.count("\n", 0, i) + 1
                 ctx.add("SEC-OBFUSCATED", H, f"the code was scrambled with {tool}", path, line)

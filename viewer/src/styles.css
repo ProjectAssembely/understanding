@@ -663,3 +663,14 @@ html[data-theme="light"] .stage > .nav-open:hover, html[data-theme="light"] .lay
 .lbl.district { padding: 4px 12px; background: color-mix(in srgb, var(--c) 92%, black); }
 .lbl.city::after, .lbl.district::after { border-radius: 0; width: 3px; background: color-mix(in srgb, var(--c) 60%, #1e1a16); }
 .lbl.bldg { border-radius: 2px; }
+
+/* change impact: teal, kept apart from selection amber, findings red and roads */
+.layers .layer.impact.on { background: linear-gradient(180deg, #34998a, #24766a); border-color: rgb(20 80 70 / 0.5); color: #f2fffb; }
+[data-theme="dark"] .layers .layer.impact.on { background: linear-gradient(180deg, #3fb7a0, #2b8a78); border-color: rgb(95 227 198 / 0.45); color: #f2fffb; }
+.details .impact { margin: 10px 0 12px; padding: 10px 12px; border-radius: 10px; border-left: 3px solid #2f8f7f; background: rgb(47 143 127 / 0.08); }
+[data-theme="dark"] .details .impact { border-left-color: #5fe3c6; background: rgb(95 227 198 / 0.08); }
+.details .impact p { margin: 4px 0; }
+.details .impact ul { margin: 4px 0 6px; padding-left: 4px; list-style: none; }
+.details .impact li { margin: 3px 0; }
+.details .impact-note { margin: 6px 0 10px; padding: 6px 10px; border-radius: 8px; background: rgb(47 143 127 / 0.1); font-size: 13px; }
+[data-theme="dark"] .details .impact-note { background: rgb(95 227 198 / 0.1); }
