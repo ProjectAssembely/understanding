@@ -14,6 +14,8 @@ export interface Theme {
   /** What faded roads and buildings blend toward, when the ground is textured. */
   fade?: string;
   plateTint: number; // how much of the district colour shows in its grass
+  /** No land: the board and the district plates are see-through glass. */
+  glassBoard?: boolean;
   ocean: string; // the globe under the map in sphere view
   street: string;
   highway: string;
@@ -41,18 +43,20 @@ export const THEMES: Record<ThemeName, Theme> = {
     name: "light",
     skyTop: "#6f9cbf",
     skyHorizon: "#b8d4e6",
-    ground: "#182d09",
-    grass: "#22400f",
-    plateTint: 0.12,
+    ground: "#8fd0e6",
+    grass: "#cdebf4",
+    fade: "#b8d4e6",
+    plateTint: 0.18,
+    glassBoard: true,
     ocean: "#7fd2ea",
     street: "#7c6a48",
     highway: "#8a7550",
     paving: "#d2bf94",
     plaza: "#c2a777",
-    lot: "#7d9258",
-    yard: "#a9ad7e",
+    lot: "#efe7d7",
+    yard: "#e2d8c3",
     glass: "#7fa6bf",
-    roof: "#6c8846",
+    roof: "#a9cfdc",
     externalBuilding: "#8f7a5c",
     dimFade: 0.7,
     out: "#3f6a7f",
