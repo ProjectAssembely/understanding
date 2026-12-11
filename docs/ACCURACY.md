@@ -3,6 +3,35 @@
 Each entry records a hand audit of the Python adapter's output on a real repo. Results are
 from random samples, so they are estimates, not proofs.
 
+## 2026-12-11: JavaScript and TypeScript adapter
+
+The new adapter reads `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` and `.tsx` with
+tree-sitter and writes the same graph as the Python adapter, so the map, the rules and the
+explanations work unchanged. It follows ES imports and re-exports, `require` (with
+destructuring), `module.exports` and `exports.x`, tsconfig path aliases, `index` files as
+packages, object namespaces (`res.send = function`), prototypes and classes with `extends`,
+`this` and `super` methods, TypeScript annotations, `new` instances and simple aliases.
+Express, Fastify and similar route handlers, CLI entry points and `package.json` `bin`
+scripts are marked as entry points.
+
+Benchmark: `python benchmark/run.py --suite js` on three repos pinned to commits (express,
+CommonJS; axios, ES modules with classes; ky, TypeScript) with 90 call sites drawn at random
+from their library code and checked by hand.
+
+| Repo | Call sites | Named | Built-in, left out | Unnamed | Labelled: right | wrong | missed |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| express | 407 | 168 | 89 | 150 | 15 | 0 | 2 |
+| axios | 2,185 | 776 | 546 | 863 | 21 | 0 | 3 |
+| ky | 763 | 354 | 295 | 114 | 27 | 0 | 1 |
+
+Precision 100%, recall 91.3% on the labelled sites. A separate audit of 42 random named calls
+found one error (`this.app.enabled` named as a method of an outside class), now fixed.
+
+Known limits: string methods on values whose type comes from a parameter or a narrowing
+(`header.trim()` after a check), methods on the result of a static call
+(`AxiosHeaders.from(x).normalize()`), and anything built at run time (computed property
+names, mixins assembled in loops). These stay unnamed rather than guessed.
+
 ## 2026-12-11: type tracking, measured on a six-repo benchmark
 
 `benchmark/` now holds a repeatable benchmark: six repos pinned to commits (requests, flask,

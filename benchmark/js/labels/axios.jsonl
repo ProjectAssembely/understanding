@@ -1,0 +1,30 @@
+{"path": "lib/adapters/fetch.js", "line": 313, "col": 30, "call": "cancelToken.toAbortSignal", "expected": "unknown", "checked": true}
+{"path": "lib/adapters/fetch.js", "line": 481, "col": 12, "call": "utils.isFormData", "expected": "utils:isFormData", "checked": true}
+{"path": "lib/adapters/fetch.js", "line": 490, "col": 16, "call": "progressEventDecorator", "expected": "helpers.progressEventReducer:progressEventDecorator", "checked": true}
+{"path": "lib/adapters/http.js", "line": 122, "col": 35, "call": "Number.isInteger", "expected": "builtin", "checked": true}
+{"path": "lib/adapters/http.js", "line": 647, "col": 36, "call": "utils.kindOf", "expected": "unknown", "checked": true}
+{"path": "lib/adapters/http.js", "line": 1266, "col": 39, "call": "own", "expected": "adapters.http:httpAdapter.own", "checked": true}
+{"path": "lib/adapters/xhr.js", "line": 39, "col": 29, "call": "AxiosHeaders.from(_config.headers).normalize", "expected": "core.AxiosHeaders:AxiosHeaders.normalize", "checked": true}
+{"path": "lib/adapters/xhr.js", "line": 286, "col": 10, "call": "done", "expected": "adapters.xhr:default.done", "checked": true}
+{"path": "lib/core/AxiosHeaders.js", "line": 234, "col": 13, "call": "headerSlot", "expected": "core.AxiosHeaders:headerSlot", "checked": true}
+{"path": "lib/core/InterceptorManager.js", "line": 27, "col": 45, "call": "String", "expected": "builtin", "checked": true}
+{"path": "lib/core/buildFullPath.js", "line": 32, "col": 41, "call": "redactedURL.slice", "expected": "builtin", "checked": true}
+{"path": "lib/core/mergeConfig.js", "line": 70, "col": 23, "call": "new Set", "expected": "builtin", "checked": true}
+{"path": "lib/core/mergeConfig.js", "line": 70, "col": 31, "call": "ownEnumerableKeys", "expected": "core.mergeConfig:ownEnumerableKeys", "checked": true}
+{"path": "lib/core/mergeConfig.js", "line": 91, "col": 11, "call": "utils.merge", "expected": "utils:merge", "checked": true}
+{"path": "lib/core/mergeConfig.js", "line": 118, "col": 11, "call": "getMergedValue", "expected": "core.mergeConfig:getMergedValue", "checked": true}
+{"path": "lib/helpers/AxiosTransformStream.js", "line": 74, "col": 10, "call": "Math.max", "expected": "builtin", "checked": true}
+{"path": "lib/helpers/formDataToJSON.js", "line": 136, "col": 6, "call": "utils.isFormData", "expected": "utils:isFormData", "checked": true}
+{"path": "lib/helpers/fromDataURI.js", "line": 61, "col": 10, "call": "Buffer.from", "expected": "builtin", "checked": true}
+{"path": "lib/helpers/proxyFromEnv.js", "line": 76, "col": 17, "call": "key.toLowerCase", "expected": "unknown", "checked": true}
+{"path": "lib/helpers/resolveConfig.js", "line": 84, "col": 6, "call": "utils.isReactNative", "expected": "utils:isReactNative", "checked": true}
+{"path": "lib/helpers/resolveConfig.js", "line": 112, "col": 8, "call": "headers.set", "expected": "core.AxiosHeaders:AxiosHeaders.set", "checked": true}
+{"path": "lib/helpers/shouldBypassProxy.js", "line": 193, "col": 6, "call": "isIPv6Unspecified", "expected": "helpers.shouldBypassProxy:isIPv6Unspecified", "checked": true}
+{"path": "lib/helpers/shouldBypassProxy.js", "line": 216, "col": 49, "call": "rest.slice", "expected": "unknown", "checked": true}
+{"path": "lib/helpers/shouldBypassProxy.js", "line": 255, "col": 14, "call": "host.match", "expected": "unknown", "checked": true}
+{"path": "lib/helpers/throttle.js", "line": 31, "col": 16, "call": "setTimeout", "expected": "builtin", "checked": true}
+{"path": "lib/helpers/toFormData.js", "line": 140, "col": 28, "call": "PlatformBuffer.isBufferAvailable", "expected": "platform.node.classes.Buffer:default.isBufferAvailable", "checked": true}
+{"path": "lib/helpers/toFormData.js", "line": 213, "col": 14, "call": "removeBrackets", "expected": "helpers.toFormData:removeBrackets", "checked": true}
+{"path": "lib/utils.js", "line": 57, "col": 18, "call": "Object.getOwnPropertySymbols", "expected": "builtin", "checked": true}
+{"path": "lib/utils.js", "line": 839, "col": 14, "call": "new Array", "expected": "builtin", "checked": true}
+{"path": "lib/utils.js", "line": 1081, "col": 2, "call": "isFunction", "expected": "unknown", "checked": true}

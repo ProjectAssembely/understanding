@@ -9,6 +9,8 @@ places), so a match is a reason to read the code, not proof of intent.
 from __future__ import annotations
 
 import ast
+import base64
+import binascii
 import io
 import ipaddress
 import re
@@ -51,10 +53,27 @@ _KNOWN_BACKENDS = {
 }
 
 
+def _packaging(ctx: Context, path: str) -> bool:
+    """A setup.py that pip would run: one at the top of the repo or of a package archive, or
+    one that calls setup(). Other files called setup.py deeper in a repo (an app's first-run
+    setup script) are left out."""
+    if path.rsplit("/", 1)[-1] != "setup.py":
+        return False
+    f = ctx.py.get(path)
+    if f is None or path.count("/") <= 1:
+        return True  # at the top of the repo or of a package archive, or unreadable
+    if any(isinstance(n, ast.FunctionDef) and n.name == "setup" for n in f.tree.body):
+        return False  # its own setup(): a first-run script, not packaging
+    return any(
+        isinstance(n, ast.Call) and call_name(n.func).rsplit(".", 1)[-1] == "setup"
+        for n in ast.walk(f.tree)
+    )
+
+
 def install_time(ctx: Context) -> None:
     for e in ctx.analysis.effects:
         path = e.evidence.path
-        if path.rsplit("/", 1)[-1] != "setup.py":
+        if not _packaging(ctx, path):
             continue
         sev = _INSTALL_SEVERITY.get(e.category)
         if e.category == EffectCategory.FS and e.direction == "out":
@@ -68,7 +87,7 @@ def install_time(ctx: Context) -> None:
                 e.evidence.line,
             )
     for path, f in ctx.py.items():
-        if path.rsplit("/", 1)[-1] != "setup.py":
+        if not _packaging(ctx, path):
             continue
         for node in ast.walk(f.tree):
             if not isinstance(node, ast.ClassDef):
@@ -144,16 +163,26 @@ def download_and_run(ctx: Context) -> None:
             if _PIPE_TO_SHELL.search(line) and not path.endswith(".py"):
                 # common in dev scripts (rustup, uv); Python code that runs it is caught below
                 ctx.add("SEC-DOWNLOAD-RUN", L, "downloads a script and runs it in a shell", path, i)
-    net_lines = _lines(ctx, EffectCategory.NETWORK, "out")
+    # a name lookup (DNS) returns an address, not downloaded content
+    net_lines = _lines(ctx, EffectCategory.NETWORK, "out", skip=_LOOKUPS)
     for path, f in ctx.py.items():
         for fn in _scopes(f.tree):
             _taint_scope(ctx, path, fn, net_lines.get(path, set()))
 
 
-def _lines(ctx: Context, cat: EffectCategory, direction: str) -> dict[str, set[int]]:
+_LOOKUPS = ("socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr")
+
+
+def _lines(
+    ctx: Context, cat: EffectCategory, direction: str, skip: tuple[str, ...] = ()
+) -> dict[str, set[int]]:
     out: dict[str, set[int]] = {}
     for e in ctx.analysis.effects:
-        if e.category == cat and e.direction == direction:
+        if (
+            e.category == cat
+            and e.direction == direction
+            and not (skip and (e.api or "").startswith(skip))
+        ):
             out.setdefault(e.evidence.path, set()).add(e.evidence.line)
     return out
 
@@ -182,6 +211,22 @@ def _names(expr: ast.AST) -> set[str]:
     return {n.id for n in ast.walk(expr) if isinstance(n, ast.Name)}
 
 
+def _walk_values(node: ast.AST):
+    """Like ast.walk, but not into a field read from a name (``args.world_info``) or into a
+    key (``data["token"]``): those are filled at run time even when the name once held a
+    literal."""
+    todo = [node]
+    while todo:
+        n = todo.pop()
+        yield n
+        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name | ast.Attribute):
+            continue
+        if isinstance(n, ast.Subscript):  # data["key"]: the key is not the data
+            todo.append(n.value)
+            continue
+        todo.extend(ast.iter_child_nodes(n))
+
+
 def _taint_scope(ctx: Context, path: str, scope: ast.AST, net_lines: set[int]) -> None:
     """Data fetched from the network that reaches exec/eval or a new process, directly or
     through a file written and then run."""
@@ -189,11 +234,45 @@ def _taint_scope(ctx: Context, path: str, scope: ast.AST, net_lines: set[int]) -
     fetched: set[str] = set()
     decoded: set[str] = set()  # names holding data that was hidden in the source
     downloader: set[str] = set()  # names holding a download command
-    written = False
+    opened: list[ast.AST] = []  # paths of files opened in this scope
+    saved_names: set[str] = set()  # where downloaded data was saved
+    saved_text: set[str] = set()
+
+    def save_to(target: ast.AST) -> None:
+        saved_names.update(_names(target))
+        for c in ast.walk(target):
+            if isinstance(c, ast.Constant) and isinstance(c.value, str) and len(c.value) > 2:
+                saved_text.add(c.value)
+
+    def runs_saved(args: list[ast.AST]) -> bool:
+        for a in args:
+            if _names(a) & saved_names:
+                return True
+            for c in ast.walk(a):
+                if isinstance(c, ast.Constant) and isinstance(c.value, str):
+                    if any(t in c.value for t in saved_text):
+                        return True
+        return False
+
+    literals: set[str] | None = None
+
+    def written_here(arg: ast.AST) -> bool:
+        """The decoded text is in the source: a literal, or a name assigned one. Decoding
+        what arrives at run time (an argument, a token) hides nothing in the code."""
+        nonlocal literals
+        for c in _walk_values(arg):
+            if isinstance(c, ast.Constant) and isinstance(c.value, str | bytes):
+                return True
+            if isinstance(c, ast.Name):
+                if literals is None:
+                    literals = _literal_names(ctx, path)
+                if c.id in literals:
+                    return True
+        return False
 
     def hidden(expr: ast.AST) -> bool:
         for n in ast.walk(expr):
-            if isinstance(n, ast.Call) and _decodes(n):
+            if isinstance(n, ast.Call) and _decodes(n) and n.args and written_here(n.args[0]):
                 return True
         return bool(_names(expr) & decoded)
 
@@ -227,6 +306,9 @@ def _taint_scope(ctx: Context, path: str, scope: ast.AST, net_lines: set[int]) -
             for item in n.items:
                 if from_net(item.context_expr) and item.optional_vars is not None:
                     fetched |= _names(item.optional_vars)
+                ce = item.context_expr
+                if isinstance(ce, ast.Call) and call_name(ce.func) == "open" and ce.args:
+                    opened.append(ce.args[0])
         elif isinstance(n, ast.Call):
             name = call_name(n.func)
             args = [*n.args, *(k.value for k in n.keywords)]
@@ -249,18 +331,23 @@ def _taint_scope(ctx: Context, path: str, scope: ast.AST, net_lines: set[int]) -
                     n.lineno,
                 )
             if is_process and any(downloads(a) for a in args):
+                runs = any(_runs_download(a) for a in args)
                 ctx.add(
                     "SEC-DOWNLOAD-RUN",
-                    H,
-                    "runs a shell command that downloads something",
+                    H if runs else L,
+                    "runs a shell command that downloads a program and starts it"
+                    if runs
+                    else "runs a shell command that downloads something",
                     path,
                     n.lineno,
                 )
-                written = True
             if name.rsplit(".", 1)[-1] in ("write", "write_bytes", "write_text") and tainted:
-                written = True
-            elif name.endswith("urlretrieve"):
-                written = True
+                for o in opened:
+                    save_to(o)
+                if isinstance(n.func, ast.Attribute):
+                    save_to(n.func.value)  # Path(...).write_bytes(data)
+            elif name.endswith("urlretrieve") and len(args) > 1:
+                save_to(args[1])
             elif name in _RUNNERS and tainted:
                 ctx.add(
                     "SEC-DOWNLOAD-RUN", H, "runs code downloaded from the network", path, n.lineno
@@ -274,7 +361,7 @@ def _taint_scope(ctx: Context, path: str, scope: ast.AST, net_lines: set[int]) -
                         path,
                         n.lineno,
                     )
-                elif written:
+                elif (saved_names or saved_text) and runs_saved(args):
                     ctx.add(
                         "SEC-DOWNLOAD-RUN",
                         H,
@@ -282,6 +369,28 @@ def _taint_scope(ctx: Context, path: str, scope: ast.AST, net_lines: set[int]) -
                         path,
                         n.lineno,
                     )
+
+
+# after a download in the same command: make it runnable, or start it
+_THEN_RUN = re.compile(
+    r"(&&|;|\|)\s*(sudo\s+)?(chmod\s+\+?[0-7]*x|start\s|\./|bash\s|sh\s|python3?\s|"
+    r"powershell|cmd(\.exe)?\s+/c|[\w./\\-]+\.(exe|bat|cmd|ps1|vbs|scr|msi))",
+    re.IGNORECASE,
+)
+
+
+def _runs_download(expr: ast.AST) -> bool:
+    for n in ast.walk(expr):
+        if isinstance(n, ast.Constant) and isinstance(n.value, str):
+            m = _DOWNLOADER.search(n.value)
+            if m and _THEN_RUN.search(n.value, m.end()):
+                return True
+        if isinstance(n, ast.JoinedStr | ast.BinOp | ast.List):
+            text = ast.unparse(n)
+            m = _DOWNLOADER.search(text)
+            if m and _THEN_RUN.search(text, m.end()):
+                return True
+    return False
 
 
 _DOWNLOADER = re.compile(
@@ -295,10 +404,12 @@ _DOWNLOADER = re.compile(
 # "living off the land" launchers, and Python code smuggled in a string that fetches and runs more
 _SHELL_ABUSE = re.compile(
     r"powershell(\.exe)?\b[^\n]*\s-(e|ec|enc|encodedcommand)\s+[A-Za-z0-9+/=]{20,}"
-    r"|-(windowstyle|w)\s+hidden\b"
+    r"|-(windowstyle|w)\s+hidden\b[^\n]*\b(iex|invoke-expression|downloadstring|frombase64string)\b"
     r"|\b(mshta|rundll32|regsvr32)(\.exe)?\s"
     r"|certutil(\.exe)?\s+-decode"
-    r"|\b(nc|ncat|netcat)\b[^\n]*\s-e\s*/bin/(ba)?sh|/dev/tcp/\S+|\bbash\s+-i\s*>&"
+    r"|\b(nc|ncat|netcat)\b[^\n]*\s-e\s*/bin/(ba)?sh|\bbash\s+-i\s*>&"
+    r"|/dev/tcp/(?!127\.|localhost\b)\S+"
+    r"|\bmkfifo\b[^\n]*\b(nc|ncat|netcat|telnet)\b|\bsh\s+-i\b[^\n]*\|\s*(nc|ncat|netcat)\b"
     r"|exec\s*\(\s*\S*(urlopen|requests\.get|urllib\.request)",
     re.IGNORECASE,
 )
@@ -320,10 +431,56 @@ def shell_abuse(ctx: Context) -> None:
                 )
 
 
+_LITERAL_PARTS = (ast.Constant, ast.BinOp, ast.Add, ast.JoinedStr, ast.FormattedValue, ast.Name)
+_LITERAL_PARTS += (ast.Load,)
+
+
+_LITERALS_CACHE: dict[tuple[int, str], set[str]] = {}
+
+
+def _literal_names(ctx: Context, path: str) -> set[str]:
+    """Names assigned a string or bytes literal (or literals joined) anywhere in a file."""
+    key = (id(ctx), path)
+    if key not in _LITERALS_CACHE:
+        if len(_LITERALS_CACHE) > 10_000:
+            _LITERALS_CACHE.clear()
+        _LITERALS_CACHE[key] = _literal_names_in(ctx.py[path].tree)
+    return _LITERALS_CACHE[key]
+
+
+def _literal_names_in(tree: ast.Module) -> set[str]:
+    out: set[str] = set()
+    for n in ast.walk(tree):
+        if not isinstance(n, ast.Assign | ast.AnnAssign) or n.value is None:
+            continue
+        parts = list(ast.walk(n.value))
+        if any(isinstance(c, ast.Constant) and isinstance(c.value, str | bytes) for c in parts):
+            if all(isinstance(c, _LITERAL_PARTS) for c in parts):
+                targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+                for t in targets:
+                    out |= {x.id for x in ast.walk(t) if isinstance(x, ast.Name)}
+    return out
+
+
 def _decodes(call: ast.Call) -> bool:
+    """Undoes an encoding that hides text: base64 and friends, hex, rot13 and the like. Not
+    json.loads or decompress on their own, which honest code uses to read data."""
     full = call_name(call.func)
     last = full.rsplit(".", 1)[-1]
-    return last in _DECODERS or full == "codecs.decode"
+    return last in _HIDERS or full == "codecs.decode"
+
+
+_HIDERS = {
+    "b64decode",
+    "b32decode",
+    "b16decode",
+    "b85decode",
+    "a85decode",
+    "urlsafe_b64decode",
+    "decodebytes",
+    "fromhex",
+    "unhexlify",
+}
 
 
 # -- what runs as soon as a module is imported --------------------------------------------------
@@ -361,7 +518,10 @@ def import_time(ctx: Context) -> None:
         if path in seen:
             continue
         seen.add(path)
-        ctx.add("SEC-IMPORT-TIME", M, _IMPORT_TIME[e.category], path, e.evidence.line)
+        # a package's __init__ runs for everyone who imports it, which is where install-and-
+        # import malware hides; any other module may be a script or a server's start-up file
+        sev = M if name == "__init__.py" else L
+        ctx.add("SEC-IMPORT-TIME", sev, _IMPORT_TIME[e.category], path, e.evidence.line)
 
 
 # -- what the code brings in -------------------------------------------------------------------
@@ -382,12 +542,17 @@ _STEALER_LIBS = {
 
 
 def risky_imports(ctx: Context) -> None:
+    """Libraries made for stealing or reporting. Cookie readers also serve honest scrapers
+    that reuse the user's own login: high where the same file sends data out, low otherwise."""
+    net = _lines(ctx, EffectCategory.NETWORK, "out")
     for e in ctx.analysis.edges:
         if not e.target.startswith("ext:"):
             continue
         dotted = e.target[4:]
         for lib, (sev, rule, what) in _STEALER_LIBS.items():
             if dotted == lib or dotted.startswith(lib + "."):
+                if rule == "SEC-SECRETS" and not net.get(e.evidence.path):
+                    sev = L
                 ctx.add(rule, sev, what, e.evidence.path, e.evidence.line)
                 break
 
@@ -406,8 +571,19 @@ _IDENTITY = {
 _IDENTITY_MODULES = ("socket", "getpass", "os", "uuid", "platform")
 
 
+def _odd_target(f) -> bool:
+    """The file names an odd place to send data: a bare public IP or one of the odd hosts."""
+    for s in strings(f):
+        m = _URL_IP.search(s.value)
+        if (m and _odd_ip(m.group(1))) or any(p.search(s.value) for p, _ in _ODD_HOSTS):
+            return True
+    return False
+
+
 def recon(ctx: Context) -> None:
-    """Details that identify this computer or user, collected where data is also sent out."""
+    """Details that identify this computer or user, collected where data is also sent out.
+    Telemetry and bug reports do that too, so it is medium only when the data goes somewhere
+    odd (a bare IP, a webhook, a paste site and the like)."""
     net: dict[str, set[int]] = {}
     for e in ctx.analysis.effects:
         dns = e.api.startswith(("socket.getaddrinfo", "socket.gethostbyname"))
@@ -431,7 +607,7 @@ def recon(ctx: Context) -> None:
             if ids:
                 ctx.add(
                     "SEC-RECON",
-                    M,
+                    M if _odd_target(f) else L,
                     "collects who and where this computer is and sends data out",
                     path,
                     ids[0].lineno,
@@ -539,15 +715,49 @@ _BLOB = re.compile(r"^[A-Za-z0-9+/=_\-\s]{1024,}$")
 _HEX_BLOB = re.compile(r"^(\\x)?([0-9a-fA-F]{2}(\\x)?){512,}$")
 
 
+_MEDIA_MAGIC = (
+    b"-----BEGIN",  # a key or certificate (PEM)
+    b"\x30\x82",  # the same in binary (DER)
+    b"\x89PNG",
+    b"\xff\xd8\xff",
+    b"GIF8",
+    b"RIFF",
+    b"wOFF",
+    b"wOF2",
+    b"\x00\x01\x00\x00",
+    b"OTTO",
+    b"%PDF",
+    b"<svg",
+    b"<?xml",
+    b"\x00\x00\x01\x00",
+)
+
+
+def _is_media(v: str) -> bool:
+    """True when an encoded blob decodes to a picture, icon, font or PDF."""
+    head = v.strip()[:64]
+    try:
+        raw = base64.b64decode(head[: len(head) // 4 * 4])
+    except (binascii.Error, ValueError):
+        try:
+            raw = bytes.fromhex(head[: len(head) // 2 * 2])
+        except ValueError:
+            return False
+    return raw.startswith(_MEDIA_MAGIC)
+
+
 def obfuscation(ctx: Context) -> None:
     for path, f in ctx.py.items():
         runs_code = False
+        parents = {id(c): p for p in ast.walk(f.tree) for c in ast.iter_child_nodes(p)}
         for n in ast.walk(f.tree):
             if not isinstance(n, ast.Call):
                 continue
             name = call_name(n.func)
             last = name.rsplit(".", 1)[-1]
-            if name in _RUNNERS or (last == "loads" and name.startswith(("marshal", "pickle"))):
+            # marshal.loads builds code objects; pickle.loads of decoded data is how caches and
+            # queues read stored values, so it is left out
+            if name in _RUNNERS or (last == "loads" and name.startswith("marshal")):
                 runs_code = True
                 hidden = _hidden_arg(n)
                 if hidden:
@@ -558,17 +768,25 @@ def obfuscation(ctx: Context) -> None:
                         path,
                         n.lineno,
                     )
+            up = parents.get(id(n))
+            used = up.attr if isinstance(up, ast.Attribute) and up.value is n else ""
             if name == "__import__" and n.args and isinstance(n.args[0], ast.Constant):
-                if n.args[0].value in ("base64", "zlib", "marshal", "codecs", "os", "subprocess"):
+                # __import__("os").system(...) in one go hides what is used; a plain
+                # __import__("os") for a lazy or optional import is common and left alone
+                if n.args[0].value in _HIDDEN_IMPORTS and used in _HIDDEN_IMPORTS[n.args[0].value]:
                     ctx.add(
                         "SEC-OBFUSCATED",
                         M,
-                        f"imports {n.args[0].value} in a way that hides the import",
+                        f"imports {n.args[0].value} and calls {used} in one go, a way to hide "
+                        "the call",
                         path,
                         n.lineno,
                     )
             if name == "getattr" and len(n.args) > 1 and isinstance(n.args[1], ast.Constant):
-                if n.args[1].value in ("exec", "eval", "system", "__import__"):
+                # only on the modules that hold them: getattr(message, "system") is just a field
+                held = n.args[0]
+                owner = call_name(held) if isinstance(held, ast.Name | ast.Call) else ""
+                if (n.args[1].value, owner.split(".")[0]) in _HIDDEN_ATTRS:
                     ctx.add(
                         "SEC-OBFUSCATED",
                         M,
@@ -582,10 +800,15 @@ def obfuscation(ctx: Context) -> None:
                 letters = sum(ch.isalpha() for ch in v)
                 if " " in v.strip()[:200] or letters < len(v) * 0.3:
                     continue
+                media = not runs_code and _is_media(v)
                 ctx.add(
                     "SEC-OBFUSCATED",
-                    H if runs_code else M,
-                    f"holds {len(v):,} characters of encoded data"
+                    L if media else H if runs_code else M,
+                    (
+                        f"holds a {len(v):,}-character encoded picture, font or key"
+                        if media
+                        else f"holds {len(v):,} characters of encoded data"
+                    )
                     + (" in a file that also runs code from data" if runs_code else ""),
                     path,
                     s.lineno,
@@ -599,13 +822,16 @@ def obfuscation(ctx: Context) -> None:
                 line = f.text.count("\n", 0, i) + 1
                 ctx.add("SEC-OBFUSCATED", H, f"the code was scrambled with {tool}", path, line)
                 break
+        # junk branches: `if 7 == 8:` decides nothing, so it only pads the code; a lesson that
+        # prints `3 > 2` is not junk
         junk = [
-            n
+            n.test
             for n in ast.walk(f.tree)
-            if isinstance(n, ast.Compare)
-            and isinstance(n.left, ast.Constant)
-            and len(n.comparators) == 1
-            and isinstance(n.comparators[0], ast.Constant)
+            if isinstance(n, ast.If | ast.While | ast.IfExp)
+            and isinstance(n.test, ast.Compare)
+            and isinstance(n.test.left, ast.Constant)
+            and len(n.test.comparators) == 1
+            and isinstance(n.test.comparators[0], ast.Constant)
         ]
         if len(junk) >= 20:
             ctx.add(
@@ -615,6 +841,30 @@ def obfuscation(ctx: Context) -> None:
                 path,
                 junk[0].lineno,
             )
+
+
+_HIDDEN_IMPORTS = {
+    "os": {"system", "popen", "execv", "execl", "execvp", "spawnl", "startfile"},
+    "subprocess": {"Popen", "call", "run", "check_output", "check_call", "getoutput"},
+    "base64": {"b64decode", "b32decode", "b16decode", "b85decode", "urlsafe_b64decode"},
+    "zlib": {"decompress"},
+    "marshal": {"loads"},
+    "codecs": {"decode"},
+    "builtins": {"exec", "eval"},
+}
+_HIDDEN_ATTRS = {
+    ("system", "os"),
+    ("popen", "os"),
+    ("exec", "builtins"),
+    ("eval", "builtins"),
+    ("exec", "__builtins__"),
+    ("eval", "__builtins__"),
+    ("__import__", "builtins"),
+    ("__import__", "__builtins__"),
+    ("system", "__import__"),
+    ("exec", "__import__"),
+    ("eval", "__import__"),
+}
 
 
 def _hidden_arg(call: ast.Call) -> str | None:
@@ -645,7 +895,7 @@ _ODD_HOSTS = [
     (
         re.compile(
             r"\b(pastebin\.com|paste\.ee|hastebin\.com|ghostbin\.\w+|rentry\.co|"
-            r"dpaste\.\w+|controlc\.com)\b",
+            r"dpaste\.\w+|controlc\.com|jsonkeeper\.com|npoint\.io|jsonblob\.com)\b",
             re.I,
         ),
         "a paste site",
@@ -673,12 +923,36 @@ _ODD_HOSTS = [
     (
         re.compile(
             r"\b(webhook\.site|requestbin\.\w+|pipedream\.net|interact\.sh|oast\.\w+|"
-            r"burpcollaborator\.net|oastify\.com|canarytokens\.com|dnslog\.cn)\b",
+            r"burpcollaborator\.net|oastify\.com|canarytokens\.com|dnslog\.cn|"
+            r"requestrepo\.com|interactsh\.com)\b",
             re.I,
         ),
         "a request catcher",
     ),
 ]
+
+
+# Placeholders, public DNS resolvers (connectivity checks) and example.com's addresses.
+_WELL_KNOWN_IPS = {
+    "1.2.3.4",
+    "223.5.5.5",
+    "223.6.6.6",
+    "119.29.29.29",
+    "114.114.114.114",
+    "1.12.12.12",
+    "180.76.76.76",
+    "4.3.2.1",
+    "8.8.8.8",
+    "8.8.4.4",
+    "1.1.1.1",
+    "1.0.0.1",
+    "9.9.9.9",
+    "149.112.112.112",
+    "208.67.222.222",
+    "208.67.220.220",
+    "93.184.216.34",
+    "93.184.215.14",
+}
 
 
 def _odd_ip(ip: str) -> bool:
@@ -688,13 +962,25 @@ def _odd_ip(ip: str) -> bool:
         addr = ipaddress.IPv4Address(ip)
     except ValueError:
         return False
-    if str(addr) in ("1.2.3.4", "4.3.2.1"):
+    if str(addr) in _WELL_KNOWN_IPS:
         return False
     return addr.is_global
 
 
+_CHAT_DROPS = ("a Discord webhook", "a Telegram bot")
+
+
 def network_targets(ctx: Context) -> None:
+    """Odd places to send data. Bare IPs keep their medium weight: honest code names hosts.
+    Request catchers exist to collect data from other machines: always medium. Paste sites,
+    file hosts, shorteners and tunnels are medium where the same function sends data.
+    Discord webhooks and Telegram bots are how stealers report home, and also how honest bots
+    and notifiers work: medium only in a file that also touches secrets or collects who the
+    computer is."""
+    net = _lines(ctx, EffectCategory.NETWORK, "out")
+    loot = _loot_files(ctx)
     for path, f in ctx.py.items():
+        sending = _sending_spans(f.tree, net.get(path, set()))
         for s in strings(f):
             v = s.value
             m = _URL_IP.search(v)
@@ -705,8 +991,40 @@ def network_targets(ctx: Context) -> None:
                 continue
             for pattern, what in _ODD_HOSTS:
                 if pattern.search(v):
-                    ctx.add("SEC-NETWORK", M, f"talks to {what}", path, s.lineno)
+                    if what in _CHAT_DROPS:
+                        sev = M if path in loot else L
+                    elif what == "a request catcher":
+                        sev = M  # made for catching data from someone else's machine
+                    else:
+                        sev = M if any(a <= s.lineno <= b for a, b in sending) else L
+                    ctx.add("SEC-NETWORK", sev, f"talks to {what}", path, s.lineno)
                     break
+
+
+def _loot_files(ctx: Context) -> set[str]:
+    """Files that name secrets or call identity functions: what a stealer would send."""
+    out: set[str] = set()
+    for path, f in ctx.py.items():
+        for s in strings(f):
+            if any(p.search(s.value) for p, _ in _SECRETS):
+                out.add(path)
+                break
+        else:
+            for n in ast.walk(f.tree):
+                if isinstance(n, ast.Call):
+                    name = call_name(n.func)
+                    if name.rsplit(".", 1)[-1] in _IDENTITY and name.split(".")[0] in (
+                        _IDENTITY_MODULES
+                    ):
+                        out.add(path)
+                        break
+    for e in ctx.analysis.edges:
+        if e.target.startswith("ext:") and e.target[4:].split(".")[0] in _STEALER_ROOTS:
+            out.add(e.evidence.path)
+    return out
+
+
+_STEALER_ROOTS = {"browser_cookie3", "browsercookie", "pycookiecheat", "win32crypt"}
 
 
 # -- auto-run configuration --------------------------------------------------------------------
@@ -723,11 +1041,18 @@ def autorun(ctx: Context) -> None:
                 path,
                 _line_of(text, "folderOpen"),
             )
-        if low.startswith(".github/workflows/") and "pull_request_target" in text:
-            head = re.search(r"github\.event\.pull_request\.head\.(sha|ref)", text)
+        if (
+            low.startswith(".github/workflows/")
+            and low.endswith((".yml", ".yaml"))
+            and re.search(r"^\s*(on:.*|-\s*|)pull_request_target\b", text, re.M)
+        ):
+            # a risk to the project (a "pwn request"), not to someone who downloads the code
+            head = re.search(
+                r"ref:\s*\$\{\{\s*github\.event\.pull_request\.head\.(sha|ref)|refs/pull/", text
+            )
             ctx.add(
                 "SEC-AUTORUN",
-                H if head else L,
+                L,
                 "a workflow runs with repository secrets on pull requests from forks"
                 + (" and checks out their code" if head else ""),
                 path,
@@ -767,18 +1092,40 @@ _CODE_EXTS = (".py", ".pyw", ".sh", ".bash", ".ps1", ".bat", ".cmd", ".js", ".ts
 _CODE_EXTS += (".toml", ".cfg", ".ini", ".json")
 
 
+_JS_EXTS = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx")
+
+
 def hidden_text(ctx: Context) -> None:
-    """Trojan-source tricks in code: bidi controls anywhere, zero-width characters outside
-    string literals, and code pushed off-screen."""
+    """Trojan-source tricks in code: bidi controls that reorder what the code says, zero-width
+    characters inside the code itself, and code pushed off-screen. Text is left out: strings
+    and comments in a language that needs these characters (Persian, emoji sequences), tables
+    of special characters, and minified or vendored files nobody reads anyway."""
     for path, text in ctx.texts.items():
         name = path.rsplit("/", 1)[-1].lower()
         if not (name.endswith(_CODE_EXTS) or name in ("makefile", "dockerfile")):
             continue
         if name.endswith(".json") and not path.startswith(".vscode/"):
             continue  # data files: test fixtures are full of odd characters
-        in_strings = _string_lines(text) if path.endswith(".py") else set()
+        if name.endswith((".yml", ".yaml")) and not path.startswith(".github/workflows/"):
+            continue  # issue templates, configs and data
+        if _minified(path, text):
+            continue
+        if not (_BIDI.search(text) or _ZERO_WIDTH.search(text) or _PUSHED_RIGHT.search(text)):
+            continue
+        if path.endswith(".py"):
+            text_spans = _text_spans(text)
+        elif path.endswith(_JS_EXTS):
+            from understanding.adapters.javascript import not_code
+            from understanding.adapters.javascript import text_spans as js_text_spans
+
+            if not_code(path, text):
+                continue
+            special = re.compile(f"{_BIDI.pattern}|{_ZERO_WIDTH.pattern}")
+            text_spans = js_text_spans(path, text, special)
+        else:
+            text_spans = None
         for i, line in enumerate(text.splitlines(), 1):
-            if _BIDI.search(line):
+            if _BIDI.search(line) and not _harmless(line, i, text_spans, _BIDI):
                 ctx.add(
                     "SEC-HIDDEN-TEXT",
                     M,
@@ -788,7 +1135,7 @@ def hidden_text(ctx: Context) -> None:
                     i,
                     snippet=line.encode("unicode_escape").decode()[:200],
                 )
-            elif _ZERO_WIDTH.search(line) and i not in in_strings:
+            elif _ZERO_WIDTH.search(line) and not _harmless(line, i, text_spans, _ZERO_WIDTH):
                 ctx.add(
                     "SEC-HIDDEN-TEXT",
                     M,
@@ -797,7 +1144,9 @@ def hidden_text(ctx: Context) -> None:
                     i,
                     snippet=line.encode("unicode_escape").decode()[:200],
                 )
-            elif path.endswith(".py") and _PUSHED_RIGHT.search(line):
+            elif (
+                path.endswith(".py") and _PUSHED_RIGHT.search(line) and not _in_text(text_spans, i)
+            ):
                 ctx.add(
                     "SEC-HIDDEN-TEXT",
                     M,
@@ -808,14 +1157,83 @@ def hidden_text(ctx: Context) -> None:
                 )
 
 
-def _string_lines(text: str) -> set[int]:
-    """Lines whose zero-width characters sit inside string literals (test data, not code)."""
-    out: set[int] = set()
+_VENDORED = re.compile(r"(^|/)(vendor|vendors|third_party|thirdparty|node_modules|dist|static)/")
+
+
+def _minified(path: str, text: str) -> bool:
+    if ".min." in path or _VENDORED.search(path.lower()):
+        return True
+    lines = text.count("\n") + 1
+    return len(text) / lines > 400  # one very long line after another: built output
+
+
+def _harmless(
+    line: str, i: int, spans: dict[int, tuple[str, str]] | None, pattern: re.Pattern
+) -> bool:
+    """These characters only matter where code reads them. In Python, inside a string or a
+    comment they are text; elsewhere, next to non-Latin script or emoji they are how that
+    script is written (joiners in Persian or Hindi, emoji sequences)."""
+    if spans is not None:
+        if _in_text(spans, i):
+            # a string or comment made mostly of special characters is a table of them
+            # (a regex or a cleaner); a bidi control inside normal prose is the attack
+            kind, body = spans[i]
+            if kind == "regex":
+                return True  # a character class of special characters, as in a sanitizer
+            if pattern is _BIDI:
+                if kind == "comment":
+                    return False
+                letters = sum(ch.isascii() and ch.isalpha() for ch in body)
+                return letters < 8  # a table of special characters, not reordered prose
+            return True
+        return False
+    for m in pattern.finditer(line):
+        around = line[max(0, m.start() - 1) : m.end() + 1]
+        if any(ord(ch) > 0x2FF and not pattern.match(ch) for ch in around):
+            continue
+        if pattern is not _BIDI and _quoted(line, m.start()):
+            continue  # a zero-width character inside a string is text, not code
+        return False
+    return True
+
+
+def _quoted(line: str, i: int) -> bool:
+    """Whether position i of a line of code sits inside a quoted string."""
+    quote = ""
+    k = 0
+    while k < i:
+        ch = line[k]
+        if ch == "\\":
+            k += 2
+            continue
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'`":
+            quote = ch
+        k += 1
+    return bool(quote)
+
+
+def _in_text(spans: dict[int, tuple[str, str]] | None, i: int) -> bool:
+    return bool(spans) and i in spans  # type: ignore[operator]
+
+
+def _text_spans(text: str) -> dict[int, tuple[str, str]]:
+    """Lines of a Python file that hold special characters inside a string or a comment, with
+    the kind of token and its text."""
+    out: dict[int, tuple[str, str]] = {}
+    special = re.compile(f"{_BIDI.pattern}|{_ZERO_WIDTH.pattern}|[ \\t]{{150,}}")
     try:
         for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+            kind = ""
             if tok.type == tokenize.STRING or tok.type == getattr(tokenize, "FSTRING_MIDDLE", -1):
-                if _ZERO_WIDTH.search(tok.string):
-                    out.update(range(tok.start[0], tok.end[0] + 1))
+                kind = "string"
+            elif tok.type == tokenize.COMMENT:
+                kind = "comment"
+            if kind and special.search(tok.string):
+                for ln in range(tok.start[0], tok.end[0] + 1):
+                    out.setdefault(ln, (kind, tok.string))
     except (tokenize.TokenError, SyntaxError, IndentationError):
         pass
     return out

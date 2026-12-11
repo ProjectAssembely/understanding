@@ -11,7 +11,7 @@ import configparser
 import re
 import tomllib
 
-from understanding.rules import bugs, security
+from understanding.rules import bugs, javascript, security
 from understanding.rules.common import Context
 from understanding.schema import Analysis, EntryKind, EntryPoint
 
@@ -27,6 +27,7 @@ def detect(
     ctx.oversized = oversized or []
     for rule in security.RULES:
         rule(ctx)
+    javascript.check(ctx)
     bugs.check(ctx)
     seen: set[tuple] = set()
     for f in ctx.findings:

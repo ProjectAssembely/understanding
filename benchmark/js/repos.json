@@ -1,0 +1,23 @@
+[
+  {
+    "name": "express",
+    "url": "https://github.com/expressjs/express",
+    "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+    "kind": "web framework, CommonJS JavaScript",
+    "sample": "lib/"
+  },
+  {
+    "name": "axios",
+    "url": "https://github.com/axios/axios",
+    "commit": "26fd9fd43a0c8690341a4254abcd60649c27e9c2",
+    "kind": "HTTP client, ES-module JavaScript with classes",
+    "sample": "lib/"
+  },
+  {
+    "name": "ky",
+    "url": "https://github.com/sindresorhus/ky",
+    "commit": "1feef4d0774c3704a5bf1e36f3c9f4e10367b72a",
+    "kind": "HTTP client, TypeScript",
+    "sample": "source/"
+  }
+]

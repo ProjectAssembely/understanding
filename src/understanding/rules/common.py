@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import bisect
+import re
 from dataclasses import dataclass, field
 
 from understanding.schema import Analysis, Evidence, Finding, FindingKind, NodeKind, Severity
@@ -31,6 +32,8 @@ class Context:
     py: dict[str, PyFile]
     oversized: list[tuple[str, int]] = field(default_factory=list)  # files too big to read
     findings: list[Finding] = field(default_factory=list)
+    # files a package manager runs on install: never "only tests", whatever their folder
+    install_files: set[str] = field(default_factory=set)
     _spans: dict[str, list[tuple[int, int, int, str]]] = field(default_factory=dict)
 
     @classmethod
@@ -104,10 +107,17 @@ class Context:
         line: int,
         kind: FindingKind = FindingKind.SECURITY,
         snippet: str | None = None,
+        runs_at_install: bool = False,
     ) -> None:
         ev = self.evidence(path, line, snippet)
-        node = self.node_at(path, line) if path.endswith(".py") else None
-        if kind == FindingKind.SECURITY and not_shipped(path) and severity != Severity.LOW:
+        node = self.node_at(path, line)
+        shipped = runs_at_install or path in self.install_files
+        if (
+            kind == FindingKind.SECURITY
+            and not shipped
+            and not_shipped(path)
+            and severity != Severity.LOW
+        ):
             # tests, docs, examples and dev tools are not installed with the package: still
             # shown, but they don't flag the repo on their own
             severity = Severity.LOW
@@ -132,7 +142,17 @@ _NOT_SHIPPED = {
     "fixtures",
     ".devcontainer",
     ".meta",
+    # JavaScript and TypeScript test and tooling folders
+    "__tests__",
+    "__mocks__",
+    "e2e",
+    "cypress",
+    "playwright",
+    "spec",
 }
+_TEST_FILE = re.compile(
+    r"\.(test|spec|e2e|stories|bench)\.[cm]?[jt]sx?$|^tests?[-_][\w.-]*\.[cm]?[jt]sx?$"
+)
 
 
 def not_shipped(path: str) -> bool:
@@ -144,6 +164,7 @@ def not_shipped(path: str) -> bool:
         or name.startswith("test_")
         or name.endswith("_test.py")
         or name == "conftest.py"
+        or bool(_TEST_FILE.search(name))
     )
 
 
