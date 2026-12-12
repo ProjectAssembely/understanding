@@ -3,8 +3,9 @@
 import { useContext, useState } from "react";
 import { KeyBox } from "./Breakdown";
 import { LevelContext, type Level } from "./level";
-import { ask, isLive, NeedKey, OverBudget } from "./live";
+import { ask, isLive, NeedKey, OverBudget, type Turn } from "./live";
 import type { Index } from "./model";
+import { Rich } from "./Rich";
 
 export interface Answer {
   answer: string;
@@ -12,8 +13,14 @@ export interface Answer {
 }
 
 /** Ask once; resolves with the answer, or rejects with NeedKey / OverBudget / an error. */
-export function askQuestion(question: string, level: Level, at?: string, hints?: string[]): Promise<Answer> {
-  return ask({ what: "question", question, id: at, hints, level }).then(({ result }) => ({
+export function askQuestion(
+  question: string,
+  level: Level,
+  at?: string,
+  hints?: string[],
+  context?: { story?: string; history?: Turn[] },
+): Promise<Answer> {
+  return ask({ what: "question", question, id: at, hints, level, ...context }).then(({ result }) => ({
     answer: String(result.answer ?? ""),
     places: Array.isArray(result.places) ? (result.places as string[]) : [],
   }));
@@ -22,7 +29,9 @@ export function askQuestion(question: string, level: Level, at?: string, hints?:
 export function AnswerView({ index, a, onGo }: { index: Index; a: Answer; onGo: (id: string) => void }) {
   return (
     <div className="answer">
-      <p>{a.answer}</p>
+      <p>
+        <Rich text={a.answer} />
+      </p>
       {a.places.length > 0 && (
         <div className="chips">
           {a.places.map((id) => (
