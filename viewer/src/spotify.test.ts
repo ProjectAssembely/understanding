@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { authorizeUrl, base64url, clock, nextPollMs, pickArt, readPlayer, safeLink, validClientId } from "./spotify";
+import { CHORDS, walk } from "./ambient";
 
 const track = {
   is_playing: true,
@@ -69,5 +70,16 @@ describe("spotify", () => {
     expect(safeLink("https://open.spotify.com/track/x")).toBeTruthy();
     expect(safeLink("javascript:alert(1)")).toBeNull();
     expect(clock(61_000)).toBe("1:01");
+  });
+});
+
+describe("ambient jazz", () => {
+  it("walks the bass into the next chord", () => {
+    for (let i = 0; i < CHORDS.length; i++) {
+      const line = walk(CHORDS[i], CHORDS[(i + 1) % CHORDS.length], () => 0.2);
+      expect(line).toHaveLength(4);
+      expect(line[0]).toBe(CHORDS[i].root);
+      expect(Math.abs(line[3] - CHORDS[(i + 1) % CHORDS.length].root)).toBe(1);
+    }
   });
 });
