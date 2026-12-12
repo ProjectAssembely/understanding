@@ -1218,6 +1218,18 @@ _EXTERNAL_RESULTS = {
     },
     "ext:datetime.date.isoformat": "builtin:str",
     "ext:datetime.date.strftime": "builtin:str",
+    # argparse: groups and subcommands are objects of their own
+    **{
+        f"ext:argparse.{owner}.add_argument_group": "ext:argparse._ArgumentGroup"
+        for owner in ("ArgumentParser", "_ArgumentGroup")
+    },
+    **{
+        f"ext:argparse.{owner}.add_mutually_exclusive_group": "ext:argparse._MutuallyExclusiveGroup"
+        for owner in ("ArgumentParser", "_ArgumentGroup")
+    },
+    "ext:argparse.ArgumentParser.add_subparsers": "ext:argparse._SubParsersAction",
+    "ext:argparse._SubParsersAction.add_parser": "ext:argparse.ArgumentParser",
+    "ext:argparse.ArgumentParser.parse_args": "ext:argparse.Namespace",
 }
 
 
