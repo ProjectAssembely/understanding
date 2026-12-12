@@ -1182,3 +1182,5 @@ html[data-theme="light"] .sound-slider input { accent-color: #5b7f9e; }
 html[data-theme="dark"] .toolbar { --glass: rgb(255 255 255 / 0.05); --glass-line: rgb(255 255 255 / 0.16); --seg-on: rgb(255 255 255 / 0.18); --bar-shadow: 0 8px 26px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.14); }
 .toolbar .seg button.on, .toolbar button.on { color: #ffffff; }
 .toolbar select option { color: #1d1d1f; text-shadow: none; }
+/* the overview's section titles (What it is, Main parts, Read these in order) a little bigger */
+.details .overview .facts-label { font-size: 13px; margin-bottom: 5px; }
