@@ -1902,43 +1902,80 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const dy = e.clientY - press.y;
       if (!press.moving) {
         if (!isSwipe(press.dir, dx, dy)) {
-          if (Math.hypot(dx, dy) > SWIPE.intent * 3) press = null; // a sideways drag: just turn the view
+          // only a clearly sideways drag gives up (and just turns the view); a wobbly start or a
+          // little movement the wrong way first doesn't
+          if (Math.abs(dx) > SWIPE.intent * 5 && Math.abs(dx) > Math.abs(dy) * 1.5) press = null;
           return;
         }
         press.moving = true;
-        // where to ease back to if the swipe is let go early
-        press.back = { from: controls.target.clone(), to: controls.target.clone(), camFrom: camera.position.clone(), camTo: camera.position.clone(), t: 0, secs: 0.45 };
-        controls.enabled = false;
-        monitorMode = true;
-        if (stage) delete stage.dataset.mon;
-        if (press.dir === "up") flight = arc(monAt, new THREE.Vector3(0, 0, 1), monitorDist());
-        else flyTo("home");
-        if (flight) Object.assign(flight, { held: true, soft: true, secs: 1.6 });
+        press.back = beginSwipe(press.dir);
       }
       if (flight?.held) flight.t = progressOf(press.dir, dy, el.clientHeight);
     };
+    /** Start a swipe that follows the hand; returns where to ease back to if it is let go early. */
+    function beginSwipe(dir: "up" | "down"): Flight {
+      const back = { from: controls.target.clone(), to: controls.target.clone(), camFrom: camera.position.clone(), camTo: camera.position.clone(), t: 0, secs: 0.45 };
+      controls.enabled = false;
+      monitorMode = true;
+      if (stage) delete stage.dataset.mon;
+      if (dir === "up") flight = arc(monAt, new THREE.Vector3(0, 0, 1), monitorDist());
+      else flyTo("home");
+      if (flight) Object.assign(flight, { held: true, soft: true, secs: 1.6 });
+      return back;
+    }
+    /** Let go of a swipe: glide the rest of the way, or ease back to where it began. */
+    function endSwipe(dir: "up" | "down", done: boolean, back: Flight) {
+      if (!flight?.held) return;
+      if (done) {
+        flight.held = false;
+        flight.secs = Math.max(0.5, 1.6 * (1 - flight.t) + 0.3);
+        atMonitor = dir === "up";
+        onLookRef.current?.(atMonitor);
+        return;
+      }
+      back.from = controls.target.clone();
+      back.camFrom = camera.position.clone();
+      back.soft = true;
+      flight = back;
+    }
+    // A mouse wheel or two-finger scroll over the sky does the same: scroll up over the sky to
+    // glide up to the monitor, scroll down below the monitor to glide back. Over the board itself
+    // the wheel still zooms.
+    let wheel: { dir: "up" | "down"; sum: number; back: Flight; timer: number } | null = null;
+    const onWheel = (e: WheelEvent) => {
+      if (sphere || !onLookRef.current || !stage) return;
+      const t = e.target as HTMLElement | null;
+      if (!t?.closest(".scene")) return;
+      const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * el.clientHeight : e.deltaY;
+      if (!wheel) {
+        if (flight || press) return;
+        const r = stage.getBoundingClientRect();
+        const dir = swipeZone(e.clientX - r.left, e.clientY - r.top);
+        if (!dir || (dir === "up" ? px >= 0 : px <= 0)) return;
+        wheel = { dir, sum: 0, back: beginSwipe(dir), timer: 0 };
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      const w = wheel;
+      // scrolling up reads like dragging up; any scroll back the other way counts against it
+      w.sum += w.dir === "up" ? -px : px;
+      if (flight?.held) flight.t = progressOf(w.dir, w.dir === "up" ? -w.sum : w.sum, el.clientHeight);
+      clearTimeout(w.timer);
+      w.timer = window.setTimeout(() => {
+        wheel = null;
+        endSwipe(w.dir, (flight?.t ?? 0) >= SWIPE.commit, w.back);
+      }, 160);
+    };
+
     const onLetGo = (e: PointerEvent) => {
       if (!press || e.pointerId !== press.id) return;
       const p = press;
       press = null;
       if (!p.moving || !flight?.held) return;
-      const done = e.type === "pointerup" && settles(p.dir, flight.t, p.speed);
-      if (done) {
-        // glide the rest of the way, over the time that is left
-        flight.held = false;
-        flight.secs = Math.max(0.5, 1.6 * (1 - flight.t) + 0.3);
-        atMonitor = p.dir === "up";
-        onLookRef.current?.(atMonitor);
-        return;
-      }
-      // ease back to where the swipe began
-      const back = p.back!;
-      back.from = controls.target.clone();
-      back.camFrom = camera.position.clone();
-      back.soft = true;
-      flight = back;
+      endSwipe(p.dir, e.type === "pointerup" && settles(p.dir, flight.t, p.speed), p.back!);
     };
     stage?.addEventListener("pointerdown", onPress, true);
+    stage?.addEventListener("wheel", onWheel, { capture: true, passive: false });
     window.addEventListener("pointermove", onDrag, true);
     window.addEventListener("pointerup", onLetGo, true);
     window.addEventListener("pointercancel", onLetGo, true);
@@ -2297,6 +2334,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
 
     return () => {
       stage?.removeEventListener("pointerdown", onPress, true);
+      stage?.removeEventListener("wheel", onWheel, true);
       window.removeEventListener("pointermove", onDrag, true);
       window.removeEventListener("pointerup", onLetGo, true);
       window.removeEventListener("pointercancel", onLetGo, true);
