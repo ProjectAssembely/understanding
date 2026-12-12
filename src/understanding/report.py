@@ -10,6 +10,14 @@ PLACEHOLDER = '<script id="understanding-data" type="application/json">null</scr
 
 
 CSP_STATIC = "img-src data:; font-src data:; worker-src blob:"
+# The live map may also reach the reader's own Spotify for the radio (sign-in and "what's
+# playing", read-only) and show its cover art. A saved file still connects nowhere.
+SPOTIFY_CONNECT = "https://accounts.spotify.com https://api.spotify.com"
+SPOTIFY_IMAGES = "https://i.scdn.co https://*.scdn.co https://*.spotifycdn.com"
+CSP_LIVE = (
+    f"img-src data: {SPOTIFY_IMAGES}; font-src data:; worker-src blob:; "
+    f"connect-src 'self' {SPOTIFY_CONNECT}"
+)
 
 
 def render_html(analysis: dict[str, Any], live_token: str | None = None) -> str:
@@ -35,7 +43,7 @@ def render_html(analysis: dict[str, Any], live_token: str | None = None) -> str:
     if live_token is not None:
         if not live_token.isalnum():
             raise ValueError("token must be letters and digits")
-        html = html.replace(CSP_STATIC, CSP_STATIC + "; connect-src 'self'", 1)
+        html = html.replace(CSP_STATIC, CSP_LIVE, 1)
         html = html.replace(
             "</head>", f'<meta name="understanding-live" content="{live_token}" />\n</head>', 1
         )
