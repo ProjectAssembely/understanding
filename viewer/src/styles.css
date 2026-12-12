@@ -141,6 +141,19 @@ main { flex: 1; display: flex; min-height: 0; }
   font: 14px/1.2 "Nunito Variable", Nunito, ui-rounded, -apple-system, system-ui, sans-serif;
   transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s ease; white-space: nowrap;
 }
+.opening {
+  position: absolute; z-index: 15; bottom: 84px; left: calc(var(--navw, 0px) + (100% - var(--navw, 0px) - var(--detw, 0px)) / 2); transform: translateX(-50%);
+  width: min(560px, calc(100% - var(--navw, 0px) - var(--detw, 0px) - 40px)); padding: 12px 18px; border-radius: 14px;
+  background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--bar-shadow); color: var(--text);
+  backdrop-filter: blur(22px) saturate(170%); -webkit-backdrop-filter: blur(22px) saturate(170%);
+  font: 15px/1.45 "Nunito Variable", Nunito, ui-rounded, -apple-system, system-ui, sans-serif;
+  animation: opening-in 0.8s ease backwards; transition: opacity 1.4s ease, transform 1.4s ease; cursor: default;
+}
+.opening p { margin: 0; }
+.opening p + p { margin-top: 4px; }
+.opening p:first-child { font-weight: 650; }
+.opening.gone { opacity: 0; transform: translate(-50%, 8px); pointer-events: none; }
+@keyframes opening-in { from { opacity: 0; transform: translate(-50%, 8px); } }
 .toolbar.asleep { transform: translate(-50%, calc(-100% - 20px)); opacity: 0; pointer-events: none; }
 .bar-handle { position: absolute; top: 7px; left: 50%; width: 56px; height: 5px; margin-left: -28px; border-radius: 3px; background: var(--muted); opacity: 0; transition: opacity 0.4s ease; z-index: 19; pointer-events: none; }
 .bar-handle::before { content: ""; position: absolute; inset: -10px -24px; }
@@ -629,7 +642,7 @@ html[data-theme="light"] .flow { --fl-out: #3f6a7f; --fl-back: #8a4b2a; }
 
 /* The top bar keeps its dark-mode look in both modes, and the System hamburger and the Imports
    and Libraries buttons use the same frosted grey */
-.toolbar {
+.toolbar, .opening {
   --glass: rgb(30 34 41 / 0.86); --glass-line: rgb(170 200 230 / 0.14);
   --seg-bg: rgb(170 200 230 / 0.07); --seg-on: rgb(170 200 230 / 0.18);
   --text: #e6ecf3; --muted: #aab6c3; --faint: #7c8896; --accent: #8fd0ff;
@@ -647,7 +660,7 @@ html[data-theme="light"] .flow { --fl-out: #3f6a7f; --fl-back: #8a4b2a; }
 .stage > .nav-open .burger { filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.55)); }
 .stage > .nav-open:hover, .layers .layer:not(.on):hover { background: none; color: #ffffff; }
 /* by day the top bar is white frosted glass, and the bare map buttons are white */
-html[data-theme="light"] .toolbar {
+html[data-theme="light"] .toolbar, html[data-theme="light"] .opening {
   --glass: rgb(255 255 255 / 0.74); --glass-line: rgb(0 0 0 / 0.08);
   --seg-bg: rgb(0 0 0 / 0.055); --seg-on: #ffffff;
   --text: #1d1d1f; --muted: #6e6e73; --faint: #8e8e93; --accent: #0a84ff;
@@ -933,6 +946,9 @@ body.dragging-win, body.dragging-win * { cursor: grabbing !important; user-selec
 .results.asked { background: rgb(250 246 238 / 0.97); color: #2b241c; border-radius: 10px; }
 [data-theme="dark"] .results.asked { background: rgb(28 32 40 / 0.96); color: #e6e9ef; }
 .results.asked .answer p { white-space: normal; font-family: Nunito, system-ui, sans-serif; }
+
+/* the Analyzed and Explained cards have no coloured edge (person's ask) */
+.summary, .explained { border-left: 0; }
 
 /* the radio: what's playing on the reader's Spotify, a small frosted card at the foot of the map,
    in the top bar's glass (white by day, dark at night). Still: no moving parts but the thin line. */

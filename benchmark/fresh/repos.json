@@ -21,7 +21,7 @@
     "commit": "567dfde1763c0bf84434f0fc180e6eed4f2c6801",
     "kind": "serialization library",
     "sample": "src/marshmallow/",
-    "split": "test"
+    "split": "dev"
   },
   {
     "name": "tqdm",
@@ -29,6 +29,6 @@
     "commit": "9cf5a12b1f955468a17f0ba3c59092b23e4258ac",
     "kind": "progress bars and CLI",
     "sample": "tqdm/",
-    "split": "test"
+    "split": "dev"
   }
 ]

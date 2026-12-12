@@ -45,6 +45,8 @@ interface Props {
   /** Places that answer the question in the search bar: lit up, the rest faded, while
    *  nothing is selected. */
   marked?: string[];
+  /** Places already opened: shown a little fainter, so the unread parts stand out. */
+  visited?: string[];
   /** Where the tour starts: a pin on the map. Pressing its sign calls onStartPin. */
   startPin?: string | null;
   onStartPin?: () => void;
@@ -599,7 +601,7 @@ interface Lab {
   sign: boolean;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin, marked = [] }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin, marked = [], visited = [] }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
@@ -618,6 +620,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const markedRef = useRef(marked);
+  const visitedRef = useRef(visited);
+  visitedRef.current = visited; // read on the next selection, which always comes with a new visit
   const lessRef = useRef(less);
   lessRef.current = less;
   const impactRef = useRef(showImpact);
@@ -1457,6 +1461,17 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           mat.emissive.set("#000000");
           mat.opacity = 1;
           mat.depthWrite = true;
+        }
+      }
+      // the visited trail: places already read go a little faint (not the one open now)
+      const openB = s?.kind === "node" ? map.buildingOf.get(s.id) : undefined;
+      for (const id of visitedRef.current) {
+        const b = map.buildingOf.get(id);
+        if (!b || b === openB) continue;
+        for (const { mat, ground } of buildingParts.get(b) ?? []) {
+          if (ground) continue;
+          mat.color.lerp(bg, T.visitedFade);
+          mat.opacity = 0.55;
         }
       }
       // flagged buildings in their finding's colour: red malicious, orange bug, yellow logic error

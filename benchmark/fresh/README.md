@@ -3,6 +3,10 @@
 Made on 2026-12-11 to measure accuracy on code the analyzer was never tuned on. None of
 these repos or samples were looked at while writing or fixing the analyzer before then.
 
+**Spent 2026-12-12:** the test split's mistakes were read for the final report of PRs 76-78,
+so marshmallow and tqdm are now **dev** too. The held-out call-resolution set is now
+`../fresh2/`.
+
 ## Call resolution
 
 Four repos pinned to commits (`repos.json`), 20 call sites each drawn at random from the

@@ -1,0 +1,26 @@
+[
+  {
+    "name": "sqlparse",
+    "url": "https://github.com/andialbrecht/sqlparse",
+    "commit": "7d5bbe37a381913c2e86c135833ce4329c642cd0",
+    "kind": "SQL parser",
+    "sample": "sqlparse/",
+    "split": "test"
+  },
+  {
+    "name": "cattrs",
+    "url": "https://github.com/python-attrs/cattrs",
+    "commit": "150d96fa9ed27bafd5e7be744e236e6e1efc214d",
+    "kind": "structuring and unstructuring data",
+    "sample": "src/cattrs/",
+    "split": "test"
+  },
+  {
+    "name": "attrs",
+    "url": "https://github.com/python-attrs/attrs",
+    "commit": "d58e3a2c63cb392ffae9503ba49f547a3033a403",
+    "kind": "class boilerplate generator",
+    "sample": "src/attr/",
+    "split": "test"
+  }
+]

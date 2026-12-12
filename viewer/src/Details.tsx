@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { SaveControl } from "./Tray";
 import { NeighbourMap } from "./MiniMap";
 import { overview } from "./overview";
+import { learningPath } from "./path";
 import { explanationFor, KIND_PLAIN, keepExplanation, useLevel } from "./level";
 import type { TrayItem } from "./tray";
 import type { Evidence, Explanation, GEdge, GNode } from "./types";
@@ -38,6 +39,8 @@ interface Props {
 /** With nothing selected: what the repo is for, its main parts and where to start reading. */
 function RepoOverview({ index, map, onGo, onDistrict, onTour }: { index: Index; map: CityMap; onGo: (id: string) => void; onDistrict: (id: string) => void; onTour?: () => void }) {
   const ov = useMemo(() => overview(index, map), [index, map]);
+  const level = useLevel();
+  const path = useMemo(() => learningPath(index, map, level), [index, map, level]);
   const name = (id: string) => index.byId.get(id)?.name ?? id;
   return (
     <section className="overview">
@@ -66,11 +69,11 @@ function RepoOverview({ index, map, onGo, onDistrict, onTour }: { index: Index; 
           </ul>
         </>
       )}
-      {ov.start.length > 0 && (
+      {path.length > 0 && (
         <>
-          <div className="facts-label">Where to start reading</div>
-          <ol>
-            {ov.start.map((s) => (
+          <div className="facts-label">Read these in order</div>
+          <ol className="learn-path">
+            {path.map((s) => (
               <li key={s.id}>
                 <button className="link" onClick={() => onGo(s.id)}>{name(s.id)}</button>
                 <div className="small muted">{s.why}</div>
@@ -447,6 +450,7 @@ export function Legend({ theme }: { theme: ThemeName }) {
         <li><span className="sw square" style={{ ["--c" as string]: "#4f7390" }} /><span><b>City</b>: one module (one file). Its colour marks its plot, its sign and the roads that leave it.</span></li>
         <li><span className="sw square" style={{ ["--c" as string]: "#b08d4a" }} /><span><b>Walled block</b>: a class. Its methods stand inside the walls.</span></li>
         <li><span className="sw dot" style={{ ["--c" as string]: "#5a7f99" }} /><span><b>Building</b>: one function or method. The more calls it takes part in, the taller it is.</span></li>
+        <li><span className="sw dot" style={{ ["--c" as string]: "#5a7f99", opacity: 0.45 }} /><span><b>Faint building</b>: one you have already opened, so the parts you have not read yet stand out.</span></li>
       </ol>
       <h4>Building shapes</h4>
       <ol className="shapes">
