@@ -109,3 +109,18 @@ finally:
     flush()
     _emit(json.dumps([{"outcome": outcome}]))
 `;
+
+// Every top-level module the repo's Python files import, as "import a\nimport b" for Pyodide's
+// loadPackagesFromImports. FILES maps paths to text; files that don't parse are skipped.
+export const FIND_IMPORTS = String.raw`
+from pyodide.code import find_imports
+
+found = set()
+for path, text in FILES.items():
+    if path.endswith(".py"):
+        try:
+            found.update(name.split(".")[0] for name in find_imports(text))
+        except Exception:
+            pass
+"\n".join("import " + name for name in sorted(found))
+`;
