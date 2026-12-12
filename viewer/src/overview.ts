@@ -24,7 +24,7 @@ export interface Overview {
 
 const ENTRY_ORDER: Record<string, number> = { script: 0, cli: 1, main: 2, http: 3 };
 const ENTRY_WORD: Record<string, string> = { script: "an installed command", cli: "a command-line command", main: "runs as a script", http: "a web route" };
-const isTesty = (p: string | null | undefined) => !!p && (/(^|\/)(tests?|__tests__|benchmarks?|examples?|docs?)\//.test(p) || /(^|\/)test_[^/]*$|\.test\.[jt]sx?$/.test(p));
+export const isTesty = (p: string | null | undefined) => !!p && (/(^|\/)(tests?|__tests__|benchmarks?|examples?|docs?)\//.test(p) || /(^|\/)test_[^/]*$|\.test\.[jt]sx?$/.test(p));
 
 const firstSentence = (s?: string | null) => (s ? (s.match(/^.*?[.!?](\s|$)/)?.[0] ?? s).trim() : undefined);
 

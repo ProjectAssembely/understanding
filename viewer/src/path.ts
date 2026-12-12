@@ -4,7 +4,7 @@ import type { CityMap } from "./city";
 import type { Level } from "./level";
 import type { Index } from "./model";
 import { overview } from "./overview";
-import { buildTour } from "./tour";
+import { buildTour, startOf } from "./tour";
 
 export interface PathStep {
   id: string;
@@ -27,17 +27,16 @@ export function learningPath(index: Index, map: CityMap, level: Level): PathStep
   };
   const nodeOf = (at: (typeof stops)[number]["at"]) => (at !== "home" && at?.kind === "node" ? at.id : null);
 
-  const first = stops.find((s) => s.chapter === "Start here");
-  const firstId = first && nodeOf(first.at);
-  if (firstId) add(firstId, ov.start.some((s) => s.id === firstId && s.why.startsWith("Where it starts")) ? "Where it starts running." : "What the rest of the code leans on most.");
-  for (const s of stops.filter((x) => x.chapter === "Follow the work").slice(0, plan.follow)) {
+  const start = startOf(index, map);
+  if (start) add(start.id, start.how === "entry" ? "Where it starts running." : start.how === "door" ? "A front door other programs call." : "What the rest of the code leans on most.");
+  for (const s of stops.filter((x) => x.role === "step").slice(0, plan.follow)) {
     const id = nodeOf(s.at);
     if (id) add(id, "The next step as it runs.");
   }
   const hub = ov.start.find((s) => s.why.startsWith("The hub"));
   if (hub && (map.cityById.has(hub.id) || map.buildingOf.has(hub.id))) add(hub.id, "The hub: the module the rest calls most.");
   for (const c of ov.start.filter((s) => s.why.startsWith("A main kind")).slice(0, plan.classes)) add(c.id, "A main kind of thing it handles.");
-  for (const s of stops.filter((x) => x.chapter === "The outside world").slice(0, plan.outside)) {
+  for (const s of stops.filter((x) => x.role === "outside").slice(0, plan.outside)) {
     const id = nodeOf(s.at);
     if (id) add(id, "Where it reaches outside itself.");
   }
