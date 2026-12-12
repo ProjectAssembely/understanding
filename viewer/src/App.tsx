@@ -80,6 +80,12 @@ function useSleepyBar() {
 
 const NAV_W = 300;
 const DETAILS_W = 420;
+/** How narrow or wide each side panel may be dragged. */
+export const NAV_RANGE: [number, number] = [220, 560];
+export const DETAILS_RANGE: [number, number] = [320, 760];
+/** The least map width left between the panels while dragging (the top bar needs it). */
+const MIN_MAP_W = 680;
+const clampW = (w: number, [lo, hi]: [number, number]) => Math.round(Math.min(hi, Math.max(lo, w)));
 
 export function App({ analysis }: { analysis: Analysis }) {
   const index = useMemo(() => buildIndex(analysis), [analysis]);
@@ -120,6 +126,35 @@ export function App({ analysis }: { analysis: Analysis }) {
   // Less: tests off the map, only the most-used modules named, and a selection fades the rest
   const [less, setLess] = useState(() => saved("understanding.less", "less") !== "more");
   const [navOpen, setNavOpen] = useState(() => saved("understanding.nav", "closed") === "open");
+  // both side panels can be dragged wider or narrower by their inner edge; the width is kept
+  const [navW, setNavW] = useState(() => clampW(Number(saved("understanding.navw", String(NAV_W))) || NAV_W, NAV_RANGE));
+  const [detW, setDetW] = useState(() => clampW(Number(saved("understanding.detw", String(DETAILS_W))) || DETAILS_W, DETAILS_RANGE));
+  useEffect(() => save("understanding.navw", String(navW)), [navW]);
+  useEffect(() => save("understanding.detw", String(detW)), [detW]);
+  const dragEdge = (side: "nav" | "details") => (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    el.classList.add("dragging");
+    const x0 = e.clientX;
+    const w0 = side === "nav" ? navW : detW;
+    const move = (m: PointerEvent) => {
+      const dx = m.clientX - x0;
+      // keep enough map between the panels for the top bar to fit
+      const room = (other: number) => window.innerWidth - other - MIN_MAP_W;
+      if (side === "nav") setNavW(clampW(Math.min(w0 + dx, room(detW)), NAV_RANGE));
+      else setDetW(clampW(Math.min(w0 - dx, room(navOpen ? navW : 0)), DETAILS_RANGE));
+    };
+    const up = () => {
+      el.classList.remove("dragging");
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+  };
   const { bar, awake, wake, poke } = useSleepyBar();
   // Imports and Libraries sit just right of the System button; the top bar centres itself in the
   // room that is left. Both follow the System label as it fades in and out.
@@ -279,7 +314,7 @@ export function App({ analysis }: { analysis: Analysis }) {
   return (
     <LevelContext.Provider value={level}>
     <div className={`app level-${level}`}>
-      <main onPointerMove={onStageMove} style={{ ["--navw" as string]: `${navOpen ? NAV_W : 0}px`, ["--detw" as string]: `${DETAILS_W}px` }}>
+      <main onPointerMove={onStageMove} style={{ ["--navw" as string]: `${navOpen ? navW : 0}px`, ["--navfull" as string]: `${navW}px`, ["--detw" as string]: `${detW}px` }}>
         <CityScene
           map={map}
           index={index}
@@ -299,7 +334,7 @@ export function App({ analysis }: { analysis: Analysis }) {
           visited={visited}
           startPin={pin}
           onStartPin={startTour}
-          insets={{ left: navOpen ? NAV_W : 0, right: DETAILS_W }}
+          insets={{ left: navOpen ? navW : 0, right: detW }}
         />
         <aside className={`nav${navOpen ? "" : " closed"}`} aria-hidden={!navOpen}>
           <div className="nav-head">
@@ -494,7 +529,7 @@ export function App({ analysis }: { analysis: Analysis }) {
           </button>
         )}
         {trayOpen && (
-          <div className="tray-wrap" style={{ left: navOpen ? NAV_W + 12 : 12 }}>
+          <div className="tray-wrap" style={{ left: navOpen ? navW + 12 : 12 }}>
             <TrayPanel index={index} items={tray} onChange={setTray} onGo={(s) => select(s)} onClose={() => setTrayOpen(false)} />
           </div>
         )}
@@ -505,6 +540,10 @@ export function App({ analysis }: { analysis: Analysis }) {
         </div>
         {tourAt !== null && tour.length > 0 && <TourCard index={index} stops={tour} at={tourAt} onAt={(i) => tourGo(i)} onClose={() => setTourAt(null)} onGo={(id) => select({ kind: "node", id }, true)} />}
         {peek && <MiniMap index={index} id={peek.id} x={peek.x} y={peek.y} theme={theme} />}
+        {navOpen && (
+          <div className="resizer" style={{ left: navW - 4 }} onPointerDown={dragEdge("nav")} onDoubleClick={() => setNavW(NAV_W)} title="Drag to make the panel wider or narrower (double-click resets)" role="separator" aria-orientation="vertical" aria-label="Resize the system panel" />
+        )}
+        <div className="resizer" style={{ right: detW - 4 }} onPointerDown={dragEdge("details")} onDoubleClick={() => setDetW(DETAILS_W)} title="Drag to make the panel wider or narrower (double-click resets)" role="separator" aria-orientation="vertical" aria-label="Resize the details panel" />
         <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} showTrace={showTrace} traceStep={traceStep} onTraceStep={setTraceStep} tray={tray} onTrayAdd={(t) => setTray([...tray, t])} onTour={startTour} />
       </main>
     </div>
