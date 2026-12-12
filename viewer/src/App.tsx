@@ -166,7 +166,7 @@ export function App({ analysis }: { analysis: Analysis }) {
     save("understanding.radio", radioOn ? "on" : "off");
   }, [radioOn]);
   // quiet sound when no music is playing: birds and water by day, soft jazz at night
-  const [soundOn, setSoundOn] = useState(() => saved("understanding.sound", "off") === "on");
+  const [soundOn, setSoundOn] = useState(() => saved("understanding.sound", "on") === "on");
   const radio = useNowPlaying(radioOn || soundOn);
   const ambient = useRef<Ambient | null>(null);
   const musicPlaying = !!radio.np?.playing;
@@ -317,7 +317,13 @@ export function App({ analysis }: { analysis: Analysis }) {
           )}
           <button
             className={`nav-open sound-btn${soundOn ? " on" : ""}`}
-            onClick={() => setSoundOn(!soundOn)}
+            onClick={() => {
+              // start or stop inside the click itself: some browsers only allow sound from there
+              ambient.current ??= new Ambient();
+              if (soundOn) ambient.current.stop();
+              else if (!musicPlaying) ambient.current.start(theme === "dark" ? "night" : "day");
+              setSoundOn(!soundOn);
+            }}
             aria-pressed={soundOn}
             title={soundOn ? "Sound off" : musicPlaying ? "Quiet nature sounds by day, soft jazz at night, when your music stops" : "Quiet nature sounds by day, soft jazz at night"}
             aria-label={soundOn ? "Sound off" : "Sound on"}
