@@ -4,9 +4,8 @@ import { CityScene, type Selection } from "./CityScene";
 import { MiniMap } from "./MiniMap";
 import { TrayPanel } from "./Tray";
 import { TourCard } from "./Tour";
-import { Radio, useNowPlaying } from "./Radio";
+import { Radio } from "./Radio";
 import { Ambient } from "./ambient";
-import { CALLBACK_PATH } from "./spotify";
 import { LEVELS, LevelContext, savedLevel, storeLevel, type Level } from "./level";
 import { buildTour, startPlace } from "./tour";
 import { answerLocally, isQuestion } from "./question";
@@ -96,8 +95,9 @@ export function App({ analysis }: { analysis: Analysis }) {
   // the saved-for-later tray, kept in this browser per repo
   const [tray, setTrayItems] = useState<TrayItem[]>(() => loadTray(analysis.repo));
   const [trayOpen, setTrayOpen] = useState(false);
-  // the radio: what's playing on the reader's Spotify, at the foot of the map
-  const [radioOn, setRadioOn] = useState(() => saved("understanding.radio", "off") === "on" || location.pathname === CALLBACK_PATH);
+  // the radio: Spotify's player for the reader's playlist, at the foot of the map
+  const [radioOn, setRadioOn] = useState(() => saved("understanding.radio", "off") === "on");
+  const [musicPlaying, setMusicPlaying] = useState(false);
   // the guided tour: a stop index while it runs
   const [tourAt, setTourAt] = useState<number | null>(null);
   const [level, setLevelState] = useState<Level>(savedLevel);
@@ -167,9 +167,7 @@ export function App({ analysis }: { analysis: Analysis }) {
   }, [radioOn]);
   // quiet sound when no music is playing: birds and water by day, soft jazz at night
   const [soundOn, setSoundOn] = useState(() => saved("understanding.sound", "on") === "on");
-  const radio = useNowPlaying(radioOn || soundOn);
   const ambient = useRef<Ambient | null>(null);
-  const musicPlaying = !!radio.np?.playing;
   useEffect(() => {
     save("understanding.sound", soundOn ? "on" : "off");
     ambient.current ??= new Ambient();
@@ -391,7 +389,7 @@ export function App({ analysis }: { analysis: Analysis }) {
             <button className={`tray-btn${trayOpen ? " on" : ""}`} onClick={() => setTrayOpen(!trayOpen)} title="Things saved for later, and the work list for an agent. Pick a place and press Save to add one.">
               Saved{tray.length > 0 && <span className="tcount">{tray.length}</span>}
             </button>
-            <button className={`tray-btn${radioOn ? " on" : ""}`} onClick={() => setRadioOn(!radioOn)} aria-pressed={radioOn} title={radioOn ? "Hide the radio" : "Show what you're playing on Spotify"}>
+            <button className={`tray-btn${radioOn ? " on" : ""}`} onClick={() => setRadioOn(!radioOn)} aria-pressed={radioOn} title={radioOn ? "Turn the radio off" : "Play a Spotify playlist while you look around"}>
               Radio
             </button>
             <select className="level" value={level} onChange={(e) => setLevel(e.target.value as Level)} aria-label="How much you know about code" title={LEVELS.find((l) => l.id === level)?.hint}>
@@ -428,7 +426,7 @@ export function App({ analysis }: { analysis: Analysis }) {
               {theme === "dark" ? "☀" : "☾"}
             </button>
           </div>
-          {radioOn && <Radio state={radio} onClose={() => setRadioOn(false)} />}
+          {radioOn && <Radio dark={theme === "dark"} onPlaying={setMusicPlaying} onClose={() => setRadioOn(false)} />}
           <div ref={layersRef} className="layers" role="group" aria-label="Show on the map">
             <button className={`layer${showImports ? " on" : ""}`} aria-pressed={showImports} onClick={() => setShowImports(!showImports)} title="Show which modules import which">
               Imports

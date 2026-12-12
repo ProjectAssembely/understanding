@@ -58,24 +58,17 @@ def call(base, path, body=None, token=None, host=None):
         return e.code, e.read()
 
 
-def test_page_carries_token_and_may_only_reach_itself_and_spotify(running):
+def test_page_carries_token_and_may_only_reach_itself(running):
     helper, base, *_ = running
     code, html = call(base, "/")
     assert code == 200
     assert f'content="{helper.token}"'.encode() in html
     csp = html.decode().split('http-equiv="Content-Security-Policy" content="')[1].split('"')[0]
-    connect = next(p for p in csp.split(";") if p.strip().startswith("connect-src")).split()[1:]
-    # itself, and the reader's own Spotify for the radio: nothing else
-    assert connect == ["'self'", "https://accounts.spotify.com", "https://api.spotify.com"]
-    assert "default-src 'none'" in csp
-
-
-def test_spotify_sign_in_comes_back_to_the_map(running):
-    helper, base, *_ = running
-    code, html = call(base, "/spotify?code=abc&state=xyz")
-    assert code == 200
-    assert f'content="{helper.token}"'.encode() in html
-    assert call(base, "/spotify/../api/status")[0] in (403, 404)
+    rules = {p.split()[0]: p.split()[1:] for p in csp.split(";") if p.strip()}
+    assert rules["connect-src"] == ["'self'"]
+    # only Spotify's player may be framed, for the radio
+    assert rules["frame-src"] == ["https://open.spotify.com"]
+    assert rules["default-src"] == ["'none'"]
 
 
 def test_saved_maps_cannot_connect_anywhere():
@@ -84,6 +77,7 @@ def test_saved_maps_cannot_connect_anywhere():
     html = render_html({"nodes": []})
     csp = html.split('http-equiv="Content-Security-Policy" content="')[1].split('"')[0]
     assert "connect-src" not in csp  # default-src 'none' covers it: no requests at all
+    assert "frame-src" not in csp
     assert '<meta name="understanding-live"' not in html
 
 

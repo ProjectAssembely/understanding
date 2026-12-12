@@ -243,8 +243,7 @@ def make_handler(helper: Helper, port_ref: list[int]) -> type[BaseHTTPRequestHan
         def do_GET(self) -> None:  # noqa: N802
             if not self._local():
                 return self._send(403, b"forbidden", "text/plain")
-            # /spotify is where Spotify sends the reader back after the radio's sign-in
-            if urlsplit(self.path).path in ("/", "/index.html", "/spotify"):
+            if urlsplit(self.path).path in ("/", "/index.html"):
                 html = render_html(helper.data, live_token=helper.token)
                 return self._send(200, html.encode(), "text/html; charset=utf-8")
             if self.path == "/api/status":
