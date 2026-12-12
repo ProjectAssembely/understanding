@@ -1169,3 +1169,16 @@ html[data-theme="light"] .sound-slider input { accent-color: #5b7f9e; }
   color: #dde3ea;
 }
 .layers .layer:not(.impact):not(.trace):not(.findings):active { box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.35); }
+/* the top bar: clear glass, by day and at night. Barely tinted, a bright rim and a soft blur, so
+   the sky shows through; the words are white with a faint shadow so they read on anything */
+.toolbar, html[data-theme="light"] .toolbar {
+  --glass: rgb(255 255 255 / 0.1); --glass-line: rgb(255 255 255 / 0.42);
+  --seg-bg: rgb(255 255 255 / 0.1); --seg-on: rgb(255 255 255 / 0.3);
+  --text: #ffffff; --muted: rgb(255 255 255 / 0.82); --faint: rgb(255 255 255 / 0.66); --accent: #ffffff;
+  --bar-shadow: 0 8px 26px rgb(0 0 0 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.5), inset 0 -1px 0 rgb(255 255 255 / 0.12);
+  backdrop-filter: blur(12px) saturate(150%); -webkit-backdrop-filter: blur(12px) saturate(150%);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+}
+html[data-theme="dark"] .toolbar { --glass: rgb(255 255 255 / 0.05); --glass-line: rgb(255 255 255 / 0.16); --seg-on: rgb(255 255 255 / 0.18); --bar-shadow: 0 8px 26px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.14); }
+.toolbar .seg button.on, .toolbar button.on { color: #ffffff; }
+.toolbar select option { color: #1d1d1f; text-shadow: none; }
