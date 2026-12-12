@@ -1014,3 +1014,18 @@ html[data-theme="light"] .radio {
 .sound-btn .burger path { stroke-width: 1.8; stroke-linejoin: round; }
 .sound-btn .burger .speaker { fill: currentColor; stroke-width: 1.4; }
 .sound-btn:not(.on) { opacity: 0.85; }
+
+/* Imports and Libraries: at the top left, just right of the System button (placed from App.tsx);
+   the top bar centres in the room to their right and narrows its search box when space is short */
+.layers { top: 14px; bottom: auto; height: 30px; align-items: center; transition: left 0.6s ease; }
+.layers .layer:not(.on) { padding-left: 6px; padding-right: 6px; }
+.layers .layer.on { padding: 4px 7px; }
+.layers { gap: 6px; }
+/* the room left between them and the volume icon at the top right */
+.toolbar { left: calc(var(--top-left, 12px) + (100% - var(--top-left, 12px) - 48px) / 2); max-width: calc(100% - var(--top-left, 12px) - 54px); }
+@container (max-width: 1100px) {
+  .search input { width: 104px; }
+  .search input:focus { width: 104px; }
+  .toolbar { gap: 6px; padding-left: 10px; }
+  .seg button { padding-left: 9px; padding-right: 9px; }
+}
