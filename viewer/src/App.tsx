@@ -4,6 +4,7 @@ import { seriousFindings } from "./findings";
 import { CityScene, type Selection } from "./CityScene";
 import { MiniMap } from "./MiniMap";
 import { TrayPanel } from "./Tray";
+import { Start } from "./Start";
 import { TourCard } from "./Tour";
 import { Radio, useNowPlaying } from "./Radio";
 import { Ambient } from "./ambient";
@@ -107,6 +108,7 @@ export function App({ analysis }: { analysis: Analysis }) {
   // the saved-for-later tray, kept in this browser per repo
   const [tray, setTrayItems] = useState<TrayItem[]>(() => loadTray(analysis.repo));
   const [trayOpen, setTrayOpen] = useState(false);
+  const [startOpen, setStartOpen] = useState(false);
   // the radio: what's playing on the reader's Spotify, at the foot of the map
   const [radioOn, setRadioOn] = useState(() => saved("understanding.radio", "off") === "on" || location.pathname === CALLBACK_PATH);
   // the guided tour: a stop index while it runs
@@ -446,6 +448,11 @@ export function App({ analysis }: { analysis: Analysis }) {
                 </ul>
               )}
             </div>
+            {isLive && (
+              <button className="tray-btn" onClick={() => setStartOpen(true)} title="Map another repository, or change the model that writes explanations">
+                Start
+              </button>
+            )}
             <button className={`tray-btn${trayOpen ? " on" : ""}`} onClick={() => setTrayOpen(!trayOpen)} title="Things saved for later, and the work list for an agent. Pick a place and press Save to add one.">
               Saved{tray.length > 0 && <span className="tcount">{tray.length}</span>}
             </button>
@@ -546,6 +553,7 @@ export function App({ analysis }: { analysis: Analysis }) {
             <span className="caution-n">{findingCount}</span>
           </button>
         )}
+        {startOpen && <Start onClose={() => setStartOpen(false)} />}
         {trayOpen && (
           <div className="tray-wrap" style={{ left: navOpen ? navW + 12 : 12 }}>
             <TrayPanel index={index} items={tray} onChange={setTray} onGo={(s) => select(s)} onClose={() => setTrayOpen(false)} />
