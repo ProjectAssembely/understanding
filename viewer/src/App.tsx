@@ -119,6 +119,35 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [less, setLess] = useState(() => saved("understanding.less", "less") !== "more");
   const [navOpen, setNavOpen] = useState(() => saved("understanding.nav", "closed") === "open");
   const { bar, awake, wake, poke } = useSleepyBar();
+  // Imports and Libraries sit just right of the System button; the top bar centres itself in the
+  // room that is left. Both follow the System label as it fades in and out.
+  const navBtn = useRef<HTMLButtonElement | null>(null);
+  const layersRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const layers = layersRef.current;
+    const stage = layers?.parentElement;
+    if (!layers || !stage) return;
+    let frame = 0;
+    const place = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const base = stage.getBoundingClientRect().left;
+        const btn = navBtn.current?.isConnected ? navBtn.current.getBoundingClientRect() : null;
+        const left = btn ? btn.right - base + 10 : 14;
+        layers.style.left = `${left}px`;
+        stage.style.setProperty("--top-left", `${left + layers.offsetWidth + 12}px`);
+      });
+    };
+    const ro = new ResizeObserver(place);
+    ro.observe(layers);
+    ro.observe(stage);
+    if (navBtn.current) ro.observe(navBtn.current);
+    place();
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [navOpen]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -279,7 +308,7 @@ export function App({ analysis }: { analysis: Analysis }) {
         </aside>
         <div className="stage">
           {!navOpen && (
-            <button className={`nav-open${awake ? "" : " quiet"}`} onClick={() => setNavOpen(true)} title="Show the system panel" aria-label="Show the system panel">
+            <button ref={navBtn} className={`nav-open${awake ? "" : " quiet"}`} onClick={() => setNavOpen(true)} title="Show the system panel" aria-label="Show the system panel">
               <svg className="burger" viewBox="0 0 20 20" aria-hidden>
                 <path d="M3 4h14M3 8h14M3 12h14M3 16h14" />
               </svg>
@@ -394,7 +423,7 @@ export function App({ analysis }: { analysis: Analysis }) {
             </button>
           </div>
           {radioOn && <Radio state={radio} onClose={() => setRadioOn(false)} />}
-          <div className="layers" role="group" aria-label="Show on the map">
+          <div ref={layersRef} className="layers" role="group" aria-label="Show on the map">
             <button className={`layer${showImports ? " on" : ""}`} aria-pressed={showImports} onClick={() => setShowImports(!showImports)} title="Show which modules import which">
               Imports
             </button>
