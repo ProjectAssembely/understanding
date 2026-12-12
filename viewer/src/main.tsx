@@ -6,7 +6,6 @@ import "./styles.css";
 import nunito from "@fontsource-variable/nunito/files/nunito-latin-wght-normal.woff2?url";
 import fraunces from "@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2?url";
 import federo from "@fontsource/federo/files/federo-latin-400-normal.woff2?url";
-import michroma from "@fontsource/michroma/files/michroma-latin-400-normal.woff2?url";
 
 // Bundled so the map looks the same offline. All four are under the SIL Open Font License:
 // Nunito for reading, Fraunces (a vintage serif) for names and headings, Federo (art deco
@@ -16,8 +15,6 @@ for (const [family, url, weight] of [
   ["Nunito Variable", nunito, "200 1000"],
   ["Fraunces Variable", fraunces, "100 900"],
   ["Federo", federo, "400"],
-  // the name in the sky: a sharp, wide geometric face (OFL)
-  ["Michroma", michroma, "400"],
 ] as const) {
   try {
     const face = new FontFace(family, `url("${url}") format("woff2")`, { weight });

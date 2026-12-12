@@ -489,25 +489,47 @@ function skySun() {
   return group;
 }
 
-/** The name in the sky: one crisp, squared word, very faint, only seen when you look up. Set in
- *  Michroma (OFL), a sharp, wide geometric face. Drawn again once the font has loaded. */
-const SKY_FONT = '400 150px "Michroma", "Nunito Variable", sans-serif';
+/** The name in the sky, made of cloud: a soft, rounded word built from many blurred layers
+ *  (puffy edges, a lighter top and a faintly shaded underside), see-through so the sky shows
+ *  through. Drawn again once the font has loaded. */
+const SKY_FONT = '900 170px "Nunito Variable", Nunito, ui-rounded, sans-serif';
 function skyTitle(word: string, color: string, opacity: number) {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d")!;
   const draw = () => {
     ctx.font = SKY_FONT;
-    const w = Math.ceil(ctx.measureText(word).width) + 80;
+    const w = Math.ceil(ctx.measureText(word).width) + 220;
     canvas.width = w;
-    canvas.height = 240;
+    canvas.height = 340;
+    const x = w / 2;
+    const y = 176;
     ctx.font = SKY_FONT;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    // a soft glow first, so the letters melt into the sky instead of sitting on it
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 6; // only a touch of glow, so the edges stay sharp
     ctx.fillStyle = color;
-    ctx.fillText(word, w / 2, 124);
+    // the body: the word many times over, blurred and nudged a little each time, so its edges
+    // billow like cloud instead of reading as type
+    let seed = 11;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5);
+    ctx.filter = "blur(14px)";
+    ctx.globalAlpha = 0.28;
+    for (let i = 0; i < 14; i++) ctx.fillText(word, x + rnd() * 26, y + rnd() * 20);
+    ctx.filter = "blur(6px)";
+    ctx.globalAlpha = 0.45;
+    for (let i = 0; i < 6; i++) ctx.fillText(word, x + rnd() * 10, y + rnd() * 8);
+    // a soft, brighter core so the word still reads from far off
+    ctx.filter = "blur(2.5px)";
+    ctx.globalAlpha = 0.55;
+    ctx.fillText(word, x, y - 3);
+    // a faint shade along the underside, like a cloud's belly
+    ctx.globalCompositeOperation = "source-atop";
+    ctx.filter = "blur(10px)";
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = "#7d8fa6";
+    ctx.fillText(word, x, y + 22);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.filter = "none";
+    ctx.globalAlpha = 1;
   };
   draw();
   const tex = new THREE.CanvasTexture(canvas);
@@ -661,8 +683,11 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const sky = skyMesh(T.skyTop, T.skyHorizon, !T.station);
     scene.add(sky.mesh);
     // the tool's name, high in the sky: out of sight until you tilt the view right up
-    const skyWord = skyTitle("Understanding", theme === "dark" ? "#c9d6e6" : "#ffffff", theme === "dark" ? 0.13 : 0.24);
-    let skyYaw: number | null = null;
+    const skyWord = skyTitle("Understanding", theme === "dark" ? "#c9d6e6" : "#ffffff", theme === "dark" ? 0.32 : 0.6);
+    // over the flat board the word drifts round a great loop high in the sky, once every four
+    // minutes, passing behind you too; it starts on the far side, in view
+    let ringAngle = 0;
+    let ringY: number | null = null;
     const skyTmp = new THREE.Vector3();
     const skyTmp2 = new THREE.Vector3();
     scene.add(skyWord);
@@ -2187,24 +2212,20 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       if (!T.station) sky.drift.value = (sky.drift.value + dt * 0.0025) % 1;
       if (stars) stars.position.copy(camera.position);
       {
-        // the word hangs at infinity, high in the sky, so moving or tilting the camera never
-        // drags it along: it only drifts round, very slowly, to stay roughly ahead, and fades in
-        // as you look up
         camera.getWorldDirection(skyFwd);
-        const pitch = Math.asin(THREE.MathUtils.clamp(skyFwd.y, -1, 1));
         const yaw = Math.atan2(skyFwd.x, skyFwd.z);
-        if (skyYaw === null) skyYaw = yaw;
-        let dy = yaw - skyYaw;
-        dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-        skyYaw += dy * Math.min(1, dt * 0.15);
-        const D = span * 6;
-        const el = THREE.MathUtils.degToRad(10);
-        skyWord.position.set(
-          camera.position.x + D * Math.cos(el) * Math.sin(skyYaw),
-          camera.position.y + D * Math.sin(el),
-          camera.position.z + D * Math.cos(el) * Math.cos(skyYaw),
-        );
-        const width = D * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * 0.5;
+        if (!calm) ringAngle = (ringAngle + (dt * Math.PI * 2) / 240) % (Math.PI * 2);
+        const RING = span * 6;
+        if (ringY === null) {
+          // the loop's height: seen from the opening view, its far side sits just under the top
+          // edge of the screen, in the sky above the board
+          const home = centre.clone().addScaledVector(homeDir, fitDistance0);
+          const flat = Math.hypot(home.x - cx, home.z - (cz - RING));
+          const down = THREE.MathUtils.degToRad(Math.asin(homeDir.y) * (180 / Math.PI) - camera.fov / 2 + 5);
+          ringY = home.y - flat * Math.tan(down);
+        }
+        skyWord.position.set(cx + Math.sin(ringAngle) * RING, ringY, cz - Math.cos(ringAngle) * RING);
+        const width = span * 1.6; // its own proportions, never stretched to the loop
         skyWord.scale.set(width, width, 1);
         if (sphere) {
           // on the globe it hangs far behind the globe's top edge as you see it, so it only
@@ -2218,8 +2239,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           skyWord.up.copy(up);
         } else skyWord.up.set(0, 1, 0);
         skyWord.lookAt(camera.position);
-        // invisible while you look at the map, fully there (still faint) once you look up
-        const k = sphere ? 1 : THREE.MathUtils.smoothstep(pitch, THREE.MathUtils.degToRad(-22), THREE.MathUtils.degToRad(-6));
+        const k = 1;
         // and only ever at the top of the screen, clear of the map: on the globe, looking down,
         // it would otherwise sit behind the glass
         const half = (skyWord.scale.y * (skyWord.geometry as THREE.PlaneGeometry).parameters.height) / 2;
@@ -2234,7 +2254,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           }
         }
         const floor = Math.max(0.3, Math.min(1, mapTop) + 0.04);
-        const clear = THREE.MathUtils.smoothstep(low, floor, floor + 0.12);
+        // (over the flat board it is a see-through cloud high in the loop, so it may drift over anything)
+        const clear = sphere ? THREE.MathUtils.smoothstep(low, floor, floor + 0.12) : 1;
         (skyWord.material as THREE.MeshBasicMaterial).opacity = (skyWord.userData.full as number) * k * clear;
 
         if (daySun) {
