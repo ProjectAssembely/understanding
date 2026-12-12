@@ -878,6 +878,8 @@ class _NameResolver:
         if isinstance(expr, ast.Name):
             return self._name_type(expr.id)
         if isinstance(expr, ast.Attribute):
+            if expr.attr in _DUNDER_VALUES:  # obj.__dict__, cls.__name__: built-in values
+                return _DUNDER_VALUES[expr.attr]
             if isinstance(expr.value, ast.Name) and expr.value.id in ("self", "cls"):
                 base = self._name_type(expr.value.id)
             else:
@@ -1155,6 +1157,17 @@ _BUILTIN_METHOD_RESULTS: dict[tuple[str, str], str] = {
 _BUILTIN_TYPES = frozenset(
     "str bytes bytearray dict list set frozenset tuple int float complex bool object type".split()
 )
+
+# attributes every object or class has, and the built-in values they hold
+_DUNDER_VALUES = {
+    "__dict__": "builtin:dict",  # a dict, or a read-only mapping on a class
+    "__name__": "builtin:str",
+    "__qualname__": "builtin:str",
+    "__module__": "builtin:str",
+    "__bases__": "builtin:tuple",
+    "__mro__": "builtin:tuple",
+    "__slots__": "builtin:tuple",
+}
 
 _EXTERNAL_RESULTS = {
     "ext:re.compile": "ext:re.Pattern",

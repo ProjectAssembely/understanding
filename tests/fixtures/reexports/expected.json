@@ -89,10 +89,6 @@
   ],
   "unresolved": [
     [
-      "kit.store:Store.snapshot",
-      "self.__dict__.copy()"
-    ],
-    [
       "kit.store:Store.merge",
       "other.keys()"
     ],

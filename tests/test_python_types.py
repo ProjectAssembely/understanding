@@ -452,3 +452,19 @@ def test_argparse_groups_and_subcommands_are_typed():
     assert got["both.add_argument"] == "ext:argparse._MutuallyExclusiveGroup.add_argument"
     assert got["sub.add_parser"] == "ext:argparse._SubParsersAction.add_parser"
     assert got["run.add_argument"] == "ext:argparse.ArgumentParser.add_argument"
+
+
+def test_dunder_attributes_hold_builtin_values():
+    got = calls(
+        (
+            "m.py",
+            """
+            def flags(cls):
+                for base in cls.__bases__:
+                    base.__dict__.get("x")
+                cls.__name__.lower()
+            """,
+        )
+    )
+    assert got["base.__dict__.get"] == "builtin"
+    assert got["cls.__name__.lower"] == "builtin"
