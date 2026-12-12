@@ -1,0 +1,20 @@
+{"path": "src/cattrs/converters.py", "line": 555, "col": 12, "call": "self._structure_func.register_func_list", "expected": "cattrs.dispatch:MultiStrategyDispatch.register_func_list", "checked": true}
+{"path": "src/cattrs/converters.py", "line": 685, "col": 12, "call": "res.append", "expected": "builtin", "checked": true}
+{"path": "src/cattrs/converters.py", "line": 734, "col": 17, "call": "self._get_dis_func", "expected": "cattrs.converters:BaseConverter._get_dis_func", "checked": true}
+{"path": "src/cattrs/converters.py", "line": 1259, "col": 8, "call": "self.register_structure_hook_factory", "expected": "cattrs.converters:Converter.register_structure_hook_factory", "checked": true}
+{"path": "src/cattrs/converters.py", "line": 1427, "col": 8, "call": "self._unstructure_func.register_cls_list", "expected": "cattrs.dispatch:MultiStrategyDispatch.register_cls_list", "checked": true}
+{"path": "src/cattrs/enums.py", "line": 36, "col": 24, "call": "type", "expected": "unknown", "checked": true}
+{"path": "src/cattrs/gen/__init__.py", "line": 521, "col": 24, "call": "lines.append", "expected": "builtin", "checked": true}
+{"path": "src/cattrs/gen/__init__.py", "line": 601, "col": 26, "call": "find_structure_handler", "expected": "cattrs.gen._shared:find_structure_handler", "checked": true}
+{"path": "src/cattrs/gen/__init__.py", "line": 659, "col": 62, "call": "is_annotated", "expected": "cattrs._compat:is_annotated", "checked": true}
+{"path": "src/cattrs/gen/_consts.py", "line": 19, "col": 21, "call": "local", "expected": "ext:threading.local", "checked": true}
+{"path": "src/cattrs/gen/typeddicts.py", "line": 357, "col": 37, "call": "is_bare", "expected": "cattrs._compat:is_bare", "checked": true}
+{"path": "src/cattrs/gen/typeddicts.py", "line": 609, "col": 16, "call": "required_keys.add", "expected": "builtin", "checked": true}
+{"path": "src/cattrs/preconf/bson.py", "line": 98, "col": 4, "call": "converter.register_structure_hook", "expected": "cattrs.converters:BaseConverter.register_structure_hook", "checked": true}
+{"path": "src/cattrs/preconf/msgpack.py", "line": 59, "col": 27, "call": "datetime.fromtimestamp(v, timezone.utc).date", "expected": "ext:datetime.datetime.date", "checked": true}
+{"path": "src/cattrs/preconf/msgpack.py", "line": 72, "col": 10, "call": "kwargs.get", "expected": "builtin", "checked": true}
+{"path": "src/cattrs/preconf/msgspec.py", "line": 106, "col": 4, "call": "converter.register_structure_hook", "expected": "cattrs.converters:BaseConverter.register_structure_hook", "checked": true}
+{"path": "src/cattrs/preconf/tomlkit.py", "line": 22, "col": 4, "call": "TypeVar", "expected": "ext:typing.TypeVar", "checked": true}
+{"path": "src/cattrs/preconf/tomllib.py", "line": 86, "col": 4, "call": "converter.register_structure_hook", "expected": "cattrs.converters:BaseConverter.register_structure_hook", "checked": true}
+{"path": "src/cattrs/preconf/tomllib.py", "line": 87, "col": 57, "call": "date.fromisoformat", "expected": "ext:datetime.date.fromisoformat", "checked": true}
+{"path": "src/cattrs/sentinels.py", "line": 62, "col": 11, "call": "is_union_type", "expected": "cattrs._compat:is_union_type", "checked": true}

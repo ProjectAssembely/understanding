@@ -147,7 +147,7 @@ def main() -> None:
     ap.add_argument("--draft", type=int, default=0)
     ap.add_argument("--only", default="")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--suite", choices=("python", "js", "fresh"), default="python")
+    ap.add_argument("--suite", choices=("python", "js", "fresh", "fresh2"), default="python")
     ap.add_argument("--blind", action="store_true", help="draft without the analyzer's answers")
     ap.add_argument(
         "--show-test",
@@ -156,7 +156,7 @@ def main() -> None:
     )
     args = ap.parse_args()
     global SUITE
-    SUITE = {"js": ROOT / "js", "fresh": ROOT / "fresh"}.get(args.suite, ROOT)
+    SUITE = ROOT / args.suite if args.suite != "python" else ROOT
     repos = json.loads((SUITE / "repos.json").read_text())
     results = {}
     for repo in repos:
