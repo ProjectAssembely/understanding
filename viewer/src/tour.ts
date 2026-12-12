@@ -370,3 +370,11 @@ export function buildTour(index: Index, map: CityMap): Stop[] {
   stops.push({ role: "recap", chapter: "Recap", title: repo, text: recap.join("\n\n"), at: "home" });
   return stops;
 }
+
+/** A short memory of the tour so far, for the AI: what each stop has already told the reader. */
+export function storySoFar(stops: Stop[], at: number): string {
+  return stops
+    .slice(0, at + 1)
+    .map((s, i) => `${i + 1}. ${s.chapter} — ${s.title}: ${s.text.replace(/\s+/g, " ")}`)
+    .join("\n");
+}
