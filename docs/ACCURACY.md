@@ -3,6 +3,39 @@
 Each entry records a hand audit of the Python adapter's output on a real repo. Results are
 from random samples, so they are estimates, not proofs.
 
+## 2026-12-12 (later): third fresh held-out set, and the second set's gaps
+
+The second set's mistakes had been read, so a third held-out set was made before any change:
+`benchmark/fresh3` (jsonschema, lark, arrow; drawn with a new seed from ten popular
+libraries in no earlier list; 60 call sites labelled blind). Only its totals are read.
+
+Fixed, using only the second set's known misses (now dev):
+
+- `isinstance(x, C)` gives `x` the type `C` inside the branch, and after a guard such as
+  `if not isinstance(x, C): return` for the rest of the block (PR 123).
+- `argparse` groups and subcommand parsers are typed (PR 124).
+- `__dict__`, `__name__`, `__bases__` and the like are built-in values (PR 125).
+- A mixin's `self.meth()` that only its partner class defines is that method, when every class
+  using the mixin agrees; `isinstance(x, (A, B))` on the repo's own classes gives their nearest
+  shared base (PR 126).
+
+One six-repo label (httpie `target_dict.add` inside `isinstance(target_dict, BaseMultiDict)`)
+was `unknown` and is now `ext:multidict.MultiDict.add` under the narrowing rule.
+
+| Set | Before | After |
+| --- | --- | --- |
+| **fresh3 (held out, totals only)** | 95.9% / 87.0% (47 of 54) | **96.0% / 88.9%** (48 of 54) |
+| fresh2 (dev now) | 100% / 87.5% | 100% / 95.8% (46 of 48) |
+| fresh (dev) | 100% / 98.6% | 100% / 98.6% |
+| six-repo benchmark | 100% / 95.5% | 100% / 96.8% |
+
+The held-out gain is one call: the new repos mostly use other patterns. fresh3 also has the
+first wrong answers in a while (2 of 50 named calls); they are not read yet, so the set
+stays usable for the next round of fixes. Still missed on the second set: `.append` on a
+list of tuples indexed twice, and a method on a name assigned a `Converter` in one branch
+and an attribute checked by `isinstance` in the other. Analysis time on lark: 2.49 s before,
+2.62 s after.
+
 ## 2026-12-12: second fresh held-out set, and the last known gaps
 
 The first fresh set's test split was read for the previous report, so it became dev, and a

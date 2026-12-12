@@ -61,13 +61,15 @@ samples are small, so each number comes with a 95% range.
 | Popular repos flagged (60 new repos) | 5 of 60 (8.3%), of which 2 are plain false alarms | 4% to 18% |
 | Second fresh set (sqlparse, cattrs, attrs), before the 2026-12-12 fixes: named correctly / could be named and were | 41 of 41 (100%) and 41 of 48 (85.4%) | 91% to 100%, 73% to 93% |
 | Same set, after the fixes (read once) | 42 of 42 (100%) and 42 of 48 (87.5%) | 92% to 100%, 75% to 94% |
+| Third fresh set (jsonschema, lark, arrow), after the later 2026-12-12 fixes (totals only) | 48 of 50 (96.0%) and 48 of 54 (88.9%) | 87% to 99%, 78% to 95% |
 
 The six calls the second set still misses are all ones a reader can name but this analyzer
 can't yet: an `argparse` argument group's `add_argument`, a mixin calling a method only its
 partner class has, a method on `isinstance(x, (A, B))` that A and B share, `.append` on a
 list of tuples indexed twice, `.get` on a class's `__dict__`, and a variable whose type is
 fixed by an `isinstance` test above it. None of them names a wrong target; they are left
-unnamed. That set has now been read, so the next honest check needs a third fresh set.
+unnamed. Four of those six are fixed now (see `ACCURACY.md`); the third fresh set measures
+the result on code that was never read.
 
 ## The gaps, with real examples
 
