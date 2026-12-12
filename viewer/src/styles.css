@@ -913,13 +913,14 @@ body.dragging-win, body.dragging-win * { cursor: grabbing !important; user-selec
 .caution .tri { fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
 .caution .bang { fill: none; stroke: currentColor; stroke-width: 3.6; stroke-linecap: round; }
 .caution .dot { fill: currentColor; }
-.caution .caution-n { font: 700 11px "Nunito Variable", Nunito, system-ui, sans-serif; opacity: 0.85; }
+/* the count: a small round badge tucked on the sign's top right corner, same size on or off */
+.caution .caution-n { position: absolute; top: 1px; right: -5px; box-sizing: border-box; min-width: 15px; height: 15px; padding: 0 3.5px; border-radius: 8px; display: grid; place-items: center; font: 700 9.5px/1 "Nunito Variable", Nunito, system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #fff; background: rgb(40 34 30 / 0.62); box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.85); }
 .caution:hover { color: #fff; }
 .caution.on { color: #e0443a; filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.35)); }
 .caution.on .tri { fill: #e0443a; stroke: #e0443a; }
 .caution.on .bang { stroke: #fff; }
 .caution.on .dot { fill: #fff; }
-.caution.on .caution-n { color: #fff; background: #b8302a; border-radius: 8px; padding: 0 5px; opacity: 1; }
+.caution.on .caution-n { background: #b8302a; }
 /* Imports / Libraries / Run in the group signs' face */
 .layers .layer { font-family: var(--font-deco); font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; font-size: 14px; }
 /* Explain, thinner still: a slim strip with the word engraved in it */
