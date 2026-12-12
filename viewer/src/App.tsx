@@ -487,8 +487,8 @@ export function App({ analysis }: { analysis: Analysis }) {
               )}
             </div>
             {isLive && (
-              <button className="tray-btn" onClick={() => setStartOpen(true)} title="Map another repository, or change the model that writes explanations">
-                Start
+              <button className="tray-btn" onClick={() => setStartOpen(true)} title="Load another repository to map, or change the model that writes explanations">
+                Load
               </button>
             )}
             <button className={`tray-btn${trayOpen ? " on" : ""}`} onClick={() => setTrayOpen(!trayOpen)} title="Things saved for later, and the work list for an agent. Pick a place and press Save to add one.">
