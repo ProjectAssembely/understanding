@@ -165,7 +165,7 @@ understanding explain analysis.json --provider ollama
 
 **Keeping the cost down**
 
-- Functions and classes go to `claude-haiku-5-5`. Modules, the whole system and "More context" go to `claude-sonnet-5-5`. `--model` picks one model for everything.
+- Functions, classes, modules, line notes and "More context" go to `claude-haiku-5-5`. Only the whole-repo explanation and the reader's own questions go to `claude-sonnet-5-5`, with thinking kept short. `--model` picks one model for everything.
 - Answers are kept by a fingerprint of the code in `analysis.explain-cache.json`. After a `git pull` and a new analysis, only changed code is explained again.
 - Simple code (getters, one-line wrappers, empty functions, short tests) gets an answer from the analyzer with no model call. `--no-shortcuts`, or **Ask the AI** on the card, sends it to the model anyway.
 - **Usage caps.** By default a run stops at 100 requests or 400,000 tokens, and a day at 300 requests or 1,200,000 tokens. Change them with `--max-requests`, `--max-tokens`, `--daily-requests` and `--daily-tokens`; `0` turns a cap off. Cached answers and word meanings are free, and the page shows what has been used.

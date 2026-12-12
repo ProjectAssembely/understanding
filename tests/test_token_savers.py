@@ -68,23 +68,30 @@ def test_force_asks_the_model_about_simple_code():
     assert out["model"] == "fake" and len(fake.calls) == 1
 
 
-def test_wider_views_use_the_deeper_model():
+def test_only_the_whole_repo_and_questions_use_the_deeper_model():
     msgs = FakeMessages(_claude_reply(json.dumps({"summary": "s"})))
     client = SimpleNamespace(messages=msgs, beta=SimpleNamespace(messages=msgs))
     p = ex.ClaudeProvider(ex.DEFAULT_MODEL, client=client, deep_model=ex.DEEP_MODEL)
     p.complete("s", "o", "p", ex.SCHEMAS["function"], "function")
     assert msgs.kwargs["model"] == "claude-haiku-5-5"
     assert "fallbacks" not in msgs.kwargs
-    for level in ("module", "system", "deep"):
+    assert msgs.kwargs["output_config"]["effort"] == "low"
+    for level in ("module", "more"):
+        p.complete("s", "o", "p", ex.SCHEMAS["module"], level)
+        assert msgs.kwargs["model"] == "claude-haiku-5-5"
+    for level in ("system", "question"):
         p.complete("s", "o", "p", ex.SCHEMAS["module"], level)
         assert msgs.kwargs["model"] == "claude-sonnet-5-5"
         assert msgs.kwargs["fallbacks"] == "default"
+    assert msgs.kwargs["output_config"]["effort"] == "low"  # questions think briefly
+    p.complete("s", "o", "p", ex.SCHEMAS["module"], "system")
+    assert msgs.kwargs["output_config"]["effort"] == "medium"
 
 
-def test_more_context_uses_the_deeper_model():
+def test_more_context_uses_the_everyday_model():
     data, fake = fresh(), FakeProvider()
     ex.explain_more(data, fake, "todo.cli:main")
-    assert fake.calls[-1][3] == "deep"
+    assert fake.calls[-1][3] == "more"
 
 
 def test_helper_cache_survives_a_reanalysis(tmp_path):
