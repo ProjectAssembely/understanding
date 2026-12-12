@@ -181,6 +181,7 @@ understanding serve analysis.json --provider hybrid
 - `--summarize` with `--provider claude` sends each large layer (10 or more requests) as one Message Batch, which costs half as much. Batches usually finish within minutes and at most 24 hours; `--no-batch` sends requests one at a time instead. `--model` picks one model for everything.
 - Answers are kept by a fingerprint of the code in `analysis.explain-cache.json`. After a `git pull` and a new analysis, only changed code is explained again.
 - Simple code (getters, one-line wrappers, empty functions, short tests) gets an answer from the analyzer with no model call. `--no-shortcuts`, or **Ask the AI** on the card, sends it to the model anyway.
+- **What leaves your machine.** Before any request goes to a model, secrets in the code (API keys, tokens, passwords, private keys, credentials in URLs) are replaced with `[secret removed]`, hidden and direction-changing characters are shown as their code points (for example `<U+202E>`), and anything in the code that imitates the prompt's data tags is defanged, so repository text can't pose as instructions (`src/understanding/guard.py`).
 - **Usage caps.** By default a run stops at 100 requests or 400,000 tokens, and a day at 300 requests or 1,200,000 tokens. Change them with `--max-requests`, `--max-tokens`, `--daily-requests` and `--daily-tokens`; `0` turns a cap off. Cached answers and word meanings are free, and the page shows what has been used.
 
 ## Roadmap
