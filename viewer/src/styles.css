@@ -769,6 +769,11 @@ html[data-theme="light"] .stage > .nav-open:hover, html[data-theme="light"] .lay
 .tour-text { max-height: 30vh; overflow-y: auto; margin: 6px 0 10px; }
 .tour-text p { margin: 0 0 8px; font-size: 14.5px; line-height: 1.5; }
 .tour-text p:last-child { margin-bottom: 0; }
+.tour-talk { max-height: 24vh; overflow-y: auto; margin: 0 0 6px; padding: 8px 10px 2px; border-radius: 10px; background: rgb(120 95 60 / 0.07); }
+[data-theme="dark"] .tour-talk { background: rgb(255 255 255 / 0.05); }
+.tour-talk .you { font-weight: 600; font-size: 13.5px; margin: 0 0 3px; }
+.tour-talk .you .where { font-weight: 400; font-size: 11.5px; opacity: 0.6; margin-right: 6px; }
+.tour-talk .turn.earlier { opacity: 0.75; }
 .tour-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .tour-dots { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
 .tour-dots span { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.22; }

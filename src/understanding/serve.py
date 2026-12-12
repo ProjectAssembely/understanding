@@ -9,6 +9,7 @@ the analysis, so asking again is free.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
@@ -187,14 +188,22 @@ class Helper:
         whole = self.facts.digest(repo) if repo else "-"
         at = self.facts.digest(nid) if nid else ""
         # "calm": answers written before the tone rule are not reused
+        story = ex.clean_story(req.get("story"))
+        history = ex.clean_history(req.get("history"))
         key = f"question|calm|{whole}|{at}|{_question_key(q)}{per}"
+        if story or history:
+            # a question asked inside a tour depends on what came before it
+            seen = json.dumps([story, history], sort_keys=True).encode()
+            key += f"|ctx:{hashlib.sha256(seen).hexdigest()[:16]}"
         if key in self.cache:
             return {"result": self.cache[key], "cached": True}
         if self.provider is None:
             raise NeedKey()
         provider = Budgeted(self.provider, self.budget)
         try:
-            result = ex.answer_question(self.data, provider, q, nid or None, hints, audience)
+            result = ex.answer_question(
+                self.data, provider, q, nid or None, hints, audience, story, history
+            )
         except ex.StopExplaining:
             if self.kind == "claude":
                 self.provider = None
