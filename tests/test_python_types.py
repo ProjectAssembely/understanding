@@ -468,3 +468,46 @@ def test_dunder_attributes_hold_builtin_values():
     )
     assert got["base.__dict__.get"] == "builtin"
     assert got["cls.__name__.lower"] == "builtin"
+
+
+def test_mixin_calls_its_partner_class_and_shared_bases():
+    got = calls(
+        (
+            "m.py",
+            """
+            class NameMixin:
+                def name(self):
+                    return self.first_item()
+            class TokenList:
+                def first_item(self): ...
+            class Identifier(NameMixin, TokenList): ...
+            class Function(NameMixin, TokenList): ...
+            def names(tokens):
+                for t in tokens:
+                    if isinstance(t, (Identifier, Function)):
+                        t.name()
+            """,
+        )
+    )
+    assert got["self.first_item"] == "m:TokenList.first_item"
+    assert got["t.name"] == "m:NameMixin.name"
+
+
+def test_mixin_partner_left_unknown_when_partners_differ():
+    got = calls(
+        (
+            "m.py",
+            """
+            class Mixin:
+                def run(self):
+                    return self.step()
+            class A:
+                def step(self): ...
+            class B:
+                def step(self): ...
+            class One(Mixin, A): ...
+            class Two(Mixin, B): ...
+            """,
+        )
+    )
+    assert got["self.step"] is None

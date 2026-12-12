@@ -109,6 +109,7 @@ class _Project:
         self.result = ParseResult()
         self.modules: dict[str, ModuleInfo] = {}
         self.classes: dict[str, ClassInfo] = {}
+        self._children: dict[str, list[str]] | None = None  # class -> classes built on it
         self.nodes: dict[str, Node] = {}
         self.edges: dict[tuple[str, str, EdgeKind], Edge] = {}
         # function id -> (module, return annotation, enclosing class id)
@@ -471,6 +472,68 @@ class _Project:
             return self.add_external(f"{external_base[4:]}.{name}")
         return None
 
+    def base_ids(self, class_id: str) -> list[str]:
+        """The repo's own classes ``class_id`` names as its direct bases."""
+        cls = self.classes.get(class_id)
+        if cls is None:
+            return []
+        mod = self.modules[cls.module]
+        out = []
+        for base in cls.bases:
+            target = _NameResolver(self, mod, {}).resolve(_unsubscript(base))
+            if target and target[0] in self.classes:
+                out.append(target[0])
+        return out
+
+    def ancestors(self, class_id: str) -> list[str]:
+        """``class_id`` and the repo's own classes above it, nearest first."""
+        out: list[str] = []
+        todo = [class_id]
+        while todo:
+            c = todo.pop(0)
+            if c not in out:
+                out.append(c)
+                todo += self.base_ids(c)
+        return out
+
+    def descendants(self, class_id: str) -> list[str]:
+        if self._children is None:
+            self._children = {}
+            for c in self.classes:
+                for b in self.base_ids(c):
+                    self._children.setdefault(b, []).append(c)
+        out: list[str] = []
+        todo = list(self._children.get(class_id, []))
+        while todo:
+            c = todo.pop(0)
+            if c not in out:
+                out.append(c)
+                todo += self._children.get(c, [])
+        return out
+
+    def partner_method(self, class_id: str, name: str) -> str | None:
+        """A mixin calling ``self.name`` that it doesn't define itself: the method its partner
+        class provides, when every class that uses the mixin gets the same one."""
+        cls = self.classes.get(class_id)
+        if cls is None or not all(_plain_base(b) for b in cls.bases):
+            return None
+        found = {
+            self.find_method(d, name, allow_external=False) for d in self.descendants(class_id)
+        }
+        if len(found) == 1 and None not in found:
+            return found.pop()
+        return None
+
+    def common_base(self, class_ids: list[str]) -> str | None:
+        """The nearest of the repo's classes that every class in ``class_ids`` derives from."""
+        if not class_ids:
+            return None
+        others = [set(self.ancestors(c)) for c in class_ids[1:]]
+        for c in self.ancestors(class_ids[0]):
+            if all(c in o for o in others):
+                return c
+        return None
+
     def only_own_bases(self, class_id: str, seen: frozenset = frozenset()) -> bool:
         """Every base class, all the way up, is defined in this repo (or is ``object``)."""
         cls = self.classes.get(class_id)
@@ -739,6 +802,8 @@ class _NameResolver:
                     and self.proj.only_own_bases(self.cls.id)
                 ):
                     return "builtin", Confidence.LIKELY  # object's own, e.g. self.__new__(C)
+                if m is None and called and held is None:
+                    m = self.proj.partner_method(self.cls.id, attr)  # a mixin's partner class
                 return (m, Confidence.LIKELY) if m else None
         # self.x.meth where self.x has a known type
         if (
@@ -1509,6 +1574,10 @@ class _Scoped(ast.NodeVisitor):
         r = self.resolver()
         if isinstance(kind, ast.Tuple):
             t = r._union(list(kind.elts), 0)
+            if t is None:  # classes of the repo's own: the nearest base they share
+                ids = [r.annotation_type(e) for e in kind.elts]
+                if all(i in self.proj.classes for i in ids):
+                    t = self.proj.common_base([i for i in ids if i])
         else:
             t = r.annotation_type(kind)
         if not t or t.startswith("type:"):
