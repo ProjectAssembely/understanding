@@ -428,3 +428,27 @@ def test_isinstance_guard_narrows_what_follows():
     proj.run()
     walks = [(line, t) for _, line, _, e, t in proj.call_log if e == "node.walk"]
     assert walks == [(7, "m:Tree.walk"), (11, None)]  # only an early exit narrows what follows
+
+
+def test_argparse_groups_and_subcommands_are_typed():
+    got = calls(
+        (
+            "m.py",
+            """
+            import argparse
+            def build():
+                parser = argparse.ArgumentParser()
+                group = parser.add_argument_group("Formatting")
+                group.add_argument("-x")
+                both = group.add_mutually_exclusive_group()
+                both.add_argument("-y")
+                sub = parser.add_subparsers()
+                run = sub.add_parser("run")
+                run.add_argument("--fast")
+            """,
+        )
+    )
+    assert got["group.add_argument"] == "ext:argparse._ArgumentGroup.add_argument"
+    assert got["both.add_argument"] == "ext:argparse._MutuallyExclusiveGroup.add_argument"
+    assert got["sub.add_parser"] == "ext:argparse._SubParsersAction.add_parser"
+    assert got["run.add_argument"] == "ext:argparse.ArgumentParser.add_argument"
