@@ -17,7 +17,7 @@ import { CELL, callPath, simplify, type City, type CityMap, type Pt, type Road }
 import type { Index } from "./model";
 import type { GEdge } from "./types";
 import { THEMES, type Shape, type ThemeName } from "./theme";
-import { SWIPE, isSwipe, progressOf, settles, zoneOf } from "./swipe";
+import { SWIPE, isSwipe, zoneOf } from "./swipe";
 
 export type Selection =
   | { kind: "node"; id: string }
@@ -1694,8 +1694,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     };
 
     // ---- camera flights ------------------------------------------------------------------------
-    // held: a swipe in progress moves it by hand; soft: eases out only, so it follows the finger at once
-    type Flight = { from: THREE.Vector3; to: THREE.Vector3; camFrom: THREE.Vector3; camTo: THREE.Vector3; t: number; secs: number; held?: boolean; soft?: boolean };
+    type Flight = { from: THREE.Vector3; to: THREE.Vector3; camFrom: THREE.Vector3; camTo: THREE.Vector3; t: number; secs: number };
     let flight: Flight | null = null;
     // (on the globe the target stays at the centre and only the direction changes)
     const flyTo = (to: string) => {
@@ -1810,7 +1809,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const driftMonitor = (now: number) => {
       const dt = Math.min(0.1, lastDrift ? (now - lastDrift) / 1000 : 0);
       lastDrift = now;
-      const settle = monitorMode;
+      // locked square and still while you face it, fly to it, or press to swipe
+      const settle = monitorMode || press !== null || performance.now() < quietUntil;
       const toward = Math.atan2(camera.position.x - monAt.x, camera.position.z - monAt.z);
       const turn = settle ? 0 : Math.max(-0.5, Math.min(0.5, toward));
       // leaning back a little toward a camera above it, so from the board it reads as a screen
@@ -1889,8 +1889,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     };
 
     // ---- swiping between the board and the monitor ----------------------------------------------
-    // Up from the sky above the board (or from the monitor itself), down from below the monitor
-    // once facing it. The camera follows the drag, then glides the rest of the way or eases back.
+    // Up from the sky above the board (or from the monitor itself); down from anywhere once facing it.
     const toScreen = (v: THREE.Vector3) => {
       const q = v.clone().project(camera);
       return { x: ((q.x + 1) / 2) * el.clientWidth + el.offsetLeft, y: ((1 - q.y) / 2) * el.clientHeight + el.offsetTop };
@@ -1904,97 +1903,82 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const mon = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
       return zoneOf(x, y, { atMonitor, boardTop: top, monitor: mon });
     };
-    let press: { dir: "up" | "down"; x: number; y: number; id: number; moving: boolean; back?: Flight; last: { y: number; t: number }; speed: number } | null = null;
+    // A swipe is a signal, not a handle: once a drag is clearly up (or down) by a little way,
+    // the camera makes one calm, predictable glide there on its own and the rest of the drag is
+    // ignored. The camera never follows the hand, so you can't lose your place halfway.
+    let press: { dir: "up" | "down"; x: number; y: number; id: number } | null = null;
+    /** No new swipe until this time: the glide's run, plus a moment for a scroll's coasting. */
+    let quietUntil = 0;
+    const look = (dir: "up" | "down") => {
+      if (dir === "up") {
+        if (atMonitor) return;
+        api.current?.lookUp();
+      } else api.current?.lookDown();
+      quietUntil = performance.now() + 2000 + SWIPE.rest;
+      // a drag that began on the screen's text shouldn't leave it half selected
+      window.getSelection()?.removeAllRanges();
+      onLookRef.current?.(atMonitor);
+    };
     const onPress = (e: PointerEvent) => {
       press = null;
-      if (sphere || !onLookRef.current || e.button !== 0 || !e.isPrimary || (flight && !flight.held)) return;
+      if (sphere || !onLookRef.current || e.button !== 0 || !e.isPrimary || flight || performance.now() < quietUntil) return;
       const t = e.target as HTMLElement | null;
-      if (!t?.closest(".scene") || !stage) return;
+      // the monitor's own screen counts too (it lies over the scene), but not its controls
+      if (!t?.closest(".scene, .monitor-screen") || t.closest("button, input, select, textarea, a, [contenteditable]") || !stage) return;
       const r = stage.getBoundingClientRect();
       const dir = swipeZone(e.clientX - r.left, e.clientY - r.top);
-      if (dir) press = { dir, x: e.clientX, y: e.clientY, id: e.pointerId, moving: false, last: { y: e.clientY, t: performance.now() }, speed: 0 };
+      if (!dir) return;
+      press = { dir, x: e.clientX, y: e.clientY, id: e.pointerId };
+      // a press meant for swiping doesn't also turn the board under it
+      controls.enabled = false;
+    };
+    const release = () => {
+      press = null;
+      if (!monitorMode) controls.enabled = true;
     };
     const onDrag = (e: PointerEvent) => {
       if (!press || e.pointerId !== press.id) return;
-      const now = performance.now();
-      const dtm = Math.max(1, now - press.last.t);
-      press.speed = press.speed * 0.5 + ((e.clientY - press.last.y) / dtm) * 0.5;
-      press.last = { y: e.clientY, t: now };
       const dx = e.clientX - press.x;
       const dy = e.clientY - press.y;
-      if (!press.moving) {
-        if (!isSwipe(press.dir, dx, dy)) {
-          // only a clearly sideways drag gives up (and just turns the view); a wobbly start or a
-          // little movement the wrong way first doesn't
-          if (Math.abs(dx) > SWIPE.intent * 5 && Math.abs(dx) > Math.abs(dy) * 1.5) press = null;
-          return;
-        }
-        press.moving = true;
-        press.back = beginSwipe(press.dir);
-      }
-      if (flight?.held) flight.t = progressOf(press.dir, dy, el.clientHeight);
+      if (isSwipe(press.dir, dx, dy, el.clientHeight)) {
+        const dir = press.dir;
+        release();
+        look(dir);
+      } else if (Math.abs(dx) > SWIPE.intent * 5 && Math.abs(dx) > Math.abs(dy) * 1.5) release();
     };
-    /** Start a swipe that follows the hand; returns where to ease back to if it is let go early. */
-    function beginSwipe(dir: "up" | "down"): Flight {
-      const back = { from: controls.target.clone(), to: controls.target.clone(), camFrom: camera.position.clone(), camTo: camera.position.clone(), t: 0, secs: 0.45 };
-      controls.enabled = false;
-      monitorMode = true;
-      if (stage) delete stage.dataset.mon;
-      if (dir === "up") flight = arc(monAt, new THREE.Vector3(0, 0, 1), monitorDist());
-      else flyTo("home");
-      if (flight) Object.assign(flight, { held: true, soft: true, secs: 1.6 });
-      return back;
-    }
-    /** Let go of a swipe: glide the rest of the way, or ease back to where it began. */
-    function endSwipe(dir: "up" | "down", done: boolean, back: Flight) {
-      if (!flight?.held) return;
-      if (done) {
-        flight.held = false;
-        flight.secs = Math.max(0.5, 1.6 * (1 - flight.t) + 0.3);
-        atMonitor = dir === "up";
-        onLookRef.current?.(atMonitor);
-        return;
-      }
-      back.from = controls.target.clone();
-      back.camFrom = camera.position.clone();
-      back.soft = true;
-      flight = back;
-    }
-    // A mouse wheel or two-finger scroll over the sky does the same: scroll up over the sky to
-    // glide up to the monitor, scroll down below the monitor to glide back. Over the board itself
-    // the wheel still zooms.
-    let wheel: { dir: "up" | "down"; sum: number; back: Flight; timer: number } | null = null;
+    // A mouse wheel or two-finger scroll does the same: scroll up over the sky to glide up to the
+    // monitor, scroll down while facing it to glide back. Over the board the wheel still zooms.
+    let wheel: { dir: "up" | "down"; sum: number; at: number } | null = null;
     const onWheel = (e: WheelEvent) => {
       if (sphere || !onLookRef.current || !stage) return;
       const t = e.target as HTMLElement | null;
       if (!t?.closest(".scene")) return;
+      const now = performance.now();
+      // while gliding, and while a scroll coasts on after it, the wheel does nothing at all
+      if (flight || now < quietUntil) {
+        if (monitorMode || now < quietUntil) (e.preventDefault(), e.stopPropagation());
+        return;
+      }
       const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * el.clientHeight : e.deltaY;
-      if (!wheel) {
-        if (flight || press) return;
-        const r = stage.getBoundingClientRect();
-        const dir = swipeZone(e.clientX - r.left, e.clientY - r.top);
-        if (!dir || (dir === "up" ? px >= 0 : px <= 0)) return;
-        wheel = { dir, sum: 0, back: beginSwipe(dir), timer: 0 };
+      const r = stage.getBoundingClientRect();
+      const dir = swipeZone(e.clientX - r.left, e.clientY - r.top);
+      if (!dir || (dir === "up" ? px >= 0 : px <= 0)) {
+        wheel = null;
+        if (atMonitor) (e.preventDefault(), e.stopPropagation());
+        return;
       }
       e.preventDefault();
       e.stopPropagation();
-      const w = wheel;
-      // scrolling up reads like dragging up; any scroll back the other way counts against it
-      w.sum += w.dir === "up" ? -px : px;
-      if (flight?.held) flight.t = progressOf(w.dir, w.dir === "up" ? -w.sum : w.sum, el.clientHeight);
-      clearTimeout(w.timer);
-      w.timer = window.setTimeout(() => {
+      if (!wheel || wheel.dir !== dir || now - wheel.at > 700) wheel = { dir, sum: 0, at: now };
+      wheel.sum += Math.abs(px);
+      wheel.at = now;
+      if (wheel.sum >= SWIPE.wheel) {
         wheel = null;
-        endSwipe(w.dir, (flight?.t ?? 0) >= SWIPE.commit, w.back);
-      }, 160);
+        look(dir);
+      }
     };
-
     const onLetGo = (e: PointerEvent) => {
-      if (!press || e.pointerId !== press.id) return;
-      const p = press;
-      press = null;
-      if (!p.moving || !flight?.held) return;
-      endSwipe(p.dir, e.type === "pointerup" && settles(p.dir, flight.t, p.speed), p.back!);
+      if (press && e.pointerId === press.id) release();
     };
     stage?.addEventListener("pointerdown", onPress, true);
     stage?.addEventListener("wheel", onWheel, { capture: true, passive: false });
@@ -2181,10 +2165,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (flight) {
-        if (!flight.held) flight.t = Math.min(1, flight.t + dt / flight.secs);
+        flight.t = Math.min(1, flight.t + dt / flight.secs);
         const t = flight.t;
-        // ease in and out; a swiped glide eases out only, so it moves with the finger at once
-        const k = flight.soft ? 1 - (1 - t) ** 3 : t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+        // ease in and out
+        const k = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
         controls.target.lerpVectors(flight.from, flight.to, k);
         // move the camera's offset from the target along an arc (direction and distance
         // separately), so it glides over the city instead of cutting through it
