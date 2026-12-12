@@ -10,6 +10,7 @@ import { answerLocally, isQuestion } from "./question";
 import { AnswerView, askQuestion, type Answer } from "./Ask";
 import { isLive, NeedKey } from "./live";
 import { loadTray, saveTray, type TrayItem } from "./tray";
+import { openingLines } from "./opening";
 import { addVisited, loadVisited, saveVisited } from "./visited";
 import { Details, SystemTree, TreeSearch } from "./Details";
 import { buildIndex, search } from "./model";
@@ -34,6 +35,8 @@ const save = (k: string, v: string) => {
 /** First nap after 10 s idle; once it has napped and been woken, it naps again after 3 s idle. */
 export const FIRST_NAP_MS = 10_000;
 export const NEXT_NAP_MS = 3_000;
+/** How long the opening summary stays before it fades. */
+export const OPENING_MS = 9_000;
 
 /**
  * A toolbar that gets out of the way. It stays awake while the pointer is on it or something in
@@ -180,6 +183,17 @@ export function App({ analysis }: { analysis: Analysis }) {
   };
   const startTour = () => tourGo(0, buildTour(index, map));
   const pin = useMemo(() => startPlace(index, map), [index, map]);
+
+  // the opening summary: three sentences on load, then it fades out (or at the first click)
+  const opening = useMemo(() => openingLines(index, map, pin), [index]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [openingOn, setOpeningOn] = useState(true);
+  useEffect(() => {
+    const t = window.setTimeout(() => setOpeningOn(false), OPENING_MS);
+    return () => window.clearTimeout(t);
+  }, []);
+  useEffect(() => {
+    if (selection) setOpeningOn(false);
+  }, [selection]);
 
   // wake the toolbar when the pointer comes near the top edge of the map
   const onStageMove = (e: React.PointerEvent<HTMLElement>) => {
@@ -387,6 +401,11 @@ export function App({ analysis }: { analysis: Analysis }) {
             <TrayPanel index={index} items={tray} onChange={setTray} onGo={(s) => select(s)} onClose={() => setTrayOpen(false)} />
           </div>
         )}
+        <div className={`opening${openingOn ? "" : " gone"}`} role="status" aria-hidden={!openingOn} onPointerDown={() => setOpeningOn(false)}>
+          {opening.map((l, i) => (
+            <p key={i}>{l}</p>
+          ))}
+        </div>
         {tourAt !== null && tour.length > 0 && <TourCard index={index} stops={tour} at={tourAt} onAt={(i) => tourGo(i)} onClose={() => setTourAt(null)} onGo={(id) => select({ kind: "node", id }, true)} />}
         {peek && <MiniMap index={index} id={peek.id} x={peek.x} y={peek.y} theme={theme} />}
         <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} showTrace={showTrace} traceStep={traceStep} onTraceStep={setTraceStep} tray={tray} onTrayAdd={(t) => setTray([...tray, t])} onTour={startTour} />
