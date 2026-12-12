@@ -946,3 +946,6 @@ body.dragging-win, body.dragging-win * { cursor: grabbing !important; user-selec
 .results.asked { background: rgb(250 246 238 / 0.97); color: #2b241c; border-radius: 10px; }
 [data-theme="dark"] .results.asked { background: rgb(28 32 40 / 0.96); color: #e6e9ef; }
 .results.asked .answer p { white-space: normal; font-family: Nunito, system-ui, sans-serif; }
+
+/* the Analyzed and Explained cards have no coloured edge (person's ask) */
+.summary, .explained { border-left: 0; }
