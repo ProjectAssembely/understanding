@@ -173,16 +173,33 @@ export function App({ analysis }: { analysis: Analysis }) {
         const left = btn ? btn.right - base + 10 : 14;
         layers.style.left = `${left}px`;
         stage.style.setProperty("--top-left", `${left + layers.offsetWidth + 12}px`);
+        // the top bar must fit between the panels: squeeze the search box first, then the
+        // spacing, then the type, one step at a time until nothing spills over
+        const bar = stage.querySelector<HTMLElement>(".toolbar");
+        if (bar) {
+          let fit = 0;
+          bar.classList.add("fitting"); // no width animations while measuring
+          bar.dataset.fit = "0";
+          while (fit < 4 && bar.scrollWidth > bar.clientWidth + 1) bar.dataset.fit = String(++fit);
+          void bar.offsetWidth;
+          bar.classList.remove("fitting");
+        }
       });
     };
     const ro = new ResizeObserver(place);
     ro.observe(layers);
     ro.observe(stage);
     if (navBtn.current) ro.observe(navBtn.current);
+    const bar = stage.querySelector<HTMLElement>(".toolbar");
+    if (bar) ro.observe(bar);
     place();
+    // the bar's width changes once its fonts arrive (some load only when first used)
+    document.fonts?.ready.then(place);
+    const late = [400, 1500].map((ms) => window.setTimeout(place, ms));
     return () => {
       ro.disconnect();
       cancelAnimationFrame(frame);
+      late.forEach((t) => window.clearTimeout(t));
     };
   }, [navOpen]);
 
