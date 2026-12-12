@@ -1131,3 +1131,13 @@ html[data-theme="light"] .sound-slider { background: rgb(255 255 255 / 0.7); bor
 .sound-slider input { width: 110px; margin: 0; accent-color: #8fd0ff; cursor: pointer; }
 html[data-theme="light"] .sound-slider input { accent-color: #5b7f9e; }
 .sound-slider.off input { opacity: 0.5; }
+
+/* scrollbars: only a slim silver bar, no track and no arrows, in every panel and both modes */
+::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-thumb { background: linear-gradient(90deg, #e3e6ea, #b9bec5); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: linear-gradient(90deg, #eef0f3, #c6cbd1); }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: #c3c8ce transparent; }
+}
