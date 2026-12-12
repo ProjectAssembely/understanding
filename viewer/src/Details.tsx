@@ -45,8 +45,8 @@ function RepoOverview({ index, map, onGo, onDistrict, onTour }: { index: Index; 
   return (
     <section className="overview">
       {onTour && (
-        <button className="save-btn tour-start" onClick={onTour} title="A walk through the repo: what it is, its main parts, then how it runs (arrow keys step, Esc ends)">
-          Take the tour
+        <button className="explain-btn tour-start" onClick={onTour} title="A walk through the repo: what it is, its main parts, then how it runs (arrow keys step, Esc ends)">
+          <span className="engraved">Take the tour</span>
         </button>
       )}
       {ov.purpose.length > 0 && (
