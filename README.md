@@ -110,6 +110,12 @@ understanding record analysis.json --sandbox --image my-app-deps:latest -- -m my
 
 A container is a strong fence, not a perfect one. For code you think is malicious, run the whole thing inside a disposable VM. Recording only works for Python so far. To record a web route, record the server and send it requests.
 
+### The sky monitor: run it and watch it on the board
+
+High above the board hangs a monitor, joined to it by a cable. With the live map (`understanding serve`), press **Look up** and the camera glides up to face it. Pick where the program starts, press **Run**, and use it there: what it prints shows on the screen and whatever you type goes to its input. Press **Look down** to glide back: each call lights the building it ran in as it happens, and when a step runs code the scanner flagged, that building and every caller back to where the run began turn red, so you can see which of your actions reached it and through which code.
+
+The program runs in a throwaway Podman or Docker container: no network, the repository read-only, no privileges, capped memory and time. Without one installed, the monitor won't run anything. `serve --trust-runs` runs directly on your computer instead, only for code you trust. Python entry points only for now, and since the sandbox has no network, a repository whose dependencies aren't installed in the image stops at its imports.
+
 ### A first look and a guided tour
 
 With nothing selected, the side panel says what the repo is for (from its manifest and README), lists its main parts and suggests where to start reading: the entry points, the module everything leans on, and the main classes. **Take the tour** walks you through it one stop at a time: what it is, each main part, then how it runs, following the calls from where it starts. The map flies to each stop. Use the arrow keys to step and Esc to stop.

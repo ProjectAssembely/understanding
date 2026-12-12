@@ -5,6 +5,7 @@ import { CityScene, type Selection } from "./CityScene";
 import { MiniMap } from "./MiniMap";
 import { TrayPanel } from "./Tray";
 import { Start } from "./Start";
+import { MonitorScreen, useLiveRun } from "./Monitor";
 import { TourCard } from "./Tour";
 import { Radio } from "./Radio";
 import { Ambient } from "./ambient";
@@ -108,6 +109,7 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [tray, setTrayItems] = useState<TrayItem[]>(() => loadTray(analysis.repo));
   const [trayOpen, setTrayOpen] = useState(false);
   const [startOpen, setStartOpen] = useState(false);
+  const [atMonitor, setAtMonitor] = useState(false);
   // the radio: Spotify's player for the reader's playlist, at the foot of the map
   const [radioOn, setRadioOn] = useState(() => saved("understanding.radio", "off") === "on");
   const [musicPlaying, setMusicPlaying] = useState(false);
@@ -260,6 +262,12 @@ export function App({ analysis }: { analysis: Analysis }) {
     // the globe always has room for the outside libraries: greyed out until switched on
     return buildCityMap(index, { edgeKinds: kinds, showExternal: showExternal || shape === "sphere", wide: shape === "sphere", hideTests: less, keep: showFindings ? flaggedModules : undefined });
   }, [index, showExternal, showImports, shape, less, showFindings, flaggedModules]);
+  // the sky monitor: a run of the repo in the sandbox, traced live on the board
+  const liveRun = useLiveRun(index, map);
+  useEffect(() => {
+    if (shape !== "flat") setAtMonitor(false);
+  }, [shape]);
+  const monitorScreen = useMemo(() => ({ lines: liveRun.lines, status: liveRun.status }), [liveRun.lines, liveRun.status]);
 
   // a question in the search bar: matched on the map at once, from the analysis alone; the
   // AI is asked only when the reader presses Ask
@@ -353,7 +361,16 @@ export function App({ analysis }: { analysis: Analysis }) {
           startPin={pin}
           onStartPin={startTour}
           insets={{ left: navOpen ? navW : 0, right: detW }}
+          atMonitor={atMonitor}
+          screen={monitorScreen}
+          live={liveRun.trace}
         />
+        {atMonitor && <MonitorScreen run={liveRun} onDown={() => setAtMonitor(false)} />}
+        {isLive && shape === "flat" && !atMonitor && (
+          <button className={`look look-up${awake ? "" : " quiet"}`} onClick={() => setAtMonitor(true)} title="Look up at the sky monitor: run the repository in a sandbox and watch each step on the board">
+            <span aria-hidden>⌃</span> Look up
+          </button>
+        )}
         <aside className={`nav${navOpen ? "" : " closed"}`} aria-hidden={!navOpen}>
           <div className="nav-head">
             <span>System</span>

@@ -6,6 +6,7 @@ import { type Category, FINDING_COLOR, flaggedPlaces, markers } from "./findings
 const FLAG_SIGN: Record<Category, string> = { malicious: "#c62828", bug: "#c46a0a", logic: "#9a7800" };
 import { impactView } from "./impact";
 import { traceView } from "./trace";
+import type { LiveTrace } from "./monitor";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
@@ -55,6 +56,12 @@ interface Props {
   onStartPin?: () => void;
   /** Width of the panels over the left and right edges, so the view centres between them. */
   insets: { left: number; right: number };
+  /** The sky monitor: true glides the camera up to face it, false back down to the board. */
+  atMonitor?: boolean;
+  /** What the monitor's screen shows, seen from the board: the run's last lines. */
+  screen?: { lines: string[]; status: string };
+  /** The live run on the board: places in call order (each lights briefly), and the red chains. */
+  live?: LiveTrace | null;
 }
 
 // heights of the flat layers, low to high; the depth buffer is logarithmic so these small
@@ -604,7 +611,7 @@ interface Lab {
   sign: boolean;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin, marked = [], visited = [] }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin, marked = [], visited = [], atMonitor = false, screen = undefined, live = null }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
@@ -615,6 +622,11 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     setTraceStep: (i: number | null) => void;
     fly: (to: string) => void;
     resize: () => void;
+    lookUp: () => void;
+    lookDown: () => void;
+    setMonitor: (lines: string[], status: string) => void;
+    liveHit: (place: string) => void;
+    setLiveRed: (places: Set<string>) => void;
   } | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
@@ -637,6 +649,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   stepRef.current = traceStep;
   const insetsRef = useRef(insets);
   insetsRef.current = insets;
+  const atMonitorRef = useRef(atMonitor);
+  atMonitorRef.current = atMonitor;
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
 
   useEffect(() => {
     const el = box.current!;
@@ -1738,6 +1754,91 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const to = new THREE.Vector3(p.x, 0, p.z);
       flight = arc(to, offset.clone().normalize(), offset.length());
     };
+    // ---- the sky monitor: a screen above the far edge of the board, joined to it by a cable ------
+    // Looking up glides the camera to face it; the program running in the sandbox shows on it.
+    // Looking down glides back to the board, where each call lights the place it ran in.
+    const monW = span * 0.5;
+    const monH = monW * 0.62;
+    const monAt = new THREE.Vector3(cx, span * 1.3 + monH / 2, 0);
+    const screenCanvas = document.createElement("canvas");
+    screenCanvas.width = 1024;
+    screenCanvas.height = 636;
+    const screenTex = new THREE.CanvasTexture(screenCanvas);
+    screenTex.colorSpace = THREE.SRGBColorSpace;
+    const monitor = new THREE.Group();
+    const frameMat = new THREE.MeshStandardMaterial({ color: theme === "dark" ? "#2a3240" : "#3a4048", roughness: 0.6, metalness: 0.3 });
+    const frameBox = new THREE.Mesh(new THREE.BoxGeometry(monW * 1.04, monH * 1.06, span * 0.012), frameMat);
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(monW, monH), new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }));
+    screen.position.z = span * 0.0062;
+    monitor.add(frameBox, screen);
+    monitor.position.copy(monAt);
+    const cable = new THREE.Mesh(
+      new THREE.CylinderGeometry(span * 0.0025, span * 0.0025, monAt.y - monH * 0.53, 8),
+      new THREE.MeshStandardMaterial({ color: theme === "dark" ? "#4a5566" : "#5b6470", roughness: 0.8 }),
+    );
+    cable.position.set(cx, (monAt.y - monH * 0.53) / 2, monAt.z);
+    if (!sphere) scene.add(monitor, cable);
+    const drawScreen = (lines: string[], status: string) => {
+      const g = screenCanvas.getContext("2d");
+      if (!g) return;
+      g.fillStyle = "#0b1220";
+      g.fillRect(0, 0, screenCanvas.width, screenCanvas.height);
+      g.fillStyle = "#1a2638";
+      g.fillRect(0, 0, screenCanvas.width, 44);
+      g.font = "600 22px ui-monospace, Menlo, monospace";
+      g.fillStyle = "#9fb3c8";
+      g.fillText(status, 18, 30);
+      g.font = "20px ui-monospace, Menlo, monospace";
+      g.fillStyle = "#cfe8d4";
+      const rows = lines.slice(-22);
+      rows.forEach((l, i) => g.fillText(l.slice(0, 90), 18, 76 + i * 25));
+      screenTex.needsUpdate = true;
+    };
+    drawScreen(screenRef.current?.lines ?? [], screenRef.current?.status ?? "Look up to run the repository in a sandbox");
+    /** True from looking up until the camera is back over the board. */
+    let atMonitor = false;
+    let monitorMode = false;
+    const monitorDist = () => {
+      const vf = THREE.MathUtils.degToRad(camera.fov) / 2;
+      const hf = Math.atan(Math.tan(vf) * camera.aspect);
+      return Math.max(monW / 0.64 / 2 / Math.tan(hf), monH / 0.66 / 2 / Math.tan(vf));
+    };
+    const stage = el.parentElement;
+    const placeOverlay = () => {
+      if (!stage) return;
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      const a = monAt.clone().add(new THREE.Vector3(-monW / 2, monH / 2, screen.position.z)).project(camera);
+      const b = monAt.clone().add(new THREE.Vector3(monW / 2, -monH / 2, screen.position.z)).project(camera);
+      stage.style.setProperty("--mon-x", `${((a.x + 1) / 2) * w + el.offsetLeft}px`);
+      stage.style.setProperty("--mon-y", `${((1 - a.y) / 2) * h + el.offsetTop}px`);
+      stage.style.setProperty("--mon-w", `${((b.x - a.x) / 2) * w}px`);
+      stage.style.setProperty("--mon-h", `${((a.y - b.y) / 2) * h}px`);
+    };
+    // the live trace: each call lights its place, fading over about a second; places on a
+    // chain that reached flagged code stay red
+    const LIVE = new THREE.Color(theme === "dark" ? "#7f9cff" : "#4f6bd8");
+    const RED = new THREE.Color("#ff3b3b");
+    const liveLit = new Map<string, number>();
+    let liveRed = new Set<string>();
+    const partsOf = (place: string) => {
+      const city = map.cityById.get(place);
+      if (city) return city.buildings.flatMap((b) => buildingParts.get(b.id) ?? []);
+      return buildingParts.get(place) ?? [];
+    };
+    const showLive = (now: number) => {
+      for (const [place, t] of liveLit) {
+        const k = Math.exp(-(now - t) / 900);
+        if (liveRed.has(place)) continue;
+        for (const { mat } of buildingParts.get(place) ?? []) {
+          if (k < 0.03) mat.emissive.setRGB(0, 0, 0);
+          else mat.emissive.copy(LIVE).multiplyScalar(0.9 * k);
+        }
+        if (k < 0.03) liveLit.delete(place);
+      }
+      for (const place of liveRed) for (const { mat } of partsOf(place)) mat.emissive.copy(RED).multiplyScalar(0.75);
+    };
+
     api.current = {
       setSelection,
       setImpact: (on: boolean) => {
@@ -1764,7 +1865,31 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       },
       fly: flyTo,
       resize: () => resize(),
+      lookUp: () => {
+        if (sphere) return;
+        monitorMode = true;
+        controls.enabled = false;
+        flight = arc(monAt, new THREE.Vector3(0, 0, 1), monitorDist());
+        flight.secs = 1.6;
+        atMonitor = true;
+      },
+      lookDown: () => {
+        if (!monitorMode) return;
+        atMonitor = false;
+        flyTo("home");
+        if (flight) flight.secs = 1.6;
+      },
+      setMonitor: drawScreen,
+      liveHit: (place: string) => {
+        liveLit.set(place, performance.now());
+      },
+      setLiveRed: (places: Set<string>) => {
+        for (const p of liveRed) if (!places.has(p)) for (const { mat } of partsOf(p)) mat.emissive.setRGB(0, 0, 0);
+        liveRed = places;
+      },
     };
+    // rebuilt while facing the monitor (a new look or shape): face it again
+    if (atMonitorRef.current) api.current.lookUp();
 
     // ---- picking and hover -----------------------------------------------------------------------
     const ray = new THREE.Raycaster();
@@ -2046,7 +2171,17 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           }
         }
       }
-      controls.update();
+      if (monitorMode) {
+        // facing the monitor the board's tilt limits would pull the camera back down, so the
+        // camera is aimed here instead of by the controls
+        camera.lookAt(controls.target);
+        if (atMonitor && !flight) placeOverlay();
+        if (!atMonitor && !flight) {
+          monitorMode = false;
+          controls.enabled = true;
+        }
+      } else controls.update();
+      if (liveLit.size || liveRed.size) showLive(now);
       renderer.render(scene, camera);
       layoutLabels();
     };
@@ -2097,6 +2232,26 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   useEffect(() => {
     api.current?.setTraceStep(traceStep);
   }, [traceStep]);
+  useEffect(() => {
+    if (atMonitor) api.current?.lookUp();
+    else api.current?.lookDown();
+  }, [atMonitor]);
+  useEffect(() => {
+    if (screen) api.current?.setMonitor(screen.lines, screen.status);
+  }, [screen]);
+  const liveSeen = useRef(0);
+  useEffect(() => {
+    if (!live) {
+      liveSeen.current = 0;
+      api.current?.setLiveRed(new Set());
+      return;
+    }
+    // light the places that just ran (the last few, if many arrived at once)
+    const fresh = live.hits.slice(Math.max(liveSeen.current, live.hits.length - 24));
+    liveSeen.current = live.hits.length;
+    for (const p of fresh) api.current?.liveHit(p);
+    api.current?.setLiveRed(live.red);
+  }, [live]);
 
   useEffect(() => {
     api.current?.resize();

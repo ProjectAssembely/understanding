@@ -100,3 +100,45 @@ export function ask(a: Ask) {
   }
   return p;
 }
+
+// ---- the sky monitor: run the repo in a sandbox and follow it live ---------------------------
+export interface RunEntry {
+  choice: string;
+  node: string;
+  kind: string;
+  detail: string;
+}
+export interface RunInfo {
+  entries: RunEntry[];
+  sandbox: boolean;
+  trusted: boolean;
+  has_files: boolean;
+  running: boolean;
+}
+/** One call as it streams in: where it ran (`node`, named on the map) and who called it. */
+export interface LiveCall {
+  c: number;
+  node: string | null;
+  name: string;
+  file: string;
+  parent: number | null;
+  t: number;
+  args?: string;
+}
+export interface LiveEnd {
+  e: number;
+  dt: number;
+  error?: string;
+}
+export interface RunEvents {
+  running: boolean;
+  outcome: string | null;
+  output: string[];
+  calls: LiveCall[];
+  ends: LiveEnd[];
+}
+export const runInfo = () => call<RunInfo>("/api/run");
+export const runStart = (entry: string, args: string) => call<{ started: boolean; command: string[]; sandbox: boolean }>("/api/run/start", { entry, args });
+export const runEvents = (out: number, calls: number, ends: number) => call<RunEvents>(`/api/run/events?out=${out}&calls=${calls}&ends=${ends}`);
+export const runInput = (text: string) => call<{ sent: boolean }>("/api/run/input", { text });
+export const runStop = () => call<{ stopped: boolean }>("/api/run/stop", {});
