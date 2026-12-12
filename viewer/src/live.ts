@@ -14,7 +14,7 @@ export interface Usage {
 
 export interface Status {
   connected: boolean;
-  provider: "claude" | "ollama" | "claude-code";
+  provider: "claude" | "ollama" | "claude-code" | "hybrid";
   model: string | null;
   usage?: Usage;
 }
@@ -47,6 +47,29 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const status = () => call<Status>("/api/status");
+
+/** One way to explain code, as the start screen lists it. */
+export interface Choice {
+  id: "claude" | "claude-code" | "hybrid" | "ollama";
+  name: string;
+  detail: string;
+  available: boolean;
+  recommended?: boolean;
+  needs_key?: boolean;
+  /** Local models Ollama already has, for the local choices. */
+  models?: string[];
+}
+export interface Options {
+  current: { provider: Choice["id"]; connected: boolean };
+  has_analysis: boolean;
+  choices: Choice[];
+}
+export const options = () => call<Options>("/api/options");
+/** Connect a model: one of the choices, optionally a model name of the reader's own and an API key. */
+export const chooseModel = (provider: Choice["id"], model?: string, key?: string) =>
+  call<Status>("/api/model", { provider, model: model || undefined, key: key || undefined });
+/** Map a repository: owner/name, a GitHub link, or a folder on this computer. Read, never run. */
+export const openRepo = (repo: string) => call<{ repo: string; path: string }>("/api/open", { repo });
 export const sendKey = (key: string) => call<Status>("/api/key", { key });
 
 /** The reader level, for the AI: each level gets its own answer, cached on its own. */

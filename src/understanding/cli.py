@@ -66,7 +66,11 @@ def build_parser() -> argparse.ArgumentParser:
         "serve",
         help="Open the map with live explanations (a helper on 127.0.0.1 holds your key).",
     )
-    srv.add_argument("analysis", nargs="?", default="analysis.json")
+    srv.add_argument(
+        "analysis",
+        nargs="?",
+        help="an analysis.json to show; leave it out to open on the start screen",
+    )
     srv.add_argument("--port", type=int, default=8765)
     srv.add_argument("--provider", choices=PROVIDERS, default="claude")
     srv.add_argument("--model")
@@ -321,12 +325,14 @@ def _serve(args: argparse.Namespace) -> int:
     from understanding import explain as ex
     from understanding.serve import Helper, serve
 
-    src = Path(args.analysis)
-    try:
-        data = json.loads(src.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        print(f"error: cannot read {src}: {e}", file=sys.stderr)
-        return 1
+    src: Path | None = Path(args.analysis) if args.analysis else None
+    data = None
+    if src is not None:
+        try:
+            data = json.loads(src.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            print(f"error: cannot read {src}: {e}", file=sys.stderr)
+            return 1
     try:
         budget = _budget(args)
         helper = Helper(data, src, args.provider, args.model, args.ollama_host, budget=budget)
@@ -338,7 +344,10 @@ def _serve(args: argparse.Namespace) -> int:
         print(f"error: cannot listen on 127.0.0.1:{args.port}: {e}", file=sys.stderr)
         return 1
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
-    print(f"  map with live explanations: {url}")
+    if data is None:
+        print(f"  start screen: {url} (pick a model and a repository to map)")
+    else:
+        print(f"  map with live explanations: {url}")
     if args.provider == "hybrid":
         print("  functions and line notes run free on this machine (Ollama); Claude does the rest")
     if args.provider in ("claude", "hybrid") and not helper.provider:
