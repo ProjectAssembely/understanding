@@ -175,3 +175,14 @@ def test_big_layers_go_as_half_price_batches(monkeypatch):
     assert counts["failed"] == 0 and counts["written"] >= n_fn
     assert len(batches.sent[0]) == n_fn  # the function layer went as one batch
     assert all("fallbacks" not in r["params"] for b in batches.sent for r in b)
+
+
+def test_hybrid_sends_everyday_pieces_to_the_local_model():
+    local, cloud = FakeProvider(), FakeProvider()
+    h = ex.HybridProvider(local, cloud)
+    for level in ("function", "class"):
+        h.complete("s", "o", "p", ex.SCHEMAS[level], level)
+    for level in ("module", "system", "more", "question"):
+        h.complete("s", "o", "p", ex.SCHEMAS["module"], level)
+    assert [c[3] for c in local.calls] == ["function", "class"]
+    assert [c[3] for c in cloud.calls] == ["module", "system", "more", "question"]
