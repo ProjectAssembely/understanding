@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildCityMap } from "./city";
+import { seriousFindings } from "./findings";
 import { CityScene, type Selection } from "./CityScene";
 import { MiniMap } from "./MiniMap";
 import { TrayPanel } from "./Tray";
@@ -91,8 +92,10 @@ export function App({ analysis }: { analysis: Analysis }) {
   const index = useMemo(() => buildIndex(analysis), [analysis]);
   const [showExternal, setShowExternal] = useState(false);
   // findings show by default when anything above "low" was flagged
-  const findingCount = analysis.findings?.length ?? 0;
-  const [showFindings, setShowFindings] = useState(() => (analysis.findings ?? []).some((f) => f.severity !== "low"));
+  // only findings that matter count: low-severity hits and hits in tests or docs are notes
+  const serious = useMemo(() => seriousFindings(index), [index]);
+  const findingCount = serious.length;
+  const [showFindings, setShowFindings] = useState(() => findingCount > 0);
   const [showImports, setShowImports] = useState(false);
   // a saved change impact shows as soon as the map opens
   const changedCount = analysis.impact?.changed.length ?? 0;
@@ -246,13 +249,13 @@ export function App({ analysis }: { analysis: Analysis }) {
   // with Findings on, test files that have findings stay on the map in the Less view
   const flaggedModules = useMemo(() => {
     const out = new Set<string>();
-    for (const f of analysis.findings ?? []) {
+    for (const f of serious) {
       let n = f.node ? index.byId.get(f.node) : undefined;
       while (n && n.kind !== "module") n = n.parent ? index.byId.get(n.parent) : undefined;
       if (n) out.add(n.id);
     }
     return out;
-  }, [analysis, index]);
+  }, [serious, index]);
   const map = useMemo(() => {
     const kinds = new Set<EdgeKind>(["calls"]);
     if (showImports) kinds.add("imports");

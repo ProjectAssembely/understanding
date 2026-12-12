@@ -1,5 +1,5 @@
 // Where the analyzer's findings sit on the map, and which belong to a selected part.
-import type { CityMap } from "./city";
+import { isTestModule, type CityMap } from "./city";
 import { ancestors, type Index } from "./model";
 import type { Finding, Severity } from "./types";
 
@@ -12,6 +12,26 @@ const LOGIC_RULES = new Set(["BUG-ASSERT-TUPLE", "BUG-IS-LITERAL", "BUG-DUPLICAT
 export function categoryOf(f: Finding): Category {
   if (f.kind === "security") return "malicious";
   return LOGIC_RULES.has(f.rule_id) ? "logic" : "bug";
+}
+/** Where a finding was read from: its evidence, or the file of the code it sits on. */
+function pathOf(index: Index, f: Finding): string {
+  return f.evidence[0]?.path ?? (f.node ? index.byId.get(f.node)?.path ?? "" : "");
+}
+/** Is the finding in code that never ships: tests, docs or examples? Rule fixtures in tests
+ *  hold the very patterns the rules look for, so hits there are notes, not alarms. */
+export function inSideCode(index: Index, f: Finding): boolean {
+  const path = pathOf(index, f).replace(/\\/g, "/");
+  if (!path) return false;
+  return isTestModule({ id: "", path }) || /(^|\/)(docs?|examples?)\//.test(path);
+}
+/** A finding worth raising an alarm for: above "low", and in code that ships. Everything else
+ *  is a note: listed in the panel, but not counted, not called malicious, not lit on the map. */
+export function matters(index: Index, f: Finding): boolean {
+  return f.severity !== "low" && !inSideCode(index, f);
+}
+/** The findings that count, for the caution badge and the map. */
+export function seriousFindings(index: Index): Finding[] {
+  return (index.analysis.findings ?? []).filter((f) => matters(index, f));
 }
 export const CATEGORY_RANK: Record<Category, number> = { malicious: 3, bug: 2, logic: 1 };
 export const CATEGORY_NAME: Record<Category, string> = { malicious: "malicious", bug: "bug", logic: "logic error" };
@@ -40,7 +60,7 @@ export interface Marker {
 /** One marker per place and kind, at its most serious finding. */
 export function markers(index: Index, map: CityMap): Marker[] {
   const by = new Map<string, Marker>();
-  for (const f of index.analysis.findings ?? []) {
+  for (const f of seriousFindings(index)) {
     if (!f.node) continue;
     let place: { x: number; z: number; top: number; key: string; id: string } | null = null;
     const bid = map.buildingOf.get(f.node) ?? (map.buildingById.has(f.node) ? f.node : null);

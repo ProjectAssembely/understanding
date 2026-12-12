@@ -1051,3 +1051,8 @@ html[data-theme="light"] .radio {
 /* still too narrow: the bar takes a second row rather than spill under a panel */
 .toolbar[data-fit="4"] { flex-wrap: wrap; white-space: normal; row-gap: 4px; justify-content: center; }
 .toolbar.fitting, .toolbar.fitting * { transition: none !important; }
+
+/* findings that don't count (low, or in tests and docs): quiet notes, folded away */
+.findings .notes-toggle { display: block; margin-top: 6px; font-family: inherit; }
+.finding.note .f-icon { background: var(--hover); color: var(--muted); border-radius: 50%; font: italic 700 13px Georgia, serif; }
+.finding.note { opacity: 0.8; }
