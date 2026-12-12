@@ -111,3 +111,16 @@ def test_helper_cache_survives_a_reanalysis(tmp_path):
     assert h2.explain({"what": "node", "id": "todo.cli:main"})["cached"]
     assert h2.explain({"what": "more", "id": "todo.cli:main"})["cached"]
     assert len(fake.calls) == 2
+
+
+def test_short_code_gets_no_ai_line_notes():
+    data, fake = fresh(), FakeProvider()
+    f = ex.Facts(data)
+    short = next(
+        n["id"]
+        for n in data["nodes"]
+        if n["kind"] == "function" and (ex.body_lines(f, n["id"]) or 99) <= ex.SHORT_BODY
+    )
+    out = ex.explain_lines(data, fake, short)
+    assert out["model"] == ex.NO_AI and out["lines"] == [] and out["overview"]
+    assert fake.calls == []
