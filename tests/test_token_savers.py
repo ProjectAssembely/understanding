@@ -134,3 +134,44 @@ def test_function_requests_send_the_nearby_map_only():
     assert f.module_of(fn) in near and "Top-level parts" in near
     mod = f.module_of(fn)
     assert ex.repo_map(f, mod) == f"<repo_outline>\n{ex.outline(f)}\n</repo_outline>"
+
+
+class FakeBatches:
+    """messages.batches: ends after one poll, every request answered."""
+
+    def __init__(self):
+        self.sent = []
+        self.polls = 0
+
+    def create(self, requests):
+        self.sent.append(requests)
+        return SimpleNamespace(id="b1", processing_status="in_progress")
+
+    def retrieve(self, bid):
+        self.polls += 1
+        return SimpleNamespace(id=bid, processing_status="ended")
+
+    def results(self, bid):
+        for r in self.sent[-1]:
+            schema = r["params"]["output_config"]["format"]["schema"]
+            body = {k: "x" for k in schema.get("required", [])}
+            msg = _claude_reply(json.dumps(body))
+            yield SimpleNamespace(
+                custom_id=r["custom_id"], result=SimpleNamespace(type="succeeded", message=msg)
+            )
+
+
+def test_big_layers_go_as_half_price_batches(monkeypatch):
+    monkeypatch.setattr(ex.time, "sleep", lambda s: None)
+    data = fresh()
+    batches = FakeBatches()
+    msgs = FakeMessages(_claude_reply(json.dumps({"summary": "s"})))
+    msgs.batches = batches
+    client = SimpleNamespace(messages=msgs, beta=SimpleNamespace(messages=msgs))
+    p = ex.ClaudeProvider(ex.DEFAULT_MODEL, client=client, deep_model=ex.DEEP_MODEL)
+    layers = ex.plan(data)
+    n_fn = len(layers[0])
+    counts = ex.explain(data, p, layers=layers, shortcuts=False, batch_min=2)
+    assert counts["failed"] == 0 and counts["written"] >= n_fn
+    assert len(batches.sent[0]) == n_fn  # the function layer went as one batch
+    assert all("fallbacks" not in r["params"] for b in batches.sent for r in b)
