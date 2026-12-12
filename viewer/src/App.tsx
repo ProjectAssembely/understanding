@@ -7,6 +7,7 @@ import { TrayPanel } from "./Tray";
 import { Start } from "./Start";
 import { MonitorScreen, useLiveRun } from "./Monitor";
 import { TourCard } from "./Tour";
+import { watchSwipes } from "./swipe";
 import { Radio } from "./Radio";
 import { Ambient } from "./ambient";
 import { LEVELS, LevelContext, savedLevel, storeLevel, type Level } from "./level";
@@ -110,6 +111,7 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [trayOpen, setTrayOpen] = useState(false);
   const [startOpen, setStartOpen] = useState(false);
   const [atMonitor, setAtMonitor] = useState(false);
+  const stageRef = useRef<HTMLElement | null>(null);
   // the radio: Spotify's player for the reader's playlist, at the foot of the map
   const [radioOn, setRadioOn] = useState(() => saved("understanding.radio", "off") === "on");
   const [musicPlaying, setMusicPlaying] = useState(false);
@@ -267,6 +269,12 @@ export function App({ analysis }: { analysis: Analysis }) {
   useEffect(() => {
     if (shape !== "flat") setAtMonitor(false);
   }, [shape]);
+  // Look up and down with a quick vertical flick of the mouse, on the flat board only.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || !isLive || shape !== "flat") return;
+    return watchSwipes(el, (dir) => setAtMonitor(dir === "up"));
+  }, [shape]);
   const monitorScreen = useMemo(() => ({ lines: liveRun.lines, status: liveRun.status }), [liveRun.lines, liveRun.status]);
 
   // a question in the search bar: matched on the map at once, from the analysis alone; the
@@ -340,7 +348,7 @@ export function App({ analysis }: { analysis: Analysis }) {
   return (
     <LevelContext.Provider value={level}>
     <div className={`app level-${level}`}>
-      <main onPointerMove={onStageMove} style={{ ["--navw" as string]: `${navOpen ? navW : 0}px`, ["--navfull" as string]: `${navW}px`, ["--detw" as string]: `${detW}px` }}>
+      <main ref={stageRef} onPointerMove={onStageMove} style={{ ["--navw" as string]: `${navOpen ? navW : 0}px`, ["--navfull" as string]: `${navW}px`, ["--detw" as string]: `${detW}px` }}>
         <CityScene
           map={map}
           index={index}
@@ -365,11 +373,11 @@ export function App({ analysis }: { analysis: Analysis }) {
           screen={monitorScreen}
           live={liveRun.trace}
         />
-        {atMonitor && <MonitorScreen run={liveRun} onDown={() => setAtMonitor(false)} />}
+        {atMonitor && <MonitorScreen run={liveRun} />}
         {isLive && shape === "flat" && !atMonitor && (
-          <button className={`look look-up${awake ? "" : " quiet"}`} onClick={() => setAtMonitor(true)} title="Look up at the sky monitor: run the repository in a sandbox and watch each step on the board">
-            <span aria-hidden>⌃</span> Look up
-          </button>
+          <p className={`look look-up${awake ? "" : " quiet"}`} title="Flick the mouse up quickly to look up at the sky monitor: run the repository in a sandbox and watch each step on the board">
+            <span aria-hidden>⌃</span> Swipe up to the monitor
+          </p>
         )}
         <aside className={`nav${navOpen ? "" : " closed"}`} aria-hidden={!navOpen}>
           <div className="nav-head">

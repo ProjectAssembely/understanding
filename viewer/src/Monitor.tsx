@@ -103,7 +103,7 @@ export function useLiveRun(index: Index, map: CityMap) {
 export type LiveRunState = ReturnType<typeof useLiveRun>;
 
 /** The monitor's screen, laid over the 3D screen once the camera faces it. */
-export function MonitorScreen({ run, onDown }: { run: LiveRunState; onDown: () => void }) {
+export function MonitorScreen({ run }: { run: LiveRunState }) {
   const [entry, setEntry] = useState("");
   const [args, setArgs] = useState("");
   const [text, setText] = useState("");
@@ -163,9 +163,9 @@ export function MonitorScreen({ run, onDown }: { run: LiveRunState; onDown: () =
         </form>
         {run.err && <p className="mon-err">{run.err}</p>}
       </div>
-      <button className="look look-down" onClick={onDown} title="Look down at the board, where the run is traced">
-        <span aria-hidden>⌄</span> Look down
-      </button>
+      <p className="look look-down" title="Flick the mouse down quickly to look back at the board, where the run is traced">
+        <span aria-hidden>⌄</span> Swipe down to the board
+      </p>
     </>
   );
 }

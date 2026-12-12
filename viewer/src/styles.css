@@ -1092,12 +1092,11 @@ body > #root > .start:only-child, #root > .start:first-child { background: linea
 .start .start-repo > button:disabled, .start .start-own > button:disabled { opacity: 0.4; cursor: default; }
 
 /* the sky monitor: "Look up" at the top of the map, and the screen laid over the 3D monitor */
-.look { position: absolute; left: 50%; transform: translateX(-50%); z-index: 22; border: 0; background: none; color: rgb(255 255 255 / 0.9); font: 600 13px "Nunito Variable", Nunito, system-ui, sans-serif; letter-spacing: 0.04em; text-shadow: 0 1px 3px rgb(0 0 0 / 0.45); padding: 4px 10px; transition: opacity 1.2s ease; }
+.look { position: absolute; margin: 0; pointer-events: none; left: 50%; transform: translateX(-50%); z-index: 22; border: 0; background: none; color: rgb(255 255 255 / 0.9); font: 600 13px "Nunito Variable", Nunito, system-ui, sans-serif; letter-spacing: 0.04em; text-shadow: 0 1px 3px rgb(0 0 0 / 0.45); padding: 4px 10px; transition: opacity 1.2s ease; }
 .look span { display: inline-block; margin-right: 4px; }
 .look-up { top: 64px; }
 .look-up.quiet { opacity: 0.35; }
 .look-down { bottom: 22px; }
-.look:hover { color: #fff; }
 .monitor-screen { position: absolute; z-index: 21; left: var(--mon-x, 15%); top: var(--mon-y, 12%); width: var(--mon-w, 70%); height: var(--mon-h, 60%); display: flex; flex-direction: column; background: #0b1220; color: #cfe8d4; border-radius: 4px; overflow: hidden; font: 13.5px/1.45 ui-monospace, Menlo, Consolas, monospace; animation: mon-in 0.6s ease both; }
 @keyframes mon-in { from { opacity: 0; } to { opacity: 1; } }
 .mon-bar { display: flex; gap: 8px; align-items: center; padding: 8px 10px; background: #1a2638; }
