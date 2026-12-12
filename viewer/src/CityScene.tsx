@@ -1821,29 +1821,21 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       if (!g) return;
       g.fillStyle = "#0b1220";
       g.fillRect(0, 0, screenCanvas.width, screenCanvas.height);
-      g.fillStyle = "#1a2638";
-      g.fillRect(0, 0, screenCanvas.width, 44);
-      g.font = "600 22px ui-monospace, Menlo, monospace";
-      g.fillStyle = "#9fb3c8";
-      g.fillText(status, 18, 30);
-      g.font = "20px ui-monospace, Menlo, monospace";
-      g.fillStyle = "#cfe8d4";
+      // a plain dark screen until a run prints something: no words on it from the board
       const rows = lines.slice(-22);
-      rows.forEach((l, i) => g.fillText(l.slice(0, 90), 18, 76 + i * 25));
-      if (!rows.length) {
-        // seen small from the board: one large, calm invitation instead of tiny text
-        g.textAlign = "center";
-        g.font = '600 70px "Nunito Variable", Nunito, system-ui, sans-serif';
-        g.fillStyle = "#dfe8f2";
-        g.fillText("Run this repository", screenCanvas.width / 2, screenCanvas.height / 2);
-        g.font = '400 40px "Nunito Variable", Nunito, system-ui, sans-serif';
-        g.fillStyle = "#8fa3b8";
-        g.fillText("swipe up to watch it work", screenCanvas.width / 2, screenCanvas.height / 2 + 72);
-        g.textAlign = "left";
+      if (rows.length) {
+        g.fillStyle = "#1a2638";
+        g.fillRect(0, 0, screenCanvas.width, 44);
+        g.font = "600 22px ui-monospace, Menlo, monospace";
+        g.fillStyle = "#9fb3c8";
+        g.fillText(status, 18, 30);
+        g.font = "20px ui-monospace, Menlo, monospace";
+        g.fillStyle = "#cfe8d4";
+        rows.forEach((l, i) => g.fillText(l.slice(0, 90), 18, 76 + i * 25));
       }
       screenTex.needsUpdate = true;
     };
-    drawScreen(screenRef.current?.lines ?? [], screenRef.current?.status ?? "Look up to run the repository in a sandbox");
+    drawScreen(screenRef.current?.lines ?? [], screenRef.current?.status ?? "");
     /** True from looking up until the camera is back over the board. */
     let atMonitor = false;
     let monitorMode = false;
