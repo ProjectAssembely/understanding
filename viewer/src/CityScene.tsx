@@ -891,12 +891,13 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       globe.position.copy(centre);
       scene.add(globe);
     } else {
-      const board = plane(-20, -20, map.width + 40, map.depth + 40, Y.ground, new THREE.Color(T.ground));
+      // a narrow lip on the far side, so the sky (and the monitor floating there) shows above it
+      const board = plane(-20, -4, map.width + 40, map.depth + 24, Y.ground, new THREE.Color(T.ground));
       if (T.glassBoard) see(board, 0.35);
       if (T.station) {
         // just a little texture at night: a faint brushed-steel grain, about one tile per 12 units
         const grain = steelGrain();
-        grain.repeat.set((map.width + 40) / 12, (map.depth + 40) / 12);
+        grain.repeat.set((map.width + 40) / 12, (map.depth + 24) / 12);
         const bm = board.material as THREE.MeshBasicMaterial;
         bm.map = grain;
         bm.needsUpdate = true;
@@ -1762,12 +1763,12 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const to = new THREE.Vector3(p.x, 0, p.z);
       flight = arc(to, offset.clone().normalize(), offset.length());
     };
-    // ---- the sky monitor: a screen floating in the sky just behind the far edge of the board -----
+    // ---- the sky monitor: a big screen floating far out in the sky beyond the board ------------
     // Looking up glides the camera to face it; the program running in the sandbox shows on it.
     // Looking down glides back to the board, where each call lights the place it ran in.
-    const monW = span * 0.38;
+    const monW = span * 2;
     const monH = monW * 0.62;
-    const monAt = new THREE.Vector3(cx, span * 0.13, -span * 0.3);
+    const monAt = new THREE.Vector3(cx, -span * 1.1, cz - span * 3.5);
     const screenCanvas = document.createElement("canvas");
     screenCanvas.width = 1024;
     screenCanvas.height = 636;
