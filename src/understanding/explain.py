@@ -31,6 +31,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
+from understanding.guard import defang_tags
+
 # Haiku writes almost everything (functions, classes, modules, lines, words, "more context"):
 # modules read their parts' summaries, so they need no stronger model. Sonnet writes only the
 # whole-repo explanation (one per repo) and answers the reader's own questions.
@@ -483,7 +485,7 @@ def build_prompt(f: Facts, nid: str, done: dict[str, dict]) -> str:
     parts = [f"Explain this {n['kind']}: {f.label(nid)} (id {nid}).", _GUIDE[level or "function"]]
     parts.append(f"<facts>\n{f.facts(nid)}\n</facts>")
     if n.get("doc"):
-        parts.append(f"<docstring>\n{n['doc']}\n</docstring>")
+        parts.append(f"<docstring>\n{defang_tags(n['doc'])}\n</docstring>")
     kids = [k for k in f.children.get(nid, []) if k in done]
     if kids:
         summaries = "\n".join(
@@ -1046,7 +1048,7 @@ def line_prompt(f: Facts, nid: str, done: dict[str, dict]) -> str:
     if nid in done:
         parts.append(f"<parts>\nIts summary: {done[nid]['summary']}\n</parts>")
     if n.get("doc"):
-        parts.append(f"<docstring>\n{n['doc']}\n</docstring>")
+        parts.append(f"<docstring>\n{defang_tags(n['doc'])}\n</docstring>")
     parts.append(f"<code>\n{f.code(nid)}\n</code>")
     return "\n\n".join(parts)
 
@@ -1310,7 +1312,7 @@ def explain_more(data: dict, provider: Provider, nid: str, audience: str = "fami
     if nid in done:
         parts.append(f"<parts>\nAlready told the reader: {done[nid].get('summary', '')}\n</parts>")
     if n.get("doc"):
-        parts.append(f"<docstring>\n{n['doc']}\n</docstring>")
+        parts.append(f"<docstring>\n{defang_tags(n['doc'])}\n</docstring>")
     parts.append(f"<code>\n{f.code(nid)}\n</code>")
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
     prompt = for_reader("\n\n".join(parts), audience)

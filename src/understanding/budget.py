@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from understanding.explain import ExplainError, Provider, StopExplaining
+from understanding.guard import outgoing
 
 DEFAULTS = {"session_requests": 100, "session_tokens": 400_000}
 DEFAULTS |= {"daily_requests": 300, "daily_tokens": 1_200_000}
@@ -128,6 +129,8 @@ class Budgeted(Provider):
 
     def complete(self, system: str, cached: str, prompt: str, schema: dict, level: str) -> dict:
         self.budget.check()
+        # secrets masked, hidden characters shown, look-alike data tags defanged (guard.py)
+        cached, prompt = outgoing(cached), outgoing(prompt)
         try:
             out = self.inner.complete(system, cached, prompt, schema, level)
         except ExplainError:
@@ -142,6 +145,7 @@ class Budgeted(Provider):
 
     def complete_many(self, items: list[tuple]) -> list | None:
         self.budget.check()
+        items = [(it[0], outgoing(it[1]), outgoing(it[2]), *it[3:]) for it in items]
         got = self.inner.complete_many(items)
         if got is None:
             return None
