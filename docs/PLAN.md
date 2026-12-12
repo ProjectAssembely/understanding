@@ -99,6 +99,7 @@ Not scheduled. Ideas from the person to revisit once the milestones above are fu
 - **Neighbourhood mini-map.** Hovering over a class or function shows a small map of the parts around it and how it talks to them.
 - **Saved-for-later tray.** A side catalogue where the user saves things ("save that") while exploring: parts to fix, ideas to add, questions. Later the whole tray can be handed to an agent to work through, grouped and ordered so the work is done as efficiently as possible, with suggestions of what to fix or add.
 - **Branches as construction sites.** Show a branch's new or changed code as places under construction on the map, so you can see where work is happening before it merges.
+- **Sky monitor: watch the repo run, traced on the board (future, not scheduled).** A screen hangs in the sky above the board, linked to it. Looking up glides the camera to face the screen head on; looking down glides back to the board. The screen shows the repo running inside the VM sandbox (M9's sandbox, never on the user's own machine), and the user can use the program there. Each action they take is traced across the board as it happens, building by building. When a step trips a malicious-code or bug finding, the path lights red on the board, back to where it came from in the repository, so the user can reverse engineer behaviour visually: do something on screen, see exactly which code did it. Builds on watch-a-call recording, the sandbox launcher and findings mode; needs a sandbox machine the user sets up.
 
 ## Security rules for v1
 
