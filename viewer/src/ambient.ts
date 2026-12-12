@@ -1,9 +1,22 @@
-// Quiet background sound for when no music is playing, made live with the Web Audio API (no
-// recordings, so nothing to download and nothing to license): by day a stream with birds, at
-// night a slow jazz trio (soft electric piano, upright bass, brushes). Everything goes through
+// Quiet background sound for when no music is playing: by day two real field recordings (a small
+// brook and forest birds, CC0, inlined in the page), at night a slow jazz trio made live with the
+// Web Audio API (soft electric piano, upright bass, brushes). Everything goes through
 // one master gain kept very low, and the two moods cross-fade when the look changes.
 
+import BIRDS from "./assets/sounds/forest-birds.mp3?inline";
+import BROOK from "./assets/sounds/brook.mp3?inline";
+
 export type Mood = "day" | "night";
+
+/** Equal-power fade curves, so two passes of a recording overlap without a dip or a bump. */
+export function equalPower(rising: boolean, n = 64): Float32Array {
+  const c = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = i / (n - 1);
+    c[i] = rising ? Math.sin((x * Math.PI) / 2) : Math.cos((x * Math.PI) / 2);
+  }
+  return c;
+}
 
 /** The master level: gently audible, under thought rather than over it (about -30 dBFS). */
 export const LEVEL = 0.9;
@@ -124,15 +137,6 @@ export class Ambient {
     this.verb.connect(wet).connect(this.master);
   }
 
-  private loopNoise(): AudioBufferSourceNode {
-    const src = this.ctx!.createBufferSource();
-    src.buffer = this.noise;
-    src.loop = true;
-    src.loopStart = Math.random();
-    src.start();
-    return src;
-  }
-
   /** A slow wobble on an AudioParam, so nothing is perfectly steady. */
   private lfo(param: AudioParam, rate: number, depth: number): OscillatorNode {
     const ctx = this.ctx!;
@@ -145,111 +149,96 @@ export class Ambient {
     return o;
   }
 
-  // ---- day: a small stream, a breath of wind, and birds now and then -------------------------
+  // ---- day: a small brook and real birds in a forest -------------------------------------------
+  // Two field recordings (CC0, see assets/CREDITS.md), each looped with long equal-power
+  // crossfades so there is no seam; their lengths differ, so they rarely line up the same way.
   private day() {
     const ctx = this.ctx!;
     const out = ctx.createGain();
-    out.connect(this.master);
-    const stops: (() => void)[] = [];
-
-    // water: two bands of noise, gently moving, panned apart
-    for (const [lo, hi, gain, pan, rate] of [
-      [350, 900, 0.2, -0.4, 0.13],
-      [700, 1700, 0.1, 0.45, 0.21],
-    ] as const) {
-      const src = this.loopNoise();
-      const bp = ctx.createBiquadFilter();
-      bp.type = "bandpass";
-      bp.frequency.value = (lo + hi) / 2;
-      bp.Q.value = 1.4;
-      // soften the hiss so it reads as water, not static
-      const soft = ctx.createBiquadFilter();
-      soft.type = "lowpass";
-      soft.frequency.value = 2200;
-      const g = ctx.createGain();
-      g.gain.value = gain;
-      const p = ctx.createStereoPanner();
-      p.pan.value = pan;
-      src.connect(bp).connect(soft).connect(g).connect(p).connect(out);
-      const l1 = this.lfo(bp.frequency, rate, (hi - lo) / 3);
-      const l2 = this.lfo(g.gain, rate * 3.7, gain * 0.35);
-      stops.push(() => [src, l1, l2].forEach((s) => s.stop()));
-    }
-    // wind: very low, very slow
-    {
-      const src = this.loopNoise();
-      const lp = ctx.createBiquadFilter();
-      lp.type = "lowpass";
-      lp.frequency.value = 380;
-      const g = ctx.createGain();
-      g.gain.value = 0.12;
-      src.connect(lp).connect(g).connect(out);
-      const l = this.lfo(g.gain, 0.05, 0.08);
-      stops.push(() => [src, l].forEach((s) => s.stop()));
-    }
-    // birds: a few kinds of song, far apart in time and space
+    // the recordings sit a little under the trio: present, never in the way
+    const lift = ctx.createGain();
+    lift.gain.value = 0.75;
+    out.connect(lift).connect(this.master);
     let alive = true;
-    let next = ctx.currentTime + 1.5;
-    const tick = () => {
-      if (!alive) return;
-      while (next < ctx.currentTime + 2) {
-        this.bird(out, next);
-        next += 2.5 + Math.random() * 6;
-      }
+    const loops: (() => void)[] = [];
+    for (const [data, level, fade] of [
+      [BIRDS, 1.0, 4],
+      [BROOK, 0.6, 3],
+    ] as const) {
+      this.recording(data)
+        .then((buf) => {
+          if (!alive) return;
+          const g = ctx.createGain();
+          g.gain.value = level;
+          g.connect(out);
+          loops.push(this.crossLoop(buf, g, fade));
+        })
+        .catch(() => {
+          /* a browser that can't decode it stays quiet rather than break the map */
+        });
+    }
+    return {
+      out,
+      stop: () => {
+        alive = false;
+        loops.forEach((s) => s());
+        out.disconnect();
+      },
     };
-    const iv = window.setInterval(tick, 500);
-    tick();
-    stops.push(() => {
-      alive = false;
-      window.clearInterval(iv);
-      out.disconnect();
-    });
-    return { out, stop: () => stops.forEach((s) => s()) };
   }
 
-  private bird(out: AudioNode, at: number) {
-    const ctx = this.ctx!;
-    const kind = Math.floor(Math.random() * 3);
-    const pan = ctx.createStereoPanner();
-    pan.pan.value = Math.random() * 1.6 - 0.8;
-    const level = ctx.createGain();
-    level.gain.value = 0.22 + Math.random() * 0.14; // some are near, most are far
-    level.connect(pan).connect(out);
-    pan.connect(this.verb);
-    const base = 2600 + Math.random() * 1800;
-    const notes = kind === 0 ? 2 + Math.floor(Math.random() * 3) : kind === 1 ? 4 + Math.floor(Math.random() * 4) : 1;
-    let t = at;
-    for (let i = 0; i < notes; i++) {
-      const o = ctx.createOscillator();
-      o.type = "sine";
-      const g = ctx.createGain();
-      g.gain.value = 0;
-      o.connect(g).connect(level);
-      let dur: number;
-      if (kind === 0) {
-        // a falling whistle
-        dur = 0.18;
-        o.frequency.setValueAtTime(base * 1.25, t);
-        o.frequency.exponentialRampToValueAtTime(base * 0.85, t + dur);
-      } else if (kind === 1) {
-        // quick twitters
-        dur = 0.06;
-        o.frequency.setValueAtTime(base, t);
-        o.frequency.exponentialRampToValueAtTime(base * 1.35, t + dur);
-      } else {
-        // one long rising call, like a question
-        dur = 0.45;
-        o.frequency.setValueAtTime(base * 0.7, t);
-        o.frequency.exponentialRampToValueAtTime(base * 1.05, t + dur);
-        this.lfo(o.frequency, 28, 60).stop(t + dur + 0.1);
-      }
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(1, t + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-      o.start(t);
-      o.stop(t + dur + 0.05);
-      t += dur + (kind === 1 ? 0.05 : 0.12);
+  private decoded = new Map<string, Promise<AudioBuffer>>();
+  /** Decodes a bundled recording once (it is inlined in the page, so nothing is fetched). */
+  private recording(dataUrl: string): Promise<AudioBuffer> {
+    let p = this.decoded.get(dataUrl);
+    if (!p) {
+      const bin = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      p = this.ctx!.decodeAudioData(bytes.buffer);
+      this.decoded.set(dataUrl, p);
     }
+    return p;
+  }
+
+  /** Plays a buffer over and over, each pass fading into the next over `fade` seconds. */
+  private crossLoop(buf: AudioBuffer, dest: AudioNode, fade: number): () => void {
+    const ctx = this.ctx!;
+    const trim = 0.15; // skip the encoder's silent edges
+    const len = buf.duration - 2 * trim;
+    const up = equalPower(true);
+    const down = equalPower(false);
+    let next = ctx.currentTime + 0.05;
+    let first = true;
+    const live: AudioBufferSourceNode[] = [];
+    const tick = () => {
+      while (next < ctx.currentTime + 6) {
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const g = ctx.createGain();
+        src.connect(g).connect(dest);
+        if (first) g.gain.setValueAtTime(1, next);
+        else g.gain.setValueCurveAtTime(up, next, fade);
+        g.gain.setValueCurveAtTime(down, next + len - fade, fade);
+        src.start(next, trim, len);
+        live.push(src);
+        src.onended = () => live.splice(live.indexOf(src), 1);
+        first = false;
+        next += len - fade;
+      }
+    };
+    tick();
+    const iv = window.setInterval(tick, 1000);
+    return () => {
+      window.clearInterval(iv);
+      for (const s of live) {
+        try {
+          s.stop();
+        } catch {
+          /* already stopped */
+        }
+      }
+    };
   }
 
   // ---- night: a slow jazz trio ----------------------------------------------------------------
