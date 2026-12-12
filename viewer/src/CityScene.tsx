@@ -17,6 +17,7 @@ import { CELL, callPath, simplify, type City, type CityMap, type Pt, type Road }
 import type { Index } from "./model";
 import type { GEdge } from "./types";
 import { THEMES, type Shape, type ThemeName } from "./theme";
+import { SWIPE, isSwipe, progressOf, settles, zoneOf } from "./swipe";
 
 export type Selection =
   | { kind: "node"; id: string }
@@ -59,6 +60,8 @@ interface Props {
   insets: { left: number; right: number };
   /** The sky monitor: true glides the camera up to face it, false back down to the board. */
   atMonitor?: boolean;
+  /** Swiping between the board and the monitor (flat board only): called when a swipe settles. */
+  onLook?: (up: boolean) => void;
   /** What the monitor's screen shows, seen from the board: the run's last lines. */
   screen?: { lines: string[]; status: string };
   /** The live run on the board: places in call order (each lights briefly), and the red chains. */
@@ -612,7 +615,7 @@ interface Lab {
   sign: boolean;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin, marked = [], visited = [], atMonitor = false, screen = undefined, live = null }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin, marked = [], visited = [], atMonitor = false, onLook, screen = undefined, live = null }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
@@ -651,6 +654,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   const insetsRef = useRef(insets);
   insetsRef.current = insets;
   const atMonitorRef = useRef(atMonitor);
+  const onLookRef = useRef(onLook);
+  onLookRef.current = onLook;
   atMonitorRef.current = atMonitor;
   const screenRef = useRef(screen);
   screenRef.current = screen;
@@ -1675,7 +1680,9 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     };
 
     // ---- camera flights ------------------------------------------------------------------------
-    let flight: { from: THREE.Vector3; to: THREE.Vector3; camFrom: THREE.Vector3; camTo: THREE.Vector3; t: number; secs: number } | null = null;
+    // held: a swipe in progress moves it by hand; soft: eases out only, so it follows the finger at once
+    type Flight = { from: THREE.Vector3; to: THREE.Vector3; camFrom: THREE.Vector3; camTo: THREE.Vector3; t: number; secs: number; held?: boolean; soft?: boolean };
+    let flight: Flight | null = null;
     // (on the globe the target stays at the centre and only the direction changes)
     const flyTo = (to: string) => {
       let target = centre.clone();
@@ -1725,7 +1732,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       flight = arc(target, dir, sphere && to !== "top" ? dist : dist);
     };
     /** A flight to look at `target` from direction `dir` at distance `dist`. */
-    function arc(target: THREE.Vector3, dir: THREE.Vector3, dist: number) {
+    function arc(target: THREE.Vector3, dir: THREE.Vector3, dist: number): Flight {
       const camTo = target.clone().addScaledVector(dir, dist);
       const far = controls.target.distanceTo(target) + camera.position.distanceTo(camTo) * 0.5;
       return {
@@ -1881,6 +1888,83 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       for (const place of liveRed) for (const { mat } of partsOf(place)) mat.emissive.copy(RED).multiplyScalar(0.75);
     };
 
+    // ---- swiping between the board and the monitor ----------------------------------------------
+    // Up from the sky above the board (or from the monitor itself), down from below the monitor
+    // once facing it. The camera follows the drag, then glides the rest of the way or eases back.
+    const toScreen = (v: THREE.Vector3) => {
+      const q = v.clone().project(camera);
+      return { x: ((q.x + 1) / 2) * el.clientWidth + el.offsetLeft, y: ((1 - q.y) / 2) * el.clientHeight + el.offsetTop };
+    };
+    const swipeZone = (x: number, y: number) => {
+      const top = Math.min(...[[0, 0], [map.width, 0], [0, map.depth], [map.width, map.depth]].map(([px, pz]) => toScreen(new THREE.Vector3(px, 0, pz)).y));
+      monitor.updateMatrixWorld();
+      const corners = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sy]) => toScreen(new THREE.Vector3((sx * monW) / 2, (sy * monH) / 2, 0).applyMatrix4(monitor.matrixWorld)));
+      const xs = corners.map((c) => c.x);
+      const ys = corners.map((c) => c.y);
+      const mon = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+      return zoneOf(x, y, { atMonitor, boardTop: top, monitor: mon });
+    };
+    let press: { dir: "up" | "down"; x: number; y: number; id: number; moving: boolean; back?: Flight; last: { y: number; t: number }; speed: number } | null = null;
+    const onPress = (e: PointerEvent) => {
+      press = null;
+      if (sphere || !onLookRef.current || e.button !== 0 || !e.isPrimary || (flight && !flight.held)) return;
+      const t = e.target as HTMLElement | null;
+      if (!t?.closest(".scene") || !stage) return;
+      const r = stage.getBoundingClientRect();
+      const dir = swipeZone(e.clientX - r.left, e.clientY - r.top);
+      if (dir) press = { dir, x: e.clientX, y: e.clientY, id: e.pointerId, moving: false, last: { y: e.clientY, t: performance.now() }, speed: 0 };
+    };
+    const onDrag = (e: PointerEvent) => {
+      if (!press || e.pointerId !== press.id) return;
+      const now = performance.now();
+      const dtm = Math.max(1, now - press.last.t);
+      press.speed = press.speed * 0.5 + ((e.clientY - press.last.y) / dtm) * 0.5;
+      press.last = { y: e.clientY, t: now };
+      const dx = e.clientX - press.x;
+      const dy = e.clientY - press.y;
+      if (!press.moving) {
+        if (!isSwipe(press.dir, dx, dy)) {
+          if (Math.hypot(dx, dy) > SWIPE.intent * 3) press = null; // a sideways drag: just turn the view
+          return;
+        }
+        press.moving = true;
+        // where to ease back to if the swipe is let go early
+        press.back = { from: controls.target.clone(), to: controls.target.clone(), camFrom: camera.position.clone(), camTo: camera.position.clone(), t: 0, secs: 0.45 };
+        controls.enabled = false;
+        monitorMode = true;
+        if (stage) delete stage.dataset.mon;
+        if (press.dir === "up") flight = arc(monAt, new THREE.Vector3(0, 0, 1), monitorDist());
+        else flyTo("home");
+        if (flight) Object.assign(flight, { held: true, soft: true, secs: 1.6 });
+      }
+      if (flight?.held) flight.t = progressOf(press.dir, dy, el.clientHeight);
+    };
+    const onLetGo = (e: PointerEvent) => {
+      if (!press || e.pointerId !== press.id) return;
+      const p = press;
+      press = null;
+      if (!p.moving || !flight?.held) return;
+      const done = e.type === "pointerup" && settles(p.dir, flight.t, p.speed);
+      if (done) {
+        // glide the rest of the way, over the time that is left
+        flight.held = false;
+        flight.secs = Math.max(0.5, 1.6 * (1 - flight.t) + 0.3);
+        atMonitor = p.dir === "up";
+        onLookRef.current?.(atMonitor);
+        return;
+      }
+      // ease back to where the swipe began
+      const back = p.back!;
+      back.from = controls.target.clone();
+      back.camFrom = camera.position.clone();
+      back.soft = true;
+      flight = back;
+    };
+    stage?.addEventListener("pointerdown", onPress, true);
+    window.addEventListener("pointermove", onDrag, true);
+    window.addEventListener("pointerup", onLetGo, true);
+    window.addEventListener("pointercancel", onLetGo, true);
+
     api.current = {
       setSelection,
       setImpact: (on: boolean) => {
@@ -1908,7 +1992,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       fly: flyTo,
       resize: () => resize(),
       lookUp: () => {
-        if (sphere) return;
+        if (sphere || atMonitor) return;
         monitorMode = true;
         controls.enabled = false;
         if (stage) delete stage.dataset.mon;
@@ -1917,7 +2001,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         atMonitor = true;
       },
       lookDown: () => {
-        if (!monitorMode) return;
+        if (!monitorMode || !atMonitor) return;
         atMonitor = false;
         if (stage) delete stage.dataset.mon;
         flyTo("home");
@@ -2060,9 +2144,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (flight) {
-        flight.t = Math.min(1, flight.t + dt / flight.secs);
+        if (!flight.held) flight.t = Math.min(1, flight.t + dt / flight.secs);
         const t = flight.t;
-        const k = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2; // ease in and out
+        // ease in and out; a swiped glide eases out only, so it moves with the finger at once
+        const k = flight.soft ? 1 - (1 - t) ** 3 : t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
         controls.target.lerpVectors(flight.from, flight.to, k);
         // move the camera's offset from the target along an arc (direction and distance
         // separately), so it glides over the city instead of cutting through it
@@ -2233,6 +2318,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     loop();
 
     return () => {
+      stage?.removeEventListener("pointerdown", onPress, true);
+      window.removeEventListener("pointermove", onDrag, true);
+      window.removeEventListener("pointerup", onLetGo, true);
+      window.removeEventListener("pointercancel", onLetGo, true);
       cancelAnimationFrame(frame);
       ro.disconnect();
       controls.dispose();

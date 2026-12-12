@@ -1,41 +1,46 @@
-/** A deliberate vertical flick: long, fast and mostly straight up or down. Slow drags (orbiting the
- *  board, selecting text on the monitor) never count, so looking up or down can't happen by accident. */
-export const SWIPE = { minShare: 0.28, maxMs: 450, straight: 2.5 };
+/** Swiping between the board and the sky monitor. A press in the right place starts it: on the
+ *  sky above the board (or on the monitor floating there) it can only go up; facing the monitor,
+ *  below its screen it can only go down. Once the drag is clearly vertical the camera follows the
+ *  finger, and letting go either glides the rest of the way or eases back. */
+export const SWIPE = {
+  /** px of vertical movement before a drag counts as a swipe (shorter is a click) */
+  intent: 8,
+  /** a swipe must be this many times more vertical than sideways */
+  steep: 1.2,
+  /** share of the view's height that drags the camera the whole way */
+  travel: 0.35,
+  /** let go past this share of the way and the glide finishes */
+  commit: 0.15,
+  /** or let go moving at least this fast (px per ms) the right way */
+  fling: 0.4,
+};
 
-export function swipeOf(dx: number, dy: number, ms: number, height: number): "up" | "down" | null {
-  if (ms > SWIPE.maxMs) return null;
-  if (Math.abs(dy) < height * SWIPE.minShare) return null;
-  if (Math.abs(dy) < Math.abs(dx) * SWIPE.straight) return null;
-  return dy < 0 ? "up" : "down";
+export type Rect = { left: number; top: number; right: number; bottom: number };
+
+/** Which way a press at (x, y) may swipe, or null where a drag should turn the board as usual. */
+export function zoneOf(x: number, y: number, at: { atMonitor: boolean; boardTop: number; monitor: Rect }): "up" | "down" | null {
+  const m = at.monitor;
+  if (at.atMonitor) return y > m.bottom ? "down" : null;
+  if (y < at.boardTop) return "up";
+  if (x >= m.left && x <= m.right && y >= m.top && y <= m.bottom) return "up";
+  return null;
 }
 
-const CONTROLS = "input, textarea, select, button, a, label, form";
+/** True once a drag of (dx, dy) is clearly a swipe the given way. */
+export function isSwipe(dir: "up" | "down", dx: number, dy: number): boolean {
+  const along = dir === "up" ? -dy : dy;
+  return along >= SWIPE.intent && along >= Math.abs(dx) * SWIPE.steep;
+}
 
-/** Watches the map (the scene and its signs, or the monitor's screen) for a flick and reports its direction. */
-export function watchSwipes(root: HTMLElement, onSwipe: (dir: "up" | "down") => void): () => void {
-  let start: { x: number; y: number; t: number; id: number } | null = null;
-  const down = (e: PointerEvent) => {
-    const t = e.target as HTMLElement | null;
-    const onMap = !!t?.closest(".scene, .monitor-screen");
-    if (e.button !== 0 || !e.isPrimary || !onMap || t?.closest(CONTROLS)) {
-      start = null;
-      return;
-    }
-    start = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
-  };
-  const up = (e: PointerEvent) => {
-    if (!start || e.pointerId !== start.id) return;
-    const dir = swipeOf(e.clientX - start.x, e.clientY - start.y, performance.now() - start.t, root.clientHeight || window.innerHeight);
-    start = null;
-    if (dir) onSwipe(dir);
-  };
-  const cancel = () => (start = null);
-  root.addEventListener("pointerdown", down, true);
-  window.addEventListener("pointerup", up, true);
-  window.addEventListener("pointercancel", cancel, true);
-  return () => {
-    root.removeEventListener("pointerdown", down, true);
-    window.removeEventListener("pointerup", up, true);
-    window.removeEventListener("pointercancel", cancel, true);
-  };
+/** How far along (0 to 1) a drag of dy pixels has taken the camera. */
+export function progressOf(dir: "up" | "down", dy: number, height: number): number {
+  const along = dir === "up" ? -dy : dy;
+  return Math.max(0, Math.min(1, along / Math.max(1, height * SWIPE.travel)));
+}
+
+/** On letting go: finish the glide (true) or ease back (false). speed is px per ms, signed by screen y. */
+export function settles(dir: "up" | "down", progress: number, speed: number): boolean {
+  const along = dir === "up" ? -speed : speed;
+  if (along <= -SWIPE.fling) return false;
+  return progress >= SWIPE.commit || along >= SWIPE.fling;
 }

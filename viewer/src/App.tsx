@@ -7,7 +7,6 @@ import { TrayPanel } from "./Tray";
 import { Start } from "./Start";
 import { MonitorScreen, useLiveRun } from "./Monitor";
 import { TourCard } from "./Tour";
-import { watchSwipes } from "./swipe";
 import { Radio } from "./Radio";
 import { Ambient } from "./ambient";
 import { LEVELS, LevelContext, savedLevel, storeLevel, type Level } from "./level";
@@ -278,12 +277,6 @@ export function App({ analysis }: { analysis: Analysis }) {
   useEffect(() => {
     if (shape !== "flat") setAtMonitor(false);
   }, [shape]);
-  // Look up and down with a quick vertical flick of the mouse, on the flat board only.
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el || !isLive || shape !== "flat") return;
-    return watchSwipes(el, (dir) => setAtMonitor(dir === "up"));
-  }, [shape]);
   const monitorScreen = useMemo(() => ({ lines: liveRun.lines, status: liveRun.status }), [liveRun.lines, liveRun.status]);
 
   // a question in the search bar: matched on the map at once, from the analysis alone; the
@@ -379,6 +372,7 @@ export function App({ analysis }: { analysis: Analysis }) {
           onStartPin={startTour}
           insets={{ left: navOpen ? navW : 0, right: detW }}
           atMonitor={atMonitor}
+          onLook={isLive && shape === "flat" ? setAtMonitor : undefined}
           screen={monitorScreen}
           live={liveRun.trace}
         />
