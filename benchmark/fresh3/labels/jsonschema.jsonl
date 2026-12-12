@@ -1,0 +1,20 @@
+{"path": "jsonschema/_format.py", "line": 356, "col": 19, "call": "_rfc3987_is_valid_syntax", "expected": "ext:rfc3987_syntax.is_valid_syntax", "checked": true}
+{"path": "jsonschema/_legacy_keywords.py", "line": 146, "col": 23, "call": "validator.descend", "expected": "unknown", "checked": true}
+{"path": "jsonschema/_legacy_keywords.py", "line": 224, "col": 12, "call": "reprs.append", "expected": "builtin", "checked": true}
+{"path": "jsonschema/_utils.py", "line": 340, "col": 12, "call": "find_evaluated_property_keys_by_schema", "expected": "jsonschema._utils:find_evaluated_property_keys_by_schema", "checked": true}
+{"path": "jsonschema/benchmarks/issue232.py", "line": 15, "col": 11, "call": "Version", "expected": "jsonschema.tests._suite:Version", "checked": true}
+{"path": "jsonschema/exceptions.py", "line": 312, "col": 12, "call": "f'            Unknown type {self.type!r} for validator with schema:\\n                {_pretty(self.schema, prefix=prefi\u2026", "expected": "builtin", "checked": true}
+{"path": "jsonschema/tests/test_cli.py", "line": 679, "col": 8, "call": "self.assertOutputs", "expected": "jsonschema.tests.test_cli:TestCLI.assertOutputs", "checked": true}
+{"path": "jsonschema/tests/test_cli.py", "line": 767, "col": 8, "call": "self.assertIs", "expected": "ext:unittest.TestCase.assertIs", "checked": true}
+{"path": "jsonschema/tests/test_jsonschema_test_suite.py", "line": 90, "col": 11, "call": "skip", "expected": "jsonschema.tests.test_jsonschema_test_suite:skip", "checked": true}
+{"path": "jsonschema/tests/test_types.py", "line": 61, "col": 12, "call": "TypeChecker().redefine", "expected": "jsonschema._types:TypeChecker.redefine", "checked": true}
+{"path": "jsonschema/tests/test_types.py", "line": 157, "col": 20, "call": "CustomValidator", "expected": "unknown", "checked": true}
+{"path": "jsonschema/tests/test_utils.py", "line": 225, "col": 46, "call": "Unhashable", "expected": "jsonschema.tests.test_utils:Unhashable", "checked": true}
+{"path": "jsonschema/tests/test_validators.py", "line": 32, "col": 14, "call": "exceptions.ValidationError", "expected": "jsonschema.exceptions:ValidationError", "checked": true}
+{"path": "jsonschema/tests/test_validators.py", "line": 180, "col": 8, "call": "self.addCleanup", "expected": "ext:unittest.TestCase.addCleanup", "checked": true}
+{"path": "jsonschema/tests/test_validators.py", "line": 182, "col": 8, "call": "self.assertIn", "expected": "ext:unittest.TestCase.assertIn", "checked": true}
+{"path": "jsonschema/tests/test_validators.py", "line": 875, "col": 43, "call": "deque", "expected": "ext:collections.deque", "checked": true}
+{"path": "jsonschema/tests/test_validators.py", "line": 1053, "col": 8, "call": "self.assertEqual", "expected": "ext:unittest.TestCase.assertEqual", "checked": true}
+{"path": "jsonschema/tests/test_validators.py", "line": 1283, "col": 37, "call": "deque", "expected": "ext:collections.deque", "checked": true}
+{"path": "jsonschema/tests/test_validators.py", "line": 1916, "col": 29, "call": "deque", "expected": "ext:collections.deque", "checked": true}
+{"path": "jsonschema/validators.py", "line": 385, "col": 25, "call": "validator", "expected": "unknown", "checked": true}
