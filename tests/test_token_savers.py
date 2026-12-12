@@ -124,3 +124,13 @@ def test_short_code_gets_no_ai_line_notes():
     out = ex.explain_lines(data, fake, short)
     assert out["model"] == ex.NO_AI and out["lines"] == [] and out["overview"]
     assert fake.calls == []
+
+
+def test_function_requests_send_the_nearby_map_only():
+    data = fresh()
+    f = ex.Facts(data)
+    fn = next(n["id"] for n in data["nodes"] if n["kind"] == "function")
+    near = ex.repo_map(f, fn)
+    assert f.module_of(fn) in near and "Top-level parts" in near
+    mod = f.module_of(fn)
+    assert ex.repo_map(f, mod) == f"<repo_outline>\n{ex.outline(f)}\n</repo_outline>"
