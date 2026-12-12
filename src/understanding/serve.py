@@ -25,10 +25,19 @@ from urllib.parse import parse_qs, urlsplit
 
 from understanding import explain as ex
 from understanding.budget import Budget, Budgeted, OverBudget, state_file
-from understanding.live_run import LiveRun, RunError, entries
+from understanding.live_run import (
+    PYODIDE_CDN,
+    BrowserRun,
+    LiveRun,
+    RunError,
+    entries,
+    repo_files,
+    run_requirements,
+)
 from understanding.report import render_html
 
 MAX_BODY = 16_384
+MAX_PUSH = 2_000_000  # a batch of calls and output from a run in the browser
 
 
 def has_claude_credentials() -> bool:
@@ -57,6 +66,7 @@ class Helper:
         maps_dir: Path | None = None,
         repo_root: Path | None = None,
         trust_runs: bool = False,
+        pyodide_dir: Path | None = None,
     ) -> None:
         self.token = secrets.token_hex(16)
         self.lock = threading.Lock()
@@ -74,7 +84,10 @@ class Helper:
         # where the repo's files are, for the sky monitor's runs
         self.repo_root = repo_root
         self.trust_runs = trust_runs
-        self.run: LiveRun | None = None
+        self.run: LiveRun | BrowserRun | None = None
+        # Pyodide for runs in the browser: from its CDN, or served here from a local copy
+        self.pyodide_dir = pyodide_dir
+        self.pyodide_url = "/pyodide/" if pyodide_dir else PYODIDE_CDN
         self.cache: dict[str, Any] = {}
         if data is not None and analysis_path is not None:
             self.load(data, analysis_path)
@@ -222,9 +235,12 @@ class Helper:
             "trusted": self.trust_runs,
             "has_files": self.repo_root is not None and self.repo_root.is_dir(),
             "running": bool(self.run and self.run.outcome is None),
+            # runs happen in the reader's browser unless they choose the container
+            "browser": True,
+            "pyodide": self.pyodide_url,
         }
 
-    def start_run(self, choice: str, args: str = "") -> dict:
+    def start_run(self, choice: str, args: str = "", where: str = "browser") -> dict:
         import shlex
 
         from understanding.watch import entry_target
@@ -242,6 +258,9 @@ class Helper:
         except ValueError as e:
             raise ex.ExplainError(str(e)) from e
         self.stop_run()
+        if where == "browser":
+            self.run = BrowserRun(self.data, target)
+            return {"started": True, "command": target, "sandbox": True, "browser": True}
         run = LiveRun(self.data, self.repo_root, target, sandbox=not self.trust_runs)
         try:
             run.start()
@@ -263,6 +282,35 @@ class Helper:
         except RunError as e:
             raise ex.ExplainError(str(e)) from e
         return {"sent": True}
+
+    def _browser_run(self) -> BrowserRun:
+        if not isinstance(self.run, BrowserRun):
+            raise ex.ExplainError("no run is waiting for the browser")
+        return self.run
+
+    def run_files(self) -> dict:
+        """What the browser needs to run the program: the repo's text files, the packages to
+        install first, the recorder and the command."""
+        run = self._browser_run()
+        if self.repo_root is None:
+            raise ex.ExplainError("the repository's files are not on this computer")
+        files, skipped = repo_files(self.repo_root)
+        recorder = Path(__file__).with_name("recorder.py").read_text("utf-8")
+        return {
+            "files": files,
+            "skipped": skipped,
+            "deps": run_requirements(files),
+            "recorder": recorder,
+            "target": run.target,
+        }
+
+    def run_push(self, items: list) -> dict:
+        run = self._browser_run()
+        run.push(items)
+        return {"stop": run.outcome is not None}
+
+    def run_stdin(self) -> dict:
+        return self._browser_run().wait_input()
 
     def stop_run(self) -> dict:
         if self.run is not None:
@@ -462,9 +510,20 @@ def make_handler(helper: Helper, port_ref: list[int]) -> type[BaseHTTPRequestHan
             if not self._local():
                 return self._send(403, b"forbidden", "text/plain")
             if urlsplit(self.path).path in ("/", "/index.html"):
-                html = render_html(helper.data, live_token=helper.token)
+                html = render_html(helper.data, live_token=helper.token, pyodide=helper.pyodide_url)
                 return self._send(200, html.encode(), "text/html; charset=utf-8")
             url = urlsplit(self.path)
+            if url.path.startswith("/pyodide/") and helper.pyodide_dir:
+                return self._pyodide(url.path.removeprefix("/pyodide/"))
+            if url.path in ("/api/run/files", "/api/run/stdin"):
+                if not self._allowed():
+                    return self._json(403, {"error": "forbidden"})
+                try:
+                    if url.path == "/api/run/files":
+                        return self._json(200, helper.run_files())
+                    return self._json(200, helper.run_stdin())
+                except ex.ExplainError as e:
+                    return self._json(422, {"error": str(e)})
             if url.path in ("/api/status", "/api/options", "/api/run", "/api/run/events"):
                 if not self._allowed():
                     return self._json(403, {"error": "forbidden"})
@@ -479,13 +538,35 @@ def make_handler(helper: Helper, port_ref: list[int]) -> type[BaseHTTPRequestHan
                 return self._json(200, helper.status())
             self._send(404, b"not found", "text/plain")
 
+        def _pyodide(self, name: str) -> None:
+            """A file of the local Pyodide copy (``serve --pyodide DIR``), for offline runs."""
+            kinds = {
+                ".js": "text/javascript",
+                ".mjs": "text/javascript",
+                ".wasm": "application/wasm",
+                ".json": "application/json",
+                ".zip": "application/zip",
+                ".whl": "application/zip",
+                ".tar": "application/x-tar",
+            }
+            ext = "." + name.rsplit(".", 1)[-1] if "." in name else ""
+            base = helper.pyodide_dir
+            path = base / name if base else None
+            if not re.fullmatch(r"[\w.+-]+", name) or ext not in kinds or not path:
+                return self._send(404, b"not found", "text/plain")
+            try:
+                body = path.read_bytes()
+            except OSError:
+                return self._send(404, b"not found", "text/plain")
+            self._send(200, body, kinds[ext])
+
         def do_POST(self) -> None:  # noqa: N802
             if not self._allowed():
                 return self._json(403, {"error": "forbidden"})
             if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
                 return self._json(415, {"error": "send JSON"})
             size = int(self.headers.get("Content-Length") or 0)
-            if size > MAX_BODY:
+            if size > (MAX_PUSH if self.path == "/api/run/push" else MAX_BODY):
                 return self._json(413, {"error": "too large"})
             try:
                 req = json.loads(self.rfile.read(size) or b"{}")
@@ -508,7 +589,13 @@ def make_handler(helper: Helper, port_ref: list[int]) -> type[BaseHTTPRequestHan
                     return self._json(200, helper.open_repo(str(req.get("repo", ""))))
                 if self.path == "/api/run/start":
                     choice, args = str(req.get("entry", "")), str(req.get("args", ""))
-                    return self._json(200, helper.start_run(choice, args))
+                    where = "container" if req.get("where") == "container" else "browser"
+                    return self._json(200, helper.start_run(choice, args, where))
+                if self.path == "/api/run/push":
+                    items = req.get("items")
+                    return self._json(
+                        200, helper.run_push(items if isinstance(items, list) else [])
+                    )
                 if self.path == "/api/run/input":
                     return self._json(200, helper.run_input(str(req.get("text", ""))))
                 if self.path == "/api/run/stop":

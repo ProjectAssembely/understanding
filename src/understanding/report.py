@@ -13,9 +13,12 @@ CSP_STATIC = "img-src data:; font-src data:; worker-src blob:"
 # The live map may also talk to its own helper, and show Spotify's embedded player for the radio
 # (the player runs in its own frame, on Spotify's origin). A saved file still connects nowhere.
 CSP_LIVE = f"{CSP_STATIC}; connect-src 'self'; frame-src https://open.spotify.com"
+PYPI = "https://pypi.org https://files.pythonhosted.org"
 
 
-def render_html(analysis: dict[str, Any], live_token: str | None = None) -> str:
+def render_html(
+    analysis: dict[str, Any], live_token: str | None = None, pyodide: str | None = None
+) -> str:
     """The map as one HTML file. With ``live_token`` the page may talk to the local helper
     started by ``understanding serve`` (same origin only); a saved file never can."""
     template = (
@@ -38,7 +41,19 @@ def render_html(analysis: dict[str, Any], live_token: str | None = None) -> str:
     if live_token is not None:
         if not live_token.isalnum():
             raise ValueError("token must be letters and digits")
-        html = html.replace(CSP_STATIC, CSP_LIVE, 1)
+        csp = CSP_LIVE
+        if pyodide:
+            # Runs in the browser: Python compiled to WebAssembly, loaded from ``pyodide`` (its
+            # CDN, or the helper), plus the packages the repo needs from PyPI. The worker
+            # that runs the program removes its own network access before the program starts.
+            src = "'self'" if pyodide.startswith("/") else pyodide
+            csp = csp.replace("connect-src 'self'", f"connect-src 'self' {src} {PYPI}")
+            html = html.replace(
+                "script-src 'unsafe-inline'",
+                f"script-src 'unsafe-inline' 'wasm-unsafe-eval' {src}",
+                1,
+            )
+        html = html.replace(CSP_STATIC, csp, 1)
         html = html.replace(
             "</head>", f'<meta name="understanding-live" content="{live_token}" />\n</head>', 1
         )

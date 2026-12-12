@@ -65,7 +65,16 @@ def test_page_carries_token_and_may_only_reach_itself(running):
     assert f'content="{helper.token}"'.encode() in html
     csp = html.decode().split('http-equiv="Content-Security-Policy" content="')[1].split('"')[0]
     rules = {p.split()[0]: p.split()[1:] for p in csp.split(";") if p.strip()}
-    assert rules["connect-src"] == ["'self'"]
+    # itself, and for runs in the browser: Pyodide from its CDN and the repo's packages from PyPI
+    assert rules["connect-src"][0] == "'self'"
+    assert set(rules["connect-src"][1:]) == {
+        "https://cdn.jsdelivr.net/pyodide/v0.29.5/full/",
+        "https://pypi.org",
+        "https://files.pythonhosted.org",
+    }
+    assert (
+        "'wasm-unsafe-eval'" in rules["script-src"] and "'unsafe-eval'" not in rules["script-src"]
+    )
     # only Spotify's player may be framed, for the radio
     assert rules["frame-src"] == ["https://open.spotify.com"]
     assert rules["default-src"] == ["'none'"]
@@ -282,3 +291,21 @@ def test_start_screen_picks_a_model_and_maps_a_folder(tmp_path, monkeypatch):
     assert h.data is not None and out["path"].endswith(".json")
     nid = next(n["id"] for n in h.data["nodes"] if n["kind"] == "function")
     assert h.explain({"what": "node", "id": nid, "force": True})["result"]
+
+
+def test_a_local_pyodide_is_served_and_nothing_else(tmp_path):
+    (tmp_path / "pyodide.js").write_text("// pyodide")
+    (tmp_path / "secret.txt").write_text("no")
+    helper = Helper({"nodes": [], "edges": []}, tmp_path / "a.json", pyodide_dir=tmp_path)
+    httpd = serve(helper, 0)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        assert call(base, "/pyodide/pyodide.js") == (200, b"// pyodide")
+        assert call(base, "/pyodide/secret.txt")[0] == 404
+        assert call(base, "/pyodide/../a.json")[0] == 404
+        code, html = call(base, "/")
+        csp = html.decode().split('Content-Security-Policy" content="')[1].split('"')[0]
+        assert "jsdelivr" not in csp and "'wasm-unsafe-eval' 'self'" in csp
+    finally:
+        httpd.shutdown()

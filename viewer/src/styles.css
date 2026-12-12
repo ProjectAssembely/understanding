@@ -1099,6 +1099,7 @@ body > #root > .start:only-child, #root > .start:first-child { background: linea
 .look-down { bottom: 22px; }
 .monitor-screen { position: absolute; z-index: 21; left: var(--mon-x, 15%); top: var(--mon-y, 12%); width: var(--mon-w, 70%); height: var(--mon-h, 60%); display: flex; flex-direction: column; background: #0b1220; color: #cfe8d4; border-radius: 4px; overflow: hidden; font: 13.5px/1.45 ui-monospace, Menlo, Consolas, monospace; opacity: 0; pointer-events: none; transition: opacity 0.6s ease; }
 main[data-mon="placed"] .monitor-screen { opacity: 1; pointer-events: auto; }
+.mon-out .note { color: #7f93aa; font-style: italic; }
 .mon-bar { display: flex; gap: 8px; align-items: center; padding: 8px 10px; background: #1a2638; }
 .mon-bar select, .mon-bar input, .mon-in input { min-width: 0; background: #0f1a2b; color: #dbe7f3; border: 1px solid #2c3d55; border-radius: 5px; padding: 4px 8px; font: inherit; }
 .mon-bar select { max-width: 40%; }

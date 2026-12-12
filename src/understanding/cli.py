@@ -84,8 +84,14 @@ def build_parser() -> argparse.ArgumentParser:
     srv.add_argument(
         "--trust-runs",
         action="store_true",
-        help="let the sky monitor run the repo directly on this computer instead of in a "
-        "Podman or Docker sandbox; only for code you trust",
+        help="let the sky monitor's 'full power' runs go directly on this computer instead "
+        "of in a Podman or Docker sandbox; only for code you trust",
+    )
+    srv.add_argument(
+        "--pyodide",
+        metavar="FOLDER",
+        help="a local copy of Pyodide for runs in the browser (default: its CDN, cached by "
+        "the browser after the first run)",
     )
     _budget_options(srv.add_argument_group("usage caps (0 = no cap)"))
 
@@ -355,6 +361,7 @@ def _serve(args: argparse.Namespace) -> int:
             budget=budget,
             repo_root=Path(args.repo).resolve() if args.repo else None,
             trust_runs=args.trust_runs,
+            pyodide_dir=Path(args.pyodide).resolve() if args.pyodide else None,
         )
         httpd = serve(helper, args.port)
     except ex.ExplainError as e:
