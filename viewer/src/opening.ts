@@ -3,6 +3,7 @@
 import type { CityMap } from "./city";
 import type { Index } from "./model";
 import { overview } from "./overview";
+import { startOf } from "./tour";
 
 const firstSentence = (s: string) => (s.match(/^.*?[.!?](\s|$)/)?.[0] ?? s).trim();
 const clip = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : s);
@@ -19,8 +20,8 @@ export function openingLines(index: Index, map: CityMap, start: string | null): 
   else if (parts.length === 1) lines.push(`Most of the code lives in ${parts[0].name}, ${parts[0].modules} files.`);
   if (start) {
     const name = index.byId.get(start)?.name ?? start;
-    const why = ov.start.find((s) => s.id === start)?.why ?? "";
-    const role = why.startsWith("Where it starts") ? "where the program starts" : why.startsWith("The hub") ? "the module the rest of the code calls most" : "";
+    const how = startOf(index, map);
+    const role = how?.id !== start ? "" : how.how === "entry" ? "where the program starts" : how.how === "door" ? "a front door other programs call" : "the module the rest of the code calls most";
     lines.push(`Start at ${name}, marked by the pin on the map${role ? `: it is ${role}` : ""}.`);
   }
   return lines.slice(0, 3);

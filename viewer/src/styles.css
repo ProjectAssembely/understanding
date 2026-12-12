@@ -766,7 +766,9 @@ html[data-theme="light"] .stage > .nav-open:hover, html[data-theme="light"] .lay
 .tour-head { display: flex; align-items: baseline; gap: 10px; font-family: Fraunces, Georgia, serif; font-size: 18px; }
 .tour-head .icon { margin-left: auto; }
 .tour-step { font: 12px Nunito, system-ui, sans-serif; opacity: 0.6; }
-.tour p { margin: 6px 0 10px; font-size: 14.5px; line-height: 1.5; max-height: 30vh; overflow-y: auto; }
+.tour-text { max-height: 30vh; overflow-y: auto; margin: 6px 0 10px; }
+.tour-text p { margin: 0 0 8px; font-size: 14.5px; line-height: 1.5; }
+.tour-text p:last-child { margin-bottom: 0; }
 .tour-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .tour-dots { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
 .tour-dots span { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.22; }
