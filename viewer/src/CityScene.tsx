@@ -528,34 +528,6 @@ function skyTitle(word: string, color: string, opacity: number) {
   return mesh;
 }
 
-/** A faint steel grain for the night board: fine speckle and the odd long brushed streak, all
- *  within a few percent of white so it only multiplies the board's grey a touch. Tiles. */
-function steelGrain() {
-  const S = 256;
-  const c = document.createElement("canvas");
-  c.width = c.height = S;
-  const g = c.getContext("2d")!;
-  const img = g.createImageData(S, S);
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  // brushed: each row shares a slight offset, so the grain runs one way
-  const rows = Array.from({ length: S }, () => (rnd() - 0.5) * 7);
-  for (let y = 0; y < S; y++) {
-    for (let x = 0; x < S; x++) {
-      const v = Math.round(246 + rows[y] + (rnd() - 0.5) * 9);
-      const i = (y * S + x) * 4;
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.max(0, Math.min(255, v));
-      img.data[i + 3] = 255;
-    }
-  }
-  g.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
 /** Text cut into the board: a darker shade of the board with a light lower lip, like an engraving. */
 function engravedText(text: string, maxW: number, maxH: number, dark: string, lip: string) {
   const canvas = document.createElement("canvas");
@@ -676,6 +648,13 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     el.appendChild(layer);
 
     const scene = new THREE.Scene();
+    // polished things need something to reflect: a soft studio room, used by the monitor's metal
+    // and the night board's glossy black glass only
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const studio = new RoomEnvironment();
+    const shine = pmrem.fromScene(studio, 0.03).texture;
+    studio.dispose();
+    pmrem.dispose();
     const sky = skyMesh(T.skyTop, T.skyHorizon, !T.station);
     scene.add(sky.mesh);
     // the tool's name, high in the sky: out of sight until you tilt the view right up
@@ -895,17 +874,26 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const board = plane(-20, -4, map.width + 40, map.depth + 24, Y.ground, new THREE.Color(T.ground));
       if (T.glassBoard) see(board, 0.35);
       if (T.station) {
-        // just a little texture at night: a faint brushed-steel grain, about one tile per 12 units
-        const grain = steelGrain();
-        grain.repeat.set((map.width + 40) / 12, (map.depth + 24) / 12);
-        const bm = board.material as THREE.MeshBasicMaterial;
-        bm.map = grain;
-        bm.needsUpdate = true;
+        // at night the base plate is the deepest black, glossy like black glass: only the
+        // studio's soft lights glance off it
+        (board.material as THREE.Material).dispose();
+        (board as THREE.Mesh<THREE.BufferGeometry, THREE.Material>).material = new THREE.MeshPhysicalMaterial({
+          color: "#000000",
+          roughness: 0.08,
+          metalness: 0,
+          clearcoat: 1,
+          clearcoatRoughness: 0.06,
+          envMap: shine,
+          envMapIntensity: 0.12,
+          specularIntensity: 0.35,
+        });
       }
       // the repo's name, cut into the board's bottom-right corner
       const boardC = new THREE.Color(T.ground);
-      const dark = boardC.clone().multiplyScalar(theme === "dark" ? 0.55 : 0.6).getStyle();
-      const lip = boardC.clone().lerp(new THREE.Color("#ffffff"), theme === "dark" ? 0.12 : 0.35).getStyle();
+      // on the black night glass the letters can't be cut darker: they are matte black, which
+      // the gloss around them shows up, with a faint light lip
+      const dark = T.station ? "#050506" : boardC.clone().multiplyScalar(0.6).getStyle();
+      const lip = T.station ? "#3a3f47" : boardC.clone().lerp(new THREE.Color("#ffffff"), 0.35).getStyle();
       const name = engravedText(index.analysis.repo, (map.width + 40) * 0.35, 7, dark, lip);
       const [nw, nh] = name.userData.size as [number, number];
       name.position.set(map.width - 6 - nw / 2, Y.ground + 0.004, map.depth + 15 - nh / 2);
@@ -1776,12 +1764,6 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     screenTex.colorSpace = THREE.SRGBColorSpace;
     const monitor = new THREE.Group();
     // A floating desk-monitor screen: a very thin aluminium bezel and back, Apple silver.
-    // polished metal needs something to reflect: a soft studio room, used by the monitor only
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const studio = new RoomEnvironment();
-    const shine = pmrem.fromScene(studio, 0.03).texture;
-    studio.dispose();
-    pmrem.dispose();
     const backMat = new THREE.MeshStandardMaterial({
       color: theme === "dark" ? "#d4d6da" : "#eceef1",
       roughness: 0.18,
