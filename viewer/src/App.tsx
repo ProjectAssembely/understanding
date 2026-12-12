@@ -40,6 +40,8 @@ export const FIRST_NAP_MS = 10_000;
 export const NEXT_NAP_MS = 3_000;
 /** How long the opening summary stays before it fades. */
 export const OPENING_MS = 9_000;
+/** How long it stays after the pointer leaves it. */
+export const OPENING_AFTER_HOVER_MS = 5_000;
 
 /**
  * A toolbar that gets out of the way. It stays awake while the pointer is on it or something in
@@ -257,10 +259,13 @@ export function App({ analysis }: { analysis: Analysis }) {
   // the opening summary: three sentences on load, then it fades out (or at the first click)
   const opening = useMemo(() => openingLines(index, map, pin), [index]); // eslint-disable-line react-hooks/exhaustive-deps
   const [openingOn, setOpeningOn] = useState(true);
+  // while the pointer rests on it, it stays; once the pointer leaves, it fades 5 s later
+  const [openingHover, setOpeningHover] = useState<"never" | "on" | "left">("never");
   useEffect(() => {
-    const t = window.setTimeout(() => setOpeningOn(false), OPENING_MS);
+    if (!openingOn || openingHover === "on") return;
+    const t = window.setTimeout(() => setOpeningOn(false), openingHover === "left" ? OPENING_AFTER_HOVER_MS : OPENING_MS);
     return () => window.clearTimeout(t);
-  }, []);
+  }, [openingOn, openingHover]);
   useEffect(() => {
     if (selection) setOpeningOn(false);
   }, [selection]);
@@ -493,7 +498,7 @@ export function App({ analysis }: { analysis: Analysis }) {
             <TrayPanel index={index} items={tray} onChange={setTray} onGo={(s) => select(s)} onClose={() => setTrayOpen(false)} />
           </div>
         )}
-        <div className={`opening${openingOn ? "" : " gone"}`} role="status" aria-hidden={!openingOn} onPointerDown={() => setOpeningOn(false)}>
+        <div className={`opening${openingOn ? "" : " gone"}`} role="status" aria-hidden={!openingOn} onPointerDown={() => setOpeningOn(false)} onPointerEnter={() => setOpeningHover("on")} onPointerLeave={() => setOpeningHover("left")}>
           {opening.map((l, i) => (
             <p key={i}>{l}</p>
           ))}
