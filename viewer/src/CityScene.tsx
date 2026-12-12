@@ -1766,8 +1766,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const screenTex = new THREE.CanvasTexture(screenCanvas);
     screenTex.colorSpace = THREE.SRGBColorSpace;
     const monitor = new THREE.Group();
-    // A floating desk-monitor screen: a very thin dark bezel with a brushed-aluminium back.
-    const bezelMat = new THREE.MeshStandardMaterial({ color: "#141416", roughness: 0.4, metalness: 0.2 });
+    // A floating desk-monitor screen: a very thin aluminium bezel and back, Apple silver.
     const backMat = new THREE.MeshStandardMaterial({
       color: theme === "dark" ? "#c9cbcf" : "#e3e4e6",
       roughness: 0.32,
@@ -1775,7 +1774,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       emissive: theme === "dark" ? "#45474b" : "#86888c",
     });
     const depth = span * 0.006;
-    const frameBox = new THREE.Mesh(new THREE.BoxGeometry(monW * 1.012, monH * 1.02, depth), bezelMat);
+    const frameBox = new THREE.Mesh(new THREE.BoxGeometry(monW * 1.014, monH * 1.022, depth), backMat);
     const back = new THREE.Mesh(new THREE.BoxGeometry(monW * 0.9, monH * 0.85, depth * 1.4), backMat);
     back.position.z = -depth * 1.1;
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(monW, monH), new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }));
