@@ -26,6 +26,7 @@ describe("drags", () => {
   it("follows the finger and settles by distance or speed", () => {
     expect(progressOf("up", -315, 900)).toBeCloseTo(1);
     expect(progressOf("up", 50, 900)).toBe(0);
+    expect(progressOf("down", 135, 900)).toBeCloseTo(1);
     expect(settles("up", 0.2, 0)).toBe(true);
     expect(settles("up", 0.05, -0.6)).toBe(true);
     expect(settles("up", 0.05, 0)).toBe(false);
