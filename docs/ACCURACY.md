@@ -3,6 +3,45 @@
 Each entry records a hand audit of the Python adapter's output on a real repo. Results are
 from random samples, so they are estimates, not proofs.
 
+## 2026-12-12: second fresh held-out set, and the last known gaps
+
+The first fresh set's test split was read for the previous report, so it became dev, and a
+new held-out set was made first: `benchmark/fresh2` (sqlparse, cattrs, attrs; 60 call sites
+labelled blind before any change). Its baseline was 100% precision, 85.4% recall.
+
+Fixed, using only dev mistakes (`benchmark/fresh`, all four repos now dev):
+
+- A name bound two ways (a `try/except ImportError` fallback, or a run-time choice such as
+  `tqdm.autonotebook`) is unknown unless every way names the same thing. This also covers
+  names re-exported from such a module, and classes whose base is such a name: a method is
+  named only when every class the base could be agrees on it.
+- A base class that can't be named stops the method search, because it may define the
+  method first.
+- `except Error as err` gives `err` the type `Error` in the handler.
+- `datetime` methods return `datetime` values (`ret.astimezone(tz).replace()`), and
+  lowercase standard classes (`datetime.date`, `collections.deque`) count as types.
+- A method returning a type variable (`-> _D`), called through a subclass of `Base[X]`
+  (also via `super()`), returns `X`.
+- `self.check(v)`, where `self.check` holds an instance, is that class's `__call__`.
+- A class attribute holding a built-in type (`dict_class = dict`) makes a built-in value.
+
+Two old labels followed the previous "last import wins" rule and were changed to unknown:
+`httpx/_decoders.py:155` (brotli or brotlicffi) and the `simplejson`/`json` fixture in
+`tests/fixtures/reexports`.
+
+| Set | Before | After |
+| --- | --- | --- |
+| fresh (dev now) | 97.0% / 92.9% | 100% / 98.6% |
+| six-repo benchmark | 100% / 95.6% | 100% / 95.5% (one label changed to unknown) |
+| **fresh2 (held out, read once)** | 100% / 85.4% | **100% / 87.5%** (42 of 48) |
+
+The held-out gain is small: the dev fixes were for patterns that the new repos mostly don't
+use. The six held-out misses are other kinds: an `argparse` argument group's methods, a
+mixin calling a method that only its partner class has, `isinstance` with a tuple of
+classes, a list of tuples indexed twice, `type.__dict__`, and a variable whose type is fixed
+by an `isinstance` test just above. Analysis time on psf/black: 4.30 s before, 4.45 s
+after (median of 3), within run-to-run noise.
+
 ## 2026-12-11: fresh held-out benchmark, and cheaper wins
 
 `benchmark/fresh/` holds four repos never used for tuning (rich and jinja as the **dev**

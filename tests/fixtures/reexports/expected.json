@@ -26,11 +26,6 @@
       "likely"
     ],
     [
-      "kit.store:Store.to_json",
-      "ext:json.dumps",
-      "likely"
-    ],
-    [
       "kit.store:Typed.show",
       "ext:collections.abc.MutableMapping.items",
       "likely"
@@ -100,6 +95,10 @@
     [
       "kit.store:Store.merge",
       "other.keys()"
+    ],
+    [
+      "kit.store:Store.to_json",
+      "json.dumps(self._d)"
     ]
   ]
 }

@@ -292,3 +292,94 @@ def test_objects_own_methods_are_builtin_unless_an_outside_base_may_define_them(
     )
     assert got["self.__new__"] == "builtin"
     assert got["self.__reduce__"] != "builtin"
+
+
+def test_a_name_imported_two_ways_is_unknown_unless_both_agree():
+    got = calls(
+        ("pkg/__init__.py", ""),
+        ("pkg/fast.py", "class Bar:\n    def go(self): ...\n    def size(self): ...\n"),
+        (
+            "pkg/slow.py",
+            "from pkg.fast import Bar as Base\nclass Bar(Base):\n    def go(self): ...\n",
+        ),
+        (
+            "pkg/pick.py",
+            """
+            try:
+                from pkg.fast import Bar
+            except ImportError:
+                from pkg.slow import Bar
+            """,
+        ),
+        (
+            "pkg/use.py",
+            """
+            from pkg.pick import Bar
+            class Mine(Bar):
+                def run(self):
+                    super().go()
+                    self.size()
+            """,
+        ),
+    )
+    assert got["super().go"] is None  # fast.Bar.go or slow.Bar.go, chosen at run time
+    assert got["self.size"] == "pkg.fast:Bar.size"  # both choices inherit the same one
+
+
+def test_except_as_types_the_error():
+    got = calls(
+        (
+            "m.py",
+            """
+            class Bad(Exception):
+                def details(self): ...
+            def main():
+                try:
+                    pass
+                except Bad as err:
+                    err.details()
+            """,
+        )
+    )
+    assert got["err.details"] == "m:Bad.details"
+
+
+def test_datetime_chains_and_generic_returns():
+    got = calls(
+        (
+            "m.py",
+            """
+            import datetime as dt
+            import typing
+            D = typing.TypeVar("D")
+            class Field(typing.Generic[D]):
+                def load(self, v) -> D: ...
+            class When(Field[dt.datetime]):
+                def load(self, v) -> dt.datetime:
+                    ret = super().load(v)
+                    return ret.astimezone(None).replace(tzinfo=None)
+            """,
+        )
+    )
+    assert got["ret.astimezone(None).replace"] == "ext:datetime.datetime.replace"
+
+
+def test_held_instance_call_and_held_builtin_type():
+    got = calls(
+        (
+            "m.py",
+            """
+            class Length:
+                def __call__(self, v): ...
+            class Schema:
+                dict_class = dict
+                def __init__(self):
+                    self.check = Length()
+                def load(self, v):
+                    self.check(v)
+                    return self.dict_class()
+            """,
+        )
+    )
+    assert got["self.check"] == "m:Length.__call__"
+    assert got["self.dict_class"] == "builtin"
