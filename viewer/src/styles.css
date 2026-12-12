@@ -1036,3 +1036,9 @@ html[data-theme="light"] .radio {
   .toolbar { gap: 6px; padding-left: 10px; }
   .seg button { padding-left: 9px; padding-right: 9px; }
 }
+
+/* both side panels resize by dragging their inner edge: a thin line shows only on hover */
+.nav { width: var(--navfull, 300px); }
+.resizer { position: absolute; top: 0; bottom: 0; width: 8px; z-index: 30; cursor: ew-resize; touch-action: none; }
+.resizer::after { content: ""; position: absolute; top: 18%; bottom: 18%; left: 3px; width: 2px; border-radius: 1px; background: var(--muted); opacity: 0; transition: opacity 0.25s ease; }
+.resizer:hover::after, .resizer.dragging::after { opacity: 0.45; }
