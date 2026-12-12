@@ -1,0 +1,26 @@
+[
+  {
+    "name": "jsonschema",
+    "url": "https://github.com/python-jsonschema/jsonschema",
+    "commit": "c17aa66023580f5cdf901a11009984427c62f4d9",
+    "kind": "JSON Schema validator",
+    "sample": "jsonschema/",
+    "split": "test"
+  },
+  {
+    "name": "lark",
+    "url": "https://github.com/lark-parser/lark",
+    "commit": "70bc2f773a047b2212e5af45771e9852b07e73f3",
+    "kind": "parsing toolkit",
+    "sample": "lark/",
+    "split": "test"
+  },
+  {
+    "name": "arrow",
+    "url": "https://github.com/arrow-py/arrow",
+    "commit": "2224255c4acc594d734cef0bbc83360452a67983",
+    "kind": "dates and times",
+    "sample": "arrow/",
+    "split": "test"
+  }
+]

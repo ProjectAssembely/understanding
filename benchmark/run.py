@@ -147,7 +147,9 @@ def main() -> None:
     ap.add_argument("--draft", type=int, default=0)
     ap.add_argument("--only", default="")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--suite", choices=("python", "js", "fresh", "fresh2"), default="python")
+    ap.add_argument(
+        "--suite", choices=("python", "js", "fresh", "fresh2", "fresh3"), default="python"
+    )
     ap.add_argument("--blind", action="store_true", help="draft without the analyzer's answers")
     ap.add_argument(
         "--show-test",
