@@ -1,8 +1,8 @@
 // Ask the AI a question of your own: from a tour stop, or from the search bar. The answer
 // names the places that hold it; pressing one goes there. Only with the live helper.
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { KeyBox } from "./Breakdown";
-import { LevelContext, type Level } from "./level";
+import { LevelContext, simpler, type Level } from "./level";
 import { ask, isLive, NeedKey, OverBudget, type Turn } from "./live";
 import type { Index } from "./model";
 import { Rich } from "./Rich";
@@ -26,12 +26,45 @@ export function askQuestion(
   }));
 }
 
-export function AnswerView({ index, a, onGo }: { index: Index; a: Answer; onGo: (id: string) => void }) {
+/** An answer, with "Simpler" to have it said again one level plainer (each level is its own
+ *  cached answer, so going back to one already asked costs nothing). `again` asks the same
+ *  question at another level; without it there is no Simpler button. */
+export function AnswerView({
+  index,
+  a: given,
+  onGo,
+  level,
+  again,
+}: {
+  index: Index;
+  a: Answer;
+  onGo: (id: string) => void;
+  level?: Level;
+  again?: (level: Level) => Promise<Answer>;
+}) {
+  const [plainer, setPlainer] = useState<{ level: Level; a: Answer } | null>(null);
+  const [state, setState] = useState("");
+  useEffect(() => (setPlainer(null), setState("")), [given]);
+  const a = plainer?.a ?? given;
+  const next = simpler(plainer?.level ?? level ?? "simple");
+  const step = () => {
+    if (!again || !next) return;
+    setState("busy");
+    again(next)
+      .then((ans) => (setPlainer({ level: next, a: ans }), setState("")))
+      .catch((e) => setState(e instanceof NeedKey ? "Add your API key in the Explain window first." : String(e.message ?? e)));
+  };
   return (
     <div className="answer">
       <p>
         <Rich text={a.answer} />
       </p>
+      {again && next && (
+        <button className="sunk simpler" onClick={step} disabled={state === "busy"} title="Say it again in plainer words">
+          {state === "busy" ? "Simplifying…" : "Simpler"}
+        </button>
+      )}
+      {state && state !== "busy" && <p className="muted small">{state}</p>}
       {a.places.length > 0 && (
         <div className="chips">
           {a.places.map((id) => (
@@ -63,7 +96,7 @@ export function AskBox({
   const level = useContext(LevelContext);
   const [q, setQ] = useState("");
   const [state, setState] = useState<"idle" | "busy" | "key" | string>("idle");
-  const [a, setA] = useState<Answer | null>(null);
+  const [a, setA] = useState<{ q: string; a: Answer } | null>(null);
   if (!isLive) return <p className="ask-off muted small">To ask questions, open the map with <code>understanding serve</code>.</p>;
   const go = () => {
     const text = q.trim();
@@ -71,7 +104,7 @@ export function AskBox({
     setState("busy");
     askQuestion(text, level, at, hints)
       .then((ans) => {
-        setA(ans);
+        setA({ q: text, a: ans });
         setState("idle");
         onAnswer?.(ans);
       })
@@ -90,7 +123,9 @@ export function AskBox({
       </form>
       {state === "key" && <KeyBox onDone={go} />}
       {state !== "idle" && state !== "busy" && state !== "key" && <p className="muted small">{state}</p>}
-      {a && <AnswerView index={index} a={a} onGo={onGo} />}
+      {a && (
+        <AnswerView index={index} a={a.a} onGo={onGo} level={level} again={(l) => askQuestion(a.q, l, at, hints)} />
+      )}
     </div>
   );
 }

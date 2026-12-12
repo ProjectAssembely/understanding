@@ -5,7 +5,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { AnswerView, askQuestion, type Answer } from "./Ask";
 import { KeyBox } from "./Breakdown";
 import { LevelContext } from "./level";
-import { isLive, NeedKey, OverBudget } from "./live";
+import { isLive, NeedKey, OverBudget, type Turn } from "./live";
 import type { Index } from "./model";
 import { Rich } from "./Rich";
 import { storySoFar, type Stop } from "./tour";
@@ -15,6 +15,9 @@ interface Talk {
   stop: number;
   q: string;
   a: Answer;
+  /** Where and with what history it was asked, so "Simpler" asks the same thing again. */
+  id?: string;
+  history: Turn[];
 }
 
 function TourAsk({ index, stops, at, onGo }: { index: Index; stops: Stop[]; at: number; onGo: (id: string) => void }) {
@@ -36,7 +39,7 @@ function TourAsk({ index, stops, at, onGo }: { index: Index; stops: Stop[]; at: 
     const history = talk.slice(-6).map((t) => ({ q: t.q, a: t.a.answer }));
     askQuestion(text, level, id, undefined, { story: storySoFar(stops, at), history })
       .then((a) => {
-        setTalk((t) => [...t, { stop: at, q: text, a }]);
+        setTalk((t) => [...t, { stop: at, q: text, a, id, history }]);
         setQ("");
         setState("idle");
       })
@@ -52,7 +55,13 @@ function TourAsk({ index, stops, at, onGo }: { index: Index; stops: Stop[]; at: 
                 {t.stop !== at && <span className="where">at {stops[t.stop]?.title}</span>}
                 {t.q}
               </div>
-              <AnswerView index={index} a={t.a} onGo={onGo} />
+              <AnswerView
+                index={index}
+                a={t.a}
+                onGo={onGo}
+                level={level}
+                again={(l) => askQuestion(t.q, l, t.id, undefined, { story: storySoFar(stops, t.stop), history: t.history })}
+              />
             </div>
           ))}
           <div ref={end} />

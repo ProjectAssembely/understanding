@@ -17,7 +17,7 @@ import { SaveControl } from "./Tray";
 import { NeighbourMap } from "./MiniMap";
 import { overview } from "./overview";
 import { learningPath } from "./path";
-import { explanationFor, KIND_PLAIN, keepExplanation, useLevel } from "./level";
+import { explanationFor, KIND_PLAIN, keepExplanation, LevelContext, simpler, useLevel, type Level } from "./level";
 import type { TrayItem } from "./tray";
 import type { Evidence, Explanation, Finding, GEdge, GNode } from "./types";
 
@@ -871,19 +871,28 @@ const SECTIONS: Record<string, [string, string][]> = {
  *  one each press). */
 export function Explained({ index, id, askAt }: { index: Index; id: string | null; askAt: number }) {
   const all = index.analysis.explanations;
-  const level = useLevel();
+  const chosen = useLevel();
+  // "Simpler" steps this one answer down a level; a new place or level starts over
+  const [plainer, setPlainer] = useState<Level | null>(null);
+  useEffect(() => setPlainer(null), [id, chosen]);
+  const level = plainer ?? chosen;
   const [, setFetched] = useState(0);
   const [state, setState] = useState<"idle" | "busy" | "key" | string>("idle");
   const handled = useRef(askAt);
   useEffect(() => setState("idle"), [id, level]);
+  // after the reset above, so its "busy" stands
+  useEffect(() => {
+    if (plainer && id && !explanationFor(index.analysis, id, plainer)) go(plainer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plainer]);
   // written for the chosen reader level: switching level shows that level's answer, if any
   const e: Explanation | undefined = id ? explanationFor(index.analysis, id, level) : undefined;
-  const go = () => {
+  const go = (at: Level = level) => {
     if (!id) return;
     setState("busy");
-    ask({ what: "node", id, level })
+    ask({ what: "node", id, level: at })
       .then(({ result }) => {
-        keepExplanation(index.analysis, id, level, result as unknown as Explanation);
+        keepExplanation(index.analysis, id, at, result as unknown as Explanation);
         setFetched((n) => n + 1);
         setState("idle");
       })
@@ -895,9 +904,20 @@ export function Explained({ index, id, askAt }: { index: Index; id: string | nul
     if (!e && id && isLive) go();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askAt]);
-  if (e) return <ExplanationCard key={level} e={e} id={id ?? undefined} />;
+  const next = simpler(level);
+  // only a written answer can be said more plainly; one already cached costs nothing
+  const step =
+    isLive && id && next && e && e.model !== "analyzer (no AI)"
+      ? () => setPlainer(next)
+      : undefined;
+  if (e)
+    return (
+      <LevelContext.Provider value={level}>
+        <ExplanationCard key={level} e={e} id={id ?? undefined} onSimpler={step} plainer={plainer !== null} />
+      </LevelContext.Provider>
+    );
   if (!id) return null;
-  if (state === "key") return <KeyBox onDone={go} />;
+  if (state === "key") return <KeyBox onDone={() => go()} />;
   if (state === "busy") return <p className="muted ex-wait">Writing an explanation…</p>;
   if (state !== "idle") return <p className="error small">{state}</p>;
   return id === "repo" && !isLive && Object.keys(all ?? {}).length === 0 ? (
@@ -916,7 +936,21 @@ type More = { summary: string; context: string; example: string };
 
 /** An explanation kept short: one line, then a chip for each part that has something to say.
  *  Click a chip to open that part; "More context" asks the model to go deeper. */
-export function ExplanationCard({ e: given, id, lead = true }: { e: Explanation; id?: string; lead?: boolean }) {
+export function ExplanationCard({
+  e: given,
+  id,
+  lead = true,
+  onSimpler,
+  plainer = false,
+}: {
+  e: Explanation;
+  id?: string;
+  lead?: boolean;
+  /** Say it again one reader level plainer; absent at the plainest level. */
+  onSimpler?: () => void;
+  /** This answer is a plainer one than the chosen level. */
+  plainer?: boolean;
+}) {
   // simple code is answered by the analyzer with no model; the reader can still ask the AI
   const [asked, setAsked] = useState<Explanation | null>(null);
   const level = useLevel();
@@ -958,7 +992,7 @@ export function ExplanationCard({ e: given, id, lead = true }: { e: Explanation;
     <section className="explained">
       <div className="ex-head">
         <span>Explained</span>
-        <span className="tcount">{e.model}</span>
+        <span className="tcount">{plainer ? `simpler · ${e.model}` : e.model}</span>
       </div>
       {lead && <p className="ex-lead"><Rich text={e.summary} /></p>}
       <div className="ex-chips">
@@ -975,6 +1009,11 @@ export function ExplanationCard({ e: given, id, lead = true }: { e: Explanation;
         {isLive && id && !noAI && (
           <button className={`ex-chip sunk${open === "more" ? " solid" : ""}`} onClick={() => (open === "more" ? setOpen(null) : getMore())}>
             More context
+          </button>
+        )}
+        {onSimpler && (
+          <button className="ex-chip sunk" title="Say it again in plainer words" onClick={onSimpler}>
+            Simpler
           </button>
         )}
       </div>
