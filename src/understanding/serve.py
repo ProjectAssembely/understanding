@@ -21,10 +21,11 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from understanding import explain as ex
 from understanding.budget import Budget, Budgeted, OverBudget, state_file
+from understanding.live_run import LiveRun, RunError, entries
 from understanding.report import render_html
 
 MAX_BODY = 16_384
@@ -54,6 +55,8 @@ class Helper:
         make_claude: Callable[[str, str | None], ex.Provider] | None = None,
         budget: Budget | None = None,
         maps_dir: Path | None = None,
+        repo_root: Path | None = None,
+        trust_runs: bool = False,
     ) -> None:
         self.token = secrets.token_hex(16)
         self.lock = threading.Lock()
@@ -68,6 +71,10 @@ class Helper:
         self.configure(provider, model)
         self.data: dict | None = None
         self.path: Path | None = None
+        # where the repo's files are, for the sky monitor's runs
+        self.repo_root = repo_root
+        self.trust_runs = trust_runs
+        self.run: LiveRun | None = None
         self.cache: dict[str, Any] = {}
         if data is not None and analysis_path is not None:
             self.load(data, analysis_path)
@@ -205,6 +212,63 @@ class Helper:
             ],
         }
 
+    # ---- the sky monitor: run the repo and follow it live ----------------------------------
+    def run_info(self) -> dict:
+        from understanding.watch import sandbox_engine
+
+        return {
+            "entries": entries(self.data) if self.data else [],
+            "sandbox": sandbox_engine() is not None,
+            "trusted": self.trust_runs,
+            "has_files": self.repo_root is not None and self.repo_root.is_dir(),
+            "running": bool(self.run and self.run.outcome is None),
+        }
+
+    def start_run(self, choice: str, args: str = "") -> dict:
+        import shlex
+
+        from understanding.watch import entry_target
+
+        if self.data is None:
+            raise ex.ExplainError("open a repository first")
+        if self.repo_root is None or not self.repo_root.is_dir():
+            raise ex.ExplainError(
+                "the repository's files are not on this computer: open it from the start "
+                "screen, or start the helper with --repo FOLDER"
+            )
+        try:
+            extra = shlex.split(args)[:40] if args else []
+            target = entry_target(self.data, choice) + extra
+        except ValueError as e:
+            raise ex.ExplainError(str(e)) from e
+        self.stop_run()
+        run = LiveRun(self.data, self.repo_root, target, sandbox=not self.trust_runs)
+        try:
+            run.start()
+        except RunError as e:
+            raise ex.ExplainError(str(e)) from e
+        self.run = run
+        return {"started": True, "command": target, "sandbox": run.sandbox}
+
+    def run_events(self, out: int, calls: int, ends: int) -> dict:
+        if self.run is None:
+            return {"running": False, "outcome": None, "output": [], "calls": [], "ends": []}
+        return self.run.events(out, calls, ends)
+
+    def run_input(self, text: str) -> dict:
+        if self.run is None:
+            raise ex.ExplainError("nothing is running")
+        try:
+            self.run.send(text)
+        except RunError as e:
+            raise ex.ExplainError(str(e)) from e
+        return {"sent": True}
+
+    def stop_run(self) -> dict:
+        if self.run is not None:
+            self.run.stop()
+        return {"stopped": True}
+
     def ollama_models(self) -> list[str] | None:
         """The models Ollama has on this computer, or None when Ollama is not running."""
         import urllib.request
@@ -239,6 +303,19 @@ class Helper:
         self.maps_dir.mkdir(parents=True, exist_ok=True)
         path = self.maps_dir / f"{name}.json"
         path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        if folder.is_dir():
+            root = folder.resolve()
+        else:
+            # a downloaded repo is kept as files, so the sky monitor can run it in a sandbox
+            root = self.maps_dir / f"{name}-src"
+            for sf in snap.files:
+                dest = (root / sf.path).resolve()
+                if root.resolve() not in dest.parents:
+                    continue  # never write outside the folder
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(sf.content)
+        self.stop_run()
+        self.repo_root = root
         self.load(data, path)
         return {"repo": data.get("repo"), "path": str(path)}
 
@@ -388,11 +465,18 @@ def make_handler(helper: Helper, port_ref: list[int]) -> type[BaseHTTPRequestHan
             if urlsplit(self.path).path in ("/", "/index.html", "/spotify"):
                 html = render_html(helper.data, live_token=helper.token)
                 return self._send(200, html.encode(), "text/html; charset=utf-8")
-            if self.path in ("/api/status", "/api/options"):
+            url = urlsplit(self.path)
+            if url.path in ("/api/status", "/api/options", "/api/run", "/api/run/events"):
                 if not self._allowed():
                     return self._json(403, {"error": "forbidden"})
-                if self.path == "/api/options":
+                if url.path == "/api/options":
                     return self._json(200, helper.options())
+                if url.path == "/api/run":
+                    return self._json(200, helper.run_info())
+                if url.path == "/api/run/events":
+                    q = parse_qs(url.query)
+                    n = lambda k: int((q.get(k) or ["0"])[0] or 0)  # noqa: E731
+                    return self._json(200, helper.run_events(n("out"), n("calls"), n("ends")))
                 return self._json(200, helper.status())
             self._send(404, b"not found", "text/plain")
 
@@ -423,6 +507,13 @@ def make_handler(helper: Helper, port_ref: list[int]) -> type[BaseHTTPRequestHan
                     return self._json(200, helper.status())
                 if self.path == "/api/open":
                     return self._json(200, helper.open_repo(str(req.get("repo", ""))))
+                if self.path == "/api/run/start":
+                    choice, args = str(req.get("entry", "")), str(req.get("args", ""))
+                    return self._json(200, helper.start_run(choice, args))
+                if self.path == "/api/run/input":
+                    return self._json(200, helper.run_input(str(req.get("text", ""))))
+                if self.path == "/api/run/stop":
+                    return self._json(200, helper.stop_run())
             except NeedKey as e:
                 return self._json(401, {"error": str(e), "need_key": True})
             except OverBudget as e:
