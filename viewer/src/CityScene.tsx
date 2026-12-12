@@ -926,6 +926,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       spire: new THREE.CylinderGeometry(0.22, 0.5, 1, 4, 1).rotateY(Math.PI / 4),
       lot: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     };
+    // colour by group, or by findings, never both: with findings on, the groups go neutral so
+    // the red, orange and yellow are the only colours on the map
+    const NEUTRAL = theme === "dark" ? "#7c848e" : "#9aa1a8";
+    const tint = (col: string) => (showFindings ? NEUTRAL : col);
     const cityLabels: { city: City; at: [number, number] }[] = [];
     for (const c of map.cities) {
       // on the globe, outside libraries wait greyed out on the far side until switched on
@@ -934,15 +938,15 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       if (asleep) (plot.material as THREE.MeshBasicMaterial).color.lerp(bg, 0.5);
       plot.userData = { select: { kind: "node", id: c.id } };
       pickable.push(plot);
-      outlines.push(line(rect(c.x, c.z, c.w, c.d), Y.plot + 0.005, new THREE.Color(c.external ? "#8a96a3" : c.color), 2.2));
+      outlines.push(line(rect(c.x, c.z, c.w, c.d), Y.plot + 0.005, new THREE.Color(c.external ? "#8a96a3" : tint(c.color)), 2.2));
       cityLabels.push({ city: c, at: [c.x + c.w / 2, c.z] });
 
       for (const b of c.blocks) {
         const blk = plane(b.x, b.z, b.w, b.d, Y.block, new THREE.Color(T.plaza));
         blk.userData = { select: { kind: "node", id: b.id } };
         pickable.push(blk);
-        outlines.push(line(rect(b.x, b.z, b.w, b.d), Y.block + 0.005, new THREE.Color(c.color), 1.4));
-        const bname = groundText(b.name, b.w - 0.3, 0.62, ink(c.color).getStyle(), 700);
+        outlines.push(line(rect(b.x, b.z, b.w, b.d), Y.block + 0.005, new THREE.Color(tint(c.color)), 1.4));
+        const bname = groundText(b.name, b.w - 0.3, 0.62, ink(tint(c.color)).getStyle(), 700);
         bname.position.set(b.x + b.w / 2, Y.text + 0.005, b.z + 0.42);
         world.add(bname);
       }
@@ -981,8 +985,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         const f = b.w * 0.82; // footprint
         const h = b.h;
         const y0 = Y.base;
-        const frame = c.external ? "#9aa5b1" : c.color;
-        const glassC = new THREE.Color(T.glass).lerp(new THREE.Color(c.color), 0.12);
+        const frame = c.external ? "#9aa5b1" : tint(c.color);
+        const glassC = new THREE.Color(T.glass).lerp(new THREE.Color(tint(c.color)), 0.12);
         const roof = (x: number, y: number, z: number, w: number, d: number, round = false) =>
           add(round ? GEO.cyl : GEO.box, T.roof, x, y + 0.04, z, w, 0.08, d);
         switch (kind) {
@@ -1089,11 +1093,12 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     // ones that stay when you zoom out
     const weight = (r: Road) => Math.log2(1 + r.edges.length) / Math.log2(1 + maxCount);
     const roadWeight = new Map<Line2, number>();
+    const hiddenRoads = new Set<Line2>();
     const roadPx = (r: Road) => 1 + 3 * weight(r);
     const externalCity = (id: string) => map.cityById.get(id)?.external ?? false;
     for (const r of map.roads) {
       if (!libraries && (externalCity(r.source) || externalCity(r.target))) continue;
-      let color = new THREE.Color(r.kind === "imports" ? "#9a8fb8" : r.color);
+      let color = new THREE.Color(r.kind === "imports" ? "#9a8fb8" : tint(r.color));
       if (r.likely) color = color.lerp(bg, 0.45);
       const l = line(r.points, Y.road, color, roadPx(r));
       l.material.transparent = true;
@@ -1145,7 +1150,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const signCount = cityLabels.filter(({ city }) => !city.external).length;
     const signK = THREE.MathUtils.clamp(1 - (signCount - 25) / 160, 0.66, 1);
     layer.style.setProperty("--sign-k", signK.toFixed(3));
-    for (const d of map.districts) makeLab(d.name, "district", d.x + 4, 0.3, d.labelZ, 500, d.color);
+    for (const d of map.districts) makeLab(d.name, "district", d.x + 4, 0.3, d.labelZ, 500, tint(d.color));
     if (pinAt) {
       const pl = makeLab("Start here", "pin", pinAt.x, Y.base + pinAt.top + 5.2, pinAt.z, 2900);
       pl.el.title = "Start the tour here";
@@ -1160,7 +1165,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     for (const { city: c, at } of cityLabels) {
       const size = 10 + Math.min(80, (c.w * c.d) / 8);
       const used = 10 + (80 * Math.log2(1 + (callsIn.get(c.id) ?? 0))) / Math.log2(1 + maxIn) + size / 100;
-      const lab = makeLab(c.label, c.external ? (libraries ? "city ext" : "city ext off") : "city", at[0], 0.3, at[1], size, c.external ? "#8a7356" : c.color);
+      const lab = makeLab(c.label, c.external ? (libraries ? "city ext" : "city ext off") : "city", at[0], 0.3, at[1], size, c.external ? "#8a7356" : tint(c.color));
       lab.id = c.id;
       cityRank.set(lab, { size, used });
     }
@@ -1313,10 +1318,17 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       g.clear();
     };
 
+    // Less: a road is drawn only when it belongs to what is picked or hovered; More: all of
+    // them, the ones not picked dimmed
+    let roadKeep: ((id: string) => boolean) | null = null;
     const setRoads = (keep: ((id: string) => boolean) | null) => {
+      roadKeep = keep;
+      hiddenRoads.clear();
       for (const [id, l] of roadLines) {
         const base = roadBase.get(id)!;
-        l.material.color.copy(keep && !keep(id) ? base.clone().lerp(bg, T.dimFade) : base);
+        const on = keep ? keep(id) : !lessRef.current;
+        if (lessRef.current && !on) hiddenRoads.add(l);
+        l.material.color.copy(keep && !on ? base.clone().lerp(bg, T.dimFade) : base);
       }
     };
 
@@ -1704,6 +1716,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       },
       setLess: (on: boolean) => {
         lessRef.current = on;
+        setRoads(roadKeep);
         rankCities();
         setSelection(currentSelection);
       },
@@ -1862,7 +1875,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         ? (camera.position.distanceTo(centre) - R) / Math.max(1, fitDistance0 - R)
         : camera.position.distanceTo(controls.target) / fitDistance0;
       const cut = THREE.MathUtils.clamp((far - 0.35) * 0.75, 0, 0.6);
-      for (const [l, w] of roadWeight) l.visible = w >= cut;
+      for (const [l, w] of roadWeight) l.visible = w >= cut && !hiddenRoads.has(l);
       zoomK = THREE.MathUtils.clamp(1.2 - far * 0.7, 0.3, 1);
       applyZoom();
       // dashes run slowly from caller to callee
