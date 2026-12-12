@@ -19,6 +19,7 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from understanding import explain as ex
 from understanding.budget import Budget, Budgeted, OverBudget
@@ -242,7 +243,8 @@ def make_handler(helper: Helper, port_ref: list[int]) -> type[BaseHTTPRequestHan
         def do_GET(self) -> None:  # noqa: N802
             if not self._local():
                 return self._send(403, b"forbidden", "text/plain")
-            if self.path in ("/", "/index.html"):
+            # /spotify is where Spotify sends the reader back after the radio's sign-in
+            if urlsplit(self.path).path in ("/", "/index.html", "/spotify"):
                 html = render_html(helper.data, live_token=helper.token)
                 return self._send(200, html.encode(), "text/html; charset=utf-8")
             if self.path == "/api/status":
