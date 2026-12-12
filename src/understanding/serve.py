@@ -58,6 +58,7 @@ class Helper:
             "claude": (ex.DEFAULT_MODEL, ex.DEEP_MODEL),
             "ollama": (ex.OLLAMA_MODEL, ex.OLLAMA_MODEL),
             "claude-code": (ex.CC_MODEL, ex.CC_DEEP_MODEL),
+            "hybrid": (ex.DEFAULT_MODEL, ex.DEEP_MODEL),  # Claude's half; Ollama's below
         }[provider]
         # one model when the user names it; otherwise a light one, and a stronger one for
         # modules, the whole system and "more context"
@@ -69,7 +70,15 @@ class Helper:
         self.budget = budget or Budget(path=None)  # tests and embedders: no daily file
         self._make_claude = make_claude or self._claude
         self.provider: ex.Provider | None = None
-        if provider == "ollama":
+        self.local: ex.Provider | None = None
+        if provider == "hybrid":
+            self.local = ex.OllamaProvider(model or ex.OLLAMA_MODEL, ollama_host)
+            if model:  # the named model is the local one; Claude keeps its own split
+                self.model, self.deep_model = defaults
+        if provider == "hybrid":
+            if has_claude_credentials():
+                self.provider = self._with_local(self._make_claude(self.model, None))
+        elif provider == "ollama":
             self.provider = ex.OllamaProvider(self.model, ollama_host)
         elif provider == "claude-code":
             # raises StopExplaining when Claude Code is not installed
@@ -91,6 +100,9 @@ class Helper:
         client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
         return ex.ClaudeProvider(model, client=client, deep_model=self.deep_model)
 
+    def _with_local(self, cloud: ex.Provider) -> ex.Provider:
+        return ex.HybridProvider(self.local, cloud) if self.local else cloud
+
     def status(self) -> dict:
         return {
             "connected": self.provider is not None,
@@ -100,17 +112,19 @@ class Helper:
         }
 
     def _model_names(self) -> str:
+        if isinstance(self.local, ex.OllamaProvider):
+            return f"{self.local.model} on this machine, Claude for the big picture"
         if self.model == self.deep_model:
             return self.model
         return f"{self.model}, {self.deep_model} for wider views"
 
     def set_key(self, key: str) -> dict:
         key = key.strip()
-        if self.kind != "claude":
+        if self.kind not in ("claude", "hybrid"):
             raise ex.ExplainError("this helper needs no key: it does not use the Anthropic API")
         if not key.startswith("sk-ant-") or len(key) > 300 or not key.isprintable():
             raise ex.ExplainError("that does not look like an Anthropic API key (sk-ant-...)")
-        self.provider = self._make_claude(self.model, key)
+        self.provider = self._with_local(self._make_claude(self.model, key))
         return self.status()
 
     def explain(self, req: dict) -> dict:

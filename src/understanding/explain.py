@@ -40,7 +40,7 @@ CC_MODEL, CC_DEEP_MODEL = "haiku", "sonnet"  # the same split through Claude Cod
 DEEP_LEVELS = ("system", "question")
 NO_AI = "analyzer (no AI)"
 OLLAMA_MODEL = "qwen2.5-coder:7b"
-PROVIDERS = ["claude", "claude-code", "ollama"]
+PROVIDERS = ["claude", "claude-code", "ollama", "hybrid"]
 # models that take server-side refusal fallbacks (Haiku has none)
 _FALLBACK_MODELS = ("claude-opus-", "claude-sonnet-5-5", "claude-fable-", "claude-mythos-")
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -638,6 +638,33 @@ class ClaudeProvider(Provider):
             except ExplainError as e:
                 out.append(e)
         return out
+
+
+class HybridProvider(Provider):
+    """Free local answers for the everyday pieces, Claude for the big picture.
+
+    Functions, classes, line notes, picked lines and words go to a local model (Ollama, free
+    and private); modules, the whole repo, "More context" and questions go to Claude, where a
+    small local model is weakest. An option, not the default: a 7B local model writes
+    noticeably plainer function explanations than Claude Haiku."""
+
+    name = "hybrid"
+    LOCAL_LEVELS = ("function", "class")
+
+    def __init__(self, local: Provider, cloud: Provider) -> None:
+        self.local = local
+        self.cloud = cloud
+
+    def _pick(self, level: str) -> Provider:
+        return self.local if level in self.LOCAL_LEVELS else self.cloud
+
+    def complete(self, system: str, cached: str, prompt: str, schema: dict, level: str) -> dict:
+        return self._pick(level).complete(system, cached, prompt, schema, level)
+
+    def complete_many(self, items: list[tuple]) -> list[dict | ExplainError] | None:
+        if all(it[4] not in self.LOCAL_LEVELS for it in items):
+            return self.cloud.complete_many(items)
+        return None  # local requests go one at a time
 
 
 class OllamaProvider(Provider):

@@ -157,6 +157,9 @@ understanding serve analysis.json --provider claude-code
 # or a local model with Ollama, free and private
 ollama pull qwen2.5-coder:7b
 understanding explain analysis.json --provider ollama
+
+# or both: the local model writes functions and line notes for free, Claude the big picture
+understanding serve analysis.json --provider hybrid
 ```
 
 - **`serve`** opens the map with a small helper on 127.0.0.1. If it finds no credentials it asks for your API key, which stays in the helper's memory and is never written to disk or into the page. A saved HTML file can't connect anywhere.
