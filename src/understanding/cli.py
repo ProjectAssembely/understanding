@@ -160,6 +160,12 @@ def _ai_options(p: argparse.ArgumentParser) -> None:
     )
     g.add_argument("--ollama-host", default="http://localhost:11434")
     g.add_argument("--workers", type=int, default=4, help="requests in parallel (default 4)")
+    g.add_argument(
+        "--no-batch",
+        action="store_true",
+        help="with --provider claude, send requests one at a time instead of as half-price "
+        "batches (batches usually finish within minutes, at most 24 hours)",
+    )
     _budget_options(g)
     g.add_argument("--include-tests", action="store_true", help="explain test functions too")
     g.add_argument("--limit", type=int, help="explain at most N functions (to try it out)")
@@ -198,6 +204,10 @@ def _budget(args: argparse.Namespace):
         daily_requests=args.daily_requests,
         daily_tokens=args.daily_tokens,
     )
+
+
+# groups this large go as one half-price batch (smaller ones are not worth the wait)
+BATCH_MIN = 10
 
 
 def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
@@ -268,6 +278,7 @@ def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
             memo=memo,
             shortcuts=not args.no_shortcuts,
             reuse=not args.force,
+            batch_min=0 if getattr(args, "no_batch", False) else BATCH_MIN,
         )
     except ex.StopExplaining as e:
         print(f"error: {e}", file=sys.stderr)

@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import tempfile
 import textwrap
+import time
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
@@ -514,6 +515,11 @@ class Provider:
     def complete(self, system: str, cached: str, prompt: str, schema: dict, level: str) -> dict:
         raise NotImplementedError
 
+    def complete_many(self, items: list[tuple]) -> list[dict | ExplainError] | None:
+        """Many requests at once (each a ``complete`` argument tuple), or None when this
+        provider has no cheaper way than one at a time."""
+        return None
+
 
 class ClaudeProvider(Provider):
     """Claude through the user's own credentials (``ant auth login`` or ``ANTHROPIC_API_KEY``)."""
@@ -542,9 +548,11 @@ class ClaudeProvider(Provider):
         self.model = model
         self.deep_model = deep_model or model
 
-    def complete(self, system: str, cached: str, prompt: str, schema: dict, level: str) -> dict:
+    def _request(
+        self, system: str, cached: str, prompt: str, schema: dict, level: str
+    ) -> dict[str, Any]:
         model = self.deep_model if level in DEEP_LEVELS else self.model
-        kwargs: dict[str, Any] = {
+        return {
             "model": model,
             "max_tokens": 8000,
             "system": [
@@ -558,23 +566,8 @@ class ClaudeProvider(Provider):
                 "format": {"type": "json_schema", "schema": schema},
             },
         }
-        try:
-            if model.startswith(_FALLBACK_MODELS):
-                resp = self.client.beta.messages.create(
-                    betas=[_FALLBACK_BETA], fallbacks="default", **kwargs
-                )
-            else:
-                resp = self.client.messages.create(**kwargs)
-        except Exception as e:  # anthropic errors, without importing anthropic at module level
-            status = getattr(e, "status_code", None)
-            if status in (401, 403):
-                raise StopExplaining(
-                    "Anthropic refused the credentials. Run `ant auth login`, "
-                    "or check ANTHROPIC_API_KEY."
-                ) from e
-            if status == 400 or status == 404:
-                raise StopExplaining(f"the API rejected the request: {e}") from e
-            raise ExplainError(f"{type(e).__name__}: {e}") from e
+
+    def _read(self, resp: Any, model: str) -> dict:
         if resp.stop_reason == "refusal":
             raise ExplainError("the model declined")
         if resp.stop_reason == "max_tokens":
@@ -585,6 +578,65 @@ class ClaudeProvider(Provider):
         out = _parse(text)
         out["model"] = getattr(resp, "model", None) or model
         out["_tokens"] = _usage_tokens(getattr(resp, "usage", None))
+        return out
+
+    @staticmethod
+    def _failed(e: Exception) -> ExplainError:
+        status = getattr(e, "status_code", None)
+        if status in (401, 403):
+            return StopExplaining(
+                "Anthropic refused the credentials. Run `ant auth login`, "
+                "or check ANTHROPIC_API_KEY."
+            )
+        if status == 400 or status == 404:
+            return StopExplaining(f"the API rejected the request: {e}")
+        return ExplainError(f"{type(e).__name__}: {e}")
+
+    def complete(self, system: str, cached: str, prompt: str, schema: dict, level: str) -> dict:
+        kwargs = self._request(system, cached, prompt, schema, level)
+        model = kwargs["model"]
+        try:
+            if model.startswith(_FALLBACK_MODELS):
+                resp = self.client.beta.messages.create(
+                    betas=[_FALLBACK_BETA], fallbacks="default", **kwargs
+                )
+            else:
+                resp = self.client.messages.create(**kwargs)
+        except Exception as e:  # anthropic errors, without importing anthropic at module level
+            raise self._failed(e) from e
+        return self._read(resp, model)
+
+    # Batches cost half the price of one-at-a-time requests. Most finish within minutes (at
+    # most 24 hours); a layer is sent as one batch, since the next layer reads its answers.
+    BATCH_POLL = (10.0, 60.0)
+
+    def complete_many(self, items: list[tuple]) -> list[dict | ExplainError] | None:
+        reqs = [self._request(*it) for it in items]
+        try:
+            batch = self.client.messages.batches.create(
+                requests=[{"custom_id": str(i), "params": r} for i, r in enumerate(reqs)]
+            )
+            wait = self.BATCH_POLL[0]
+            while batch.processing_status != "ended":
+                time.sleep(wait)
+                wait = min(wait * 1.5, self.BATCH_POLL[1])
+                batch = self.client.messages.batches.retrieve(batch.id)
+            got: dict[str, Any] = {
+                r.custom_id: r.result for r in self.client.messages.batches.results(batch.id)
+            }
+        except Exception as e:
+            raise self._failed(e) from e
+        out: list[dict | ExplainError] = []
+        for i, r in enumerate(reqs):
+            res = got.get(str(i))
+            if res is None or res.type != "succeeded":
+                kind = getattr(res, "type", "missing")
+                out.append(ExplainError(f"batch request {kind}"))
+                continue
+            try:
+                out.append(self._read(res.message, r["model"]))
+            except ExplainError as e:
+                out.append(e)
         return out
 
 
@@ -827,12 +879,15 @@ def explain(
     memo: dict[str, dict] | None = None,
     shortcuts: bool = True,
     reuse: bool = True,
+    batch_min: int = 0,
 ) -> dict[str, int]:
     """Fill ``data["explanations"]`` in place. Returns counts of written and failed nodes.
 
     ``memo`` maps a node's code fingerprint to an earlier explanation: code that has not
     changed since is reused (unless ``reuse`` is off), and new answers are added to it. Simple
-    code gets a ready answer from the analyzer (``shortcuts``) instead of a model call."""
+    code gets a ready answer from the analyzer (``shortcuts``) instead of a model call. Groups
+    of at least ``batch_min`` requests (0: never) go as one half-price batch when the provider
+    offers it."""
     f = Facts(data)
     done: dict[str, dict] = data.setdefault("explanations", {})
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
@@ -847,18 +902,37 @@ def explain(
             continue
         level = _level(f.by_id[layer[0]]["kind"]) or "function"
 
-        def one(nid: str, level: str = level) -> tuple[str, dict | None, str]:
+        def args(nid: str, level: str = level) -> tuple:
             # modules and packages read the explanations of their own parts
+            prompt = build_prompt(f, nid, done)
+            ctx = repo_map(f, nid) if level in ("function", "class") else cached
+            return SYSTEM_PROMPT, ctx, prompt, SCHEMAS[level], level
+
+        def one(nid: str, level: str = level) -> tuple[str, dict | None, str]:
             try:
-                prompt = build_prompt(f, nid, done)
-                ctx = repo_map(f, nid) if level in ("function", "class") else cached
-                out = provider.complete(SYSTEM_PROMPT, ctx, prompt, SCHEMAS[level], level)
+                out = provider.complete(*args(nid, level))
                 out.pop("_tokens", None)
                 return nid, out, ""
             except StopExplaining:
                 raise
             except ExplainError as e:
                 return nid, None, str(e)
+
+        def many(group: list[str], level: str = level) -> list[tuple[str, dict | None, str]] | None:
+            if not batch_min or len(group) < batch_min:
+                return None
+            got = provider.complete_many([args(nid, level) for nid in group])
+            if got is None:
+                return None
+            progress(f"  sent {len(group)} {level} requests as one half-price batch")
+            rows: list[tuple[str, dict | None, str]] = []
+            for nid, r in zip(group, got, strict=True):
+                if isinstance(r, dict):
+                    r.pop("_tokens", None)
+                    rows.append((nid, r, ""))
+                else:
+                    rows.append((nid, None, str(r)))
+            return rows
 
         if level == "module":
             # packages after the modules inside them: run sequentially by depth groups
@@ -870,7 +944,8 @@ def explain(
             batches = [layer]
         for batch in batches:
             with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-                for nid, result, err in pool.map(one, batch):
+                rows = many(batch)
+                for nid, result, err in rows if rows is not None else pool.map(one, batch):
                     if result is None:
                         counts["failed"] += 1
                         progress(f"  skipped {nid}: {err}")

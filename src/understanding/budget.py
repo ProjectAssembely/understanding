@@ -139,3 +139,16 @@ class Budgeted(Provider):
             tokens = (len(system) + len(cached) + len(prompt) + len(json.dumps(out))) // 4
         self.budget.record(tokens)
         return out
+
+    def complete_many(self, items: list[tuple]) -> list | None:
+        self.budget.check()
+        got = self.inner.complete_many(items)
+        if got is None:
+            return None
+        for it, out in zip(items, got, strict=True):
+            tokens = out.pop("_tokens", None) if isinstance(out, dict) else None
+            if not isinstance(tokens, int) or tokens <= 0:
+                tokens = sum(len(x) for x in it[:3]) // 4
+            # a batch is billed at half price: count it that way against the cap
+            self.budget.record(max(1, tokens // 2))
+        return got
