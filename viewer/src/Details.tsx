@@ -447,6 +447,7 @@ export function Legend({ theme }: { theme: ThemeName }) {
         <li><span className="sw square" style={{ ["--c" as string]: "#4f7390" }} /><span><b>City</b>: one module (one file). Its colour marks its plot, its sign and the roads that leave it.</span></li>
         <li><span className="sw square" style={{ ["--c" as string]: "#b08d4a" }} /><span><b>Walled block</b>: a class. Its methods stand inside the walls.</span></li>
         <li><span className="sw dot" style={{ ["--c" as string]: "#5a7f99" }} /><span><b>Building</b>: one function or method. The more calls it takes part in, the taller it is.</span></li>
+        <li><span className="sw dot" style={{ ["--c" as string]: "#5a7f99", opacity: 0.45 }} /><span><b>Faint building</b>: one you have already opened, so the parts you have not read yet stand out.</span></li>
       </ol>
       <h4>Building shapes</h4>
       <ol className="shapes">
