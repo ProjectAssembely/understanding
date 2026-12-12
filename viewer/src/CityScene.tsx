@@ -1766,17 +1766,51 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const screenTex = new THREE.CanvasTexture(screenCanvas);
     screenTex.colorSpace = THREE.SRGBColorSpace;
     const monitor = new THREE.Group();
-    const frameMat = new THREE.MeshStandardMaterial({ color: theme === "dark" ? "#2a3240" : "#3a4048", roughness: 0.6, metalness: 0.3 });
-    const frameBox = new THREE.Mesh(new THREE.BoxGeometry(monW * 1.04, monH * 1.06, span * 0.012), frameMat);
+    // Shaped like a desk monitor: a thin dark bezel, a slim grey neck behind it and a flat oval-cornered base.
+    const bezelMat = new THREE.MeshStandardMaterial({ color: "#18191c", roughness: 0.45, metalness: 0.2 });
+    const standMat = new THREE.MeshStandardMaterial({
+      color: theme === "dark" ? "#8a8e95" : "#b4b8bd",
+      roughness: 0.4,
+      metalness: 0.35,
+      emissive: theme === "dark" ? "#2a2c30" : "#4a4c50",
+    });
+    const depth = span * 0.01;
+    const frameBox = new THREE.Mesh(new THREE.BoxGeometry(monW * 1.025, monH * 1.045, depth), bezelMat);
+    frameBox.position.y = -monH * 0.004;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(monW * 0.9, monH * 0.85, depth * 1.6), standMat);
+    back.position.z = -depth * 1.1;
+    const neckH = monH * 0.3;
+    const neck = new THREE.Mesh(new THREE.BoxGeometry(monW * 0.075, neckH, depth * 0.9), standMat);
+    neck.position.set(0, -monH * 0.5 - neckH / 2 + monH * 0.12, -depth * 2.1);
+    const baseW = monW * 0.36;
+    const baseShape = new THREE.Shape();
+    const bw = baseW / 2;
+    const bd = monW * 0.07;
+    const br = bd * 0.6;
+    baseShape.moveTo(-bw + br, -bd);
+    baseShape.lineTo(bw - br, -bd);
+    baseShape.quadraticCurveTo(bw, -bd, bw, -bd + br);
+    baseShape.lineTo(bw, bd - br);
+    baseShape.quadraticCurveTo(bw, bd, bw - br, bd);
+    baseShape.lineTo(-bw + br, bd);
+    baseShape.quadraticCurveTo(-bw, bd, -bw, bd - br);
+    baseShape.lineTo(-bw, -bd + br);
+    baseShape.quadraticCurveTo(-bw, -bd, -bw + br, -bd);
+    const baseH = monH * 0.025;
+    const base = new THREE.Mesh(new THREE.ExtrudeGeometry(baseShape, { depth: baseH, bevelEnabled: false }), standMat);
+    base.rotation.x = -Math.PI / 2;
+    const baseY = -monH * 0.5 - neckH + monH * 0.12;
+    base.position.set(0, baseY - baseH, -depth * 2.1 + bd * 0.3);
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(monW, monH), new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }));
-    screen.position.z = span * 0.0062;
-    monitor.add(frameBox, screen);
+    screen.position.z = depth / 2 + span * 0.0002;
+    monitor.add(back, neck, base, frameBox, screen);
     monitor.position.copy(monAt);
+    const cableTop = monAt.y + baseY - baseH;
     const cable = new THREE.Mesh(
-      new THREE.CylinderGeometry(span * 0.0025, span * 0.0025, monAt.y - monH * 0.53, 8),
+      new THREE.CylinderGeometry(span * 0.0025, span * 0.0025, cableTop, 8),
       new THREE.MeshStandardMaterial({ color: theme === "dark" ? "#4a5566" : "#5b6470", roughness: 0.8 }),
     );
-    cable.position.set(cx, (monAt.y - monH * 0.53) / 2, monAt.z);
+    cable.position.set(cx, cableTop / 2, monAt.z - depth * 2.1);
     if (!sphere) scene.add(monitor, cable);
     const drawScreen = (lines: string[], status: string) => {
       const g = screenCanvas.getContext("2d");
