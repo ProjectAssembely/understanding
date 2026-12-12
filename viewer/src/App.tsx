@@ -383,11 +383,6 @@ export function App({ analysis }: { analysis: Analysis }) {
           live={liveRun.trace}
         />
         {atMonitor && <MonitorScreen run={liveRun} />}
-        {isLive && shape === "flat" && !atMonitor && (
-          <p className={`look look-up${awake ? "" : " quiet"}`} title="Flick the mouse up quickly to look up at the sky monitor: run the repository in a sandbox and watch each step on the board">
-            <span aria-hidden>⌃</span> Swipe up to the monitor
-          </p>
-        )}
         <aside className={`nav${navOpen ? "" : " closed"}`} aria-hidden={!navOpen}>
           <div className="nav-head">
             <span>System</span>
