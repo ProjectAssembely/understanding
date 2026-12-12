@@ -217,6 +217,7 @@ def test_reader_questions_answer_with_real_places_and_cache(running):
     assert out["result"]["places"] == [] and out["result"]["answer"] == "answer text"
     prompt = fake.calls[-1][2]
     assert "Where are tasks saved?" in prompt and "todo.cli:main" in prompt and "nope" not in prompt
+    assert "calm, warm and steady" in prompt  # answers are meant to steady a lost reader
     n = len(fake.calls)
     code, body = call(base, "/api/explain", {**ask, "question": "where are tasks saved"}, t)
     assert json.loads(body)["cached"] is True and len(fake.calls) == n

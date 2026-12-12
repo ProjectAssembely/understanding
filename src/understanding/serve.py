@@ -186,7 +186,8 @@ class Helper:
         repo = next((n["id"] for n in self.data["nodes"] if n["kind"] == "repo"), None)
         whole = self.facts.digest(repo) if repo else "-"
         at = self.facts.digest(nid) if nid else ""
-        key = f"question|{whole}|{at}|{_question_key(q)}{per}"
+        # "calm": answers written before the tone rule are not reused
+        key = f"question|calm|{whole}|{at}|{_question_key(q)}{per}"
         if key in self.cache:
             return {"result": self.cache[key], "cached": True}
         if self.provider is None:
