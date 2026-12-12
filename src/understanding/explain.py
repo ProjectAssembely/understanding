@@ -697,13 +697,16 @@ def _unfence(text: str) -> str:
 
 
 def _usage_tokens(usage: Any) -> int:
-    """Every token a request used, read from an API or Claude Code usage block."""
+    """The tokens a request used, counted as they are billed: a cache read costs a tenth of a
+    fresh input token and a cache write a quarter more, so the usage cap tracks real cost
+    rather than the repo outline every request re-reads from the cache."""
     if usage is None:
         return 0
     get = usage.get if isinstance(usage, dict) else lambda k: getattr(usage, k, 0)
-    keys = ("input_tokens", "output_tokens", "cache_creation_input_tokens")
-    keys += ("cache_read_input_tokens",)
-    return sum(int(get(k) or 0) for k in keys)
+    n = lambda k: int(get(k) or 0)  # noqa: E731
+    billed = n("input_tokens") + n("output_tokens")
+    billed += 1.25 * n("cache_creation_input_tokens") + 0.1 * n("cache_read_input_tokens")
+    return round(billed)
 
 
 def _parse(text: str) -> dict:

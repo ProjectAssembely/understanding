@@ -3,7 +3,8 @@
 Two windows are counted: this session (one `explain` run or one `serve` helper) and today
 (every session on this computer, kept in a small file in the user's state folder). Each has a
 cap on requests and on tokens; 0 means no cap. Answers served from the cache cost nothing and
-are never counted. Requests already running when a cap is hit are allowed to finish, so a run
+are never counted, and tokens count as they are billed (a cache read is a tenth of a token).
+Requests already running when a cap is hit are allowed to finish, so a run
 with several workers can go a few requests over.
 """
 
