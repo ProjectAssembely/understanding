@@ -7,8 +7,10 @@ export const SWIPE = {
   intent: 8,
   /** a swipe must be this many times more vertical than sideways */
   steep: 1.2,
-  /** share of the view's height that drags the camera the whole way */
+  /** share of the view's height that drags the camera the whole way up */
   travel: 0.35,
+  /** and back down: shorter, since below the monitor there is less room */
+  travelDown: 0.15,
   /** let go past this share of the way and the glide finishes */
   commit: 0.15,
   /** or let go moving at least this fast (px per ms) the right way */
@@ -35,7 +37,7 @@ export function isSwipe(dir: "up" | "down", dx: number, dy: number): boolean {
 /** How far along (0 to 1) a drag of dy pixels has taken the camera. */
 export function progressOf(dir: "up" | "down", dy: number, height: number): number {
   const along = dir === "up" ? -dy : dy;
-  return Math.max(0, Math.min(1, along / Math.max(1, height * SWIPE.travel)));
+  return Math.max(0, Math.min(1, along / Math.max(1, height * (dir === "up" ? SWIPE.travel : SWIPE.travelDown))));
 }
 
 /** On letting go: finish the glide (true) or ease back (false). speed is px per ms, signed by screen y. */
