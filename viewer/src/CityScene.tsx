@@ -1754,7 +1754,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const to = new THREE.Vector3(p.x, 0, p.z);
       flight = arc(to, offset.clone().normalize(), offset.length());
     };
-    // ---- the sky monitor: a screen above the far edge of the board, joined to it by a cable ------
+    // ---- the sky monitor: a screen floating above the far edge of the board -----------------------
     // Looking up glides the camera to face it; the program running in the sandbox shows on it.
     // Looking down glides back to the board, where each call lights the place it ran in.
     const monW = span * 0.5;
@@ -1766,52 +1766,37 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const screenTex = new THREE.CanvasTexture(screenCanvas);
     screenTex.colorSpace = THREE.SRGBColorSpace;
     const monitor = new THREE.Group();
-    // Shaped like a desk monitor: a thin dark bezel, a slim grey neck behind it and a flat oval-cornered base.
-    const bezelMat = new THREE.MeshStandardMaterial({ color: "#18191c", roughness: 0.45, metalness: 0.2 });
-    const standMat = new THREE.MeshStandardMaterial({
-      color: theme === "dark" ? "#8a8e95" : "#b4b8bd",
-      roughness: 0.4,
-      metalness: 0.35,
-      emissive: theme === "dark" ? "#2a2c30" : "#4a4c50",
+    // A floating desk-monitor screen: a very thin dark bezel with a brushed-aluminium back.
+    const bezelMat = new THREE.MeshStandardMaterial({ color: "#141416", roughness: 0.4, metalness: 0.2 });
+    const backMat = new THREE.MeshStandardMaterial({
+      color: theme === "dark" ? "#c9cbcf" : "#e3e4e6",
+      roughness: 0.32,
+      metalness: 0.4,
+      emissive: theme === "dark" ? "#45474b" : "#86888c",
     });
-    const depth = span * 0.01;
-    const frameBox = new THREE.Mesh(new THREE.BoxGeometry(monW * 1.025, monH * 1.045, depth), bezelMat);
-    frameBox.position.y = -monH * 0.004;
-    const back = new THREE.Mesh(new THREE.BoxGeometry(monW * 0.9, monH * 0.85, depth * 1.6), standMat);
+    const depth = span * 0.006;
+    const frameBox = new THREE.Mesh(new THREE.BoxGeometry(monW * 1.012, monH * 1.02, depth), bezelMat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(monW * 0.9, monH * 0.85, depth * 1.4), backMat);
     back.position.z = -depth * 1.1;
-    const neckH = monH * 0.3;
-    const neck = new THREE.Mesh(new THREE.BoxGeometry(monW * 0.075, neckH, depth * 0.9), standMat);
-    neck.position.set(0, -monH * 0.5 - neckH / 2 + monH * 0.12, -depth * 2.1);
-    const baseW = monW * 0.36;
-    const baseShape = new THREE.Shape();
-    const bw = baseW / 2;
-    const bd = monW * 0.07;
-    const br = bd * 0.6;
-    baseShape.moveTo(-bw + br, -bd);
-    baseShape.lineTo(bw - br, -bd);
-    baseShape.quadraticCurveTo(bw, -bd, bw, -bd + br);
-    baseShape.lineTo(bw, bd - br);
-    baseShape.quadraticCurveTo(bw, bd, bw - br, bd);
-    baseShape.lineTo(-bw + br, bd);
-    baseShape.quadraticCurveTo(-bw, bd, -bw, bd - br);
-    baseShape.lineTo(-bw, -bd + br);
-    baseShape.quadraticCurveTo(-bw, -bd, -bw + br, -bd);
-    const baseH = monH * 0.025;
-    const base = new THREE.Mesh(new THREE.ExtrudeGeometry(baseShape, { depth: baseH, bevelEnabled: false }), standMat);
-    base.rotation.x = -Math.PI / 2;
-    const baseY = -monH * 0.5 - neckH + monH * 0.12;
-    base.position.set(0, baseY - baseH, -depth * 2.1 + bd * 0.3);
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(monW, monH), new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }));
     screen.position.z = depth / 2 + span * 0.0002;
-    monitor.add(back, neck, base, frameBox, screen);
+    monitor.add(back, frameBox, screen);
     monitor.position.copy(monAt);
-    const cableTop = monAt.y + baseY - baseH;
-    const cable = new THREE.Mesh(
-      new THREE.CylinderGeometry(span * 0.0025, span * 0.0025, cableTop, 8),
-      new THREE.MeshStandardMaterial({ color: theme === "dark" ? "#4a5566" : "#5b6470", roughness: 0.8 }),
-    );
-    cable.position.set(cx, cableTop / 2, monAt.z - depth * 2.1);
-    if (!sphere) scene.add(monitor, cable);
+    // While you look around the board the monitor drifts gently: it turns slowly toward you and
+    // bobs a little. Head on (looking up, or flying there) it settles square and still.
+    let lastDrift = 0;
+    const driftMonitor = (now: number) => {
+      const dt = Math.min(0.1, lastDrift ? (now - lastDrift) / 1000 : 0);
+      lastDrift = now;
+      const settle = monitorMode;
+      const toward = Math.atan2(camera.position.x - monAt.x, camera.position.z - monAt.z);
+      const turn = settle ? 0 : Math.max(-0.5, Math.min(0.5, toward));
+      const bob = settle ? 0 : Math.sin(now / 2600) * monH * 0.025;
+      const k = 1 - Math.exp(-dt * (settle ? 6 : 0.8));
+      monitor.rotation.y += (turn - monitor.rotation.y) * k;
+      monitor.position.y += (monAt.y + bob - monitor.position.y) * k;
+    };
+    if (!sphere) scene.add(monitor);
     const drawScreen = (lines: string[], status: string) => {
       const g = screenCanvas.getContext("2d");
       if (!g) return;
@@ -1848,6 +1833,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       stage.style.setProperty("--mon-y", `${((1 - a.y) / 2) * h + el.offsetTop}px`);
       stage.style.setProperty("--mon-w", `${((b.x - a.x) / 2) * w}px`);
       stage.style.setProperty("--mon-h", `${((a.y - b.y) / 2) * h}px`);
+      stage.dataset.mon = "placed";
     };
     // the live trace: each call lights its place, fading over about a second; places on a
     // chain that reached flagged code stay red
@@ -1903,6 +1889,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         if (sphere) return;
         monitorMode = true;
         controls.enabled = false;
+        if (stage) delete stage.dataset.mon;
         flight = arc(monAt, new THREE.Vector3(0, 0, 1), monitorDist());
         flight.secs = 1.6;
         atMonitor = true;
@@ -1910,6 +1897,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       lookDown: () => {
         if (!monitorMode) return;
         atMonitor = false;
+        if (stage) delete stage.dataset.mon;
         flyTo("home");
         if (flight) flight.secs = 1.6;
       },
@@ -2215,6 +2203,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           controls.enabled = true;
         }
       } else controls.update();
+      driftMonitor(now);
       if (liveLit.size || liveRed.size) showLive(now);
       renderer.render(scene, camera);
       layoutLabels();
