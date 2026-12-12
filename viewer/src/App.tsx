@@ -5,6 +5,7 @@ import { CityScene, type Selection } from "./CityScene";
 import { MiniMap } from "./MiniMap";
 import { TrayPanel } from "./Tray";
 import { Start } from "./Start";
+import { BarSettings, useBarShown } from "./BarSettings";
 import { MonitorScreen, useLiveRun } from "./Monitor";
 import { TourCard } from "./Tour";
 import { Radio } from "./Radio";
@@ -110,6 +111,7 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [trayOpen, setTrayOpen] = useState(false);
   const [startOpen, setStartOpen] = useState(false);
   const [atMonitor, setAtMonitor] = useState(false);
+  const [barShown, setBarShown] = useBarShown();
   const stageRef = useRef<HTMLElement | null>(null);
   // the radio: Spotify's player for the reader's playlist, at the foot of the map
   const [radioOn, setRadioOn] = useState(() => saved("understanding.radio", "off") === "on");
@@ -439,7 +441,7 @@ export function App({ analysis }: { analysis: Analysis }) {
             onKeyDown={poke}
             onFocus={wake}
           >
-            <div className="search">
+            {barShown.search && <div className="search">
               <span className="glass" aria-hidden>⌕</span>
               <input
                 placeholder="Search, or ask a question"
@@ -485,22 +487,22 @@ export function App({ analysis }: { analysis: Analysis }) {
                   ))}
                 </ul>
               )}
-            </div>
-            {isLive && (
+            </div>}
+            {isLive && barShown.load && (
               <button className="tray-btn" onClick={() => setStartOpen(true)} title="Load another repository to map, or change the model that writes explanations">
                 Load
               </button>
             )}
-            <button className={`tray-btn${trayOpen ? " on" : ""}`} onClick={() => setTrayOpen(!trayOpen)} title="Things saved for later, and the work list for an agent. Pick a place and press Save to add one.">
+            {barShown.saved && <button className={`tray-btn${trayOpen ? " on" : ""}`} onClick={() => setTrayOpen(!trayOpen)} title="Things saved for later, and the work list for an agent. Pick a place and press Save to add one.">
               Saved{tray.length > 0 && <span className="tcount">{tray.length}</span>}
-            </button>
-            <button className={`tray-btn${radioOn ? " on" : ""}`} onClick={() => setRadioOn(!radioOn)} aria-pressed={radioOn} title={radioOn ? "Turn the radio off" : "Play a Spotify playlist while you look around"}>
+            </button>}
+            {barShown.radio && <button className={`tray-btn${radioOn ? " on" : ""}`} onClick={() => setRadioOn(!radioOn)} aria-pressed={radioOn} title={radioOn ? "Turn the radio off" : "Play a Spotify playlist while you look around"}>
               Radio
-            </button>
-            <select className="level" value={level} onChange={(e) => setLevel(e.target.value as Level)} aria-label="How much you know about code" title={LEVELS.find((l) => l.id === level)?.hint}>
+            </button>}
+            {barShown.level && <select className="level" value={level} onChange={(e) => setLevel(e.target.value as Level)} aria-label="How much you know about code" title={LEVELS.find((l) => l.id === level)?.hint}>
               {LEVELS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
-            </select>
-            <div className="seg" role="group" aria-label="How much to show">
+            </select>}
+            {barShown.less && <div className="seg" role="group" aria-label="How much to show">
               <button
                 className="on"
                 aria-pressed={less}
@@ -513,23 +515,24 @@ export function App({ analysis }: { analysis: Analysis }) {
               >
                 {less ? "Less" : "More"}
               </button>
-            </div>
-            <div className="seg" role="group" aria-label="Map shape">
+            </div>}
+            {barShown.shape && <div className="seg" role="group" aria-label="Map shape">
               <button className={shape === "flat" ? "on" : ""} onClick={() => setShape("flat")}>Flat</button>
               <button className={shape === "sphere" ? "on" : ""} onClick={() => setShape("sphere")}>Sphere</button>
-            </div>
-            <div className="seg" role="group" aria-label="Camera">
+            </div>}
+            {barShown.camera && <div className="seg" role="group" aria-label="Camera">
               <button onClick={() => flyTo("home")} title="Reset view">Reset</button>
               <button onClick={() => flyTo("top")} title="Look straight down">Top</button>
-            </div>
-            <button
+            </div>}
+            {barShown.theme && <button
               className="icon round"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               title={theme === "dark" ? "Light mode" : "Dark mode"}
               aria-label={theme === "dark" ? "Light mode" : "Dark mode"}
             >
               {theme === "dark" ? "☀" : "☾"}
-            </button>
+            </button>}
+            <BarSettings shown={barShown} onChange={setBarShown} />
           </div>
           {radioOn && <Radio dark={theme === "dark"} onPlaying={setMusicPlaying} onClose={() => setRadioOn(false)} />}
           <div ref={layersRef} className="layers" role="group" aria-label="Show on the map">
