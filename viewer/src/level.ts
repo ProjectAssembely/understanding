@@ -27,6 +27,11 @@ export const KIND_PLAIN: Record<string, string> = {
   road: "Calls from one file to another: the code in one asks the other to do something.",
 };
 
+/** The next plainer level, or null at the plainest. "Simpler" on an answer steps down one. */
+export function simpler(l: Level): Level | null {
+  return l === "expert" ? "familiar" : l === "familiar" ? "simple" : null;
+}
+
 export function savedLevel(): Level {
   try {
     const v = localStorage.getItem("understanding.level");

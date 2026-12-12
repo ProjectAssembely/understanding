@@ -940,6 +940,7 @@ body.dragging-win, body.dragging-win * { cursor: grabbing !important; user-selec
 .ask input { flex: 1; min-width: 0; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid rgb(120 95 60 / 0.25); background: rgb(255 255 255 / 0.5); color: inherit; font: inherit; font-size: 13.5px; }
 [data-theme="dark"] .ask input { background: rgb(255 255 255 / 0.06); border-color: rgb(255 255 255 / 0.14); }
 .ask .answer p { margin: 0 0 6px; font-size: 14px; line-height: 1.45; }
+.ask .answer .simpler { display: block; height: 24px; padding: 0 11px; margin: 0 0 8px; font-size: 12.5px; }
 .ask .answer .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
 .ask-off { margin: 0 0 8px; }
 .ask .answer .chips button { height: 24px; padding: 0 9px; border-radius: 6px; border: 1px solid rgb(120 95 60 / 0.3); background: rgb(120 95 60 / 0.08); color: inherit; font: 12.5px ui-monospace, Menlo, monospace; cursor: pointer; text-shadow: none; box-shadow: none; }

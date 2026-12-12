@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { explanationFor, keepExplanation, savedLevel, storeLevel } from "./level";
+import { explanationFor, keepExplanation, savedLevel, simpler, storeLevel } from "./level";
 import type { Analysis, Explanation } from "./types";
 
 const store = new Map<string, string>();
@@ -31,5 +31,13 @@ describe("reader level", () => {
     expect(explanationFor(a, "m:f", "simple")?.summary).toBe("plain");
     expect(explanationFor(a, "m:f", "expert")).toBeUndefined();
     expect(Object.keys(a.explanations ?? {})).toEqual(["m:f"]);
+  });
+});
+
+describe("simpler", () => {
+  it("steps one level plainer and stops at simple", () => {
+    expect(simpler("expert")).toBe("familiar");
+    expect(simpler("familiar")).toBe("simple");
+    expect(simpler("simple")).toBeNull();
   });
 });

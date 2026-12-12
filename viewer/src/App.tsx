@@ -462,7 +462,13 @@ export function App({ analysis }: { analysis: Analysis }) {
                       </button>
                     )}
                   </div>
-                  {aiNow?.a && <div className="ask"><AnswerView index={index} a={aiNow.a} onGo={go} /></div>}
+                  {aiNow?.a && <div className="ask"><AnswerView
+                        index={index}
+                        a={aiNow.a}
+                        onGo={go}
+                        level={level}
+                        again={(l) => askQuestion(aiNow.q, l, undefined, matches.map((m) => m.node.id))}
+                      /></div>}
                   {aiNow && aiNow.state !== "idle" && aiNow.state !== "busy" && <p className="muted small">{aiNow.state}</p>}
                   <ul>
                     {matches.map((m) => (
