@@ -114,6 +114,18 @@ export interface RunInfo {
   trusted: boolean;
   has_files: boolean;
   running: boolean;
+  /** Runs can happen in the reader's browser (Pyodide), loaded from this address. */
+  browser?: boolean;
+  pyodide?: string;
+}
+/** Where a run happens: the browser sandbox (no setup) or a Podman/Docker container. */
+export type RunWhere = "browser" | "container";
+export interface RunFiles {
+  files: Record<string, string>;
+  skipped: number;
+  deps: string[];
+  recorder: string;
+  target: string[];
 }
 /** One call as it streams in: where it ran (`node`, named on the map) and who called it. */
 export interface LiveCall {
@@ -138,7 +150,11 @@ export interface RunEvents {
   ends: LiveEnd[];
 }
 export const runInfo = () => call<RunInfo>("/api/run");
-export const runStart = (entry: string, args: string) => call<{ started: boolean; command: string[]; sandbox: boolean }>("/api/run/start", { entry, args });
+export const runStart = (entry: string, args: string, where: RunWhere = "browser") =>
+  call<{ started: boolean; command: string[]; sandbox: boolean; browser?: boolean }>("/api/run/start", { entry, args, where });
+export const runFiles = () => call<RunFiles>("/api/run/files");
+/** The page's helper token, for the browser sandbox's worker to report to the helper. */
+export const liveToken = () => token;
 export const runEvents = (out: number, calls: number, ends: number) => call<RunEvents>(`/api/run/events?out=${out}&calls=${calls}&ends=${ends}`);
 export const runInput = (text: string) => call<{ sent: boolean }>("/api/run/input", { text });
 export const runStop = () => call<{ stopped: boolean }>("/api/run/stop", {});

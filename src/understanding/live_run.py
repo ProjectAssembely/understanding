@@ -188,3 +188,137 @@ def entries(data: dict[str, Any]) -> list[dict[str, str]]:
             continue
         out.append({"choice": str(i), "node": e["node"], "kind": e["kind"], "detail": e["detail"]})
     return out
+
+
+# ---- running in the reader's browser -----------------------------------------------------------
+# The default: the program runs in Python compiled to WebAssembly (Pyodide) inside a Web Worker
+# of the map's own page. The browser is the sandbox: the code cannot reach the computer's files
+# or programs, and the worker removes every way to the network before the program starts. The
+# worker reports calls and output here, so the page follows it exactly like a container run.
+
+PYODIDE_VERSION = "0.29.5"
+PYODIDE_CDN = f"https://cdn.jsdelivr.net/pyodide/v{PYODIDE_VERSION}/full/"
+MAX_FILE = 1_000_000
+MAX_FILES = 5000
+MAX_TOTAL = 50_000_000
+_SKIP_DIRS = {
+    ".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv", "env", ".tox",
+    ".nox", ".mypy_cache", ".pytest_cache", ".ruff_cache", "site-packages", "build", "dist",
+}  # fmt: skip
+
+
+def repo_files(root: Path) -> tuple[dict[str, str], int]:
+    """The repo's text files for the browser run, and how many were left out (binary, too
+    large, or past the limits)."""
+    files: dict[str, str] = {}
+    skipped = total = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS and not d.startswith("."))
+        for name in sorted(filenames):
+            path = Path(dirpath) / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            size = path.stat().st_size
+            if size > MAX_FILE or len(files) >= MAX_FILES or total + size > MAX_TOTAL:
+                skipped += 1
+                continue
+            try:
+                text = path.read_bytes().decode("utf-8")
+            except (OSError, UnicodeDecodeError):
+                skipped += 1
+                continue
+            files[path.relative_to(root).as_posix()] = text
+            total += size
+    return files, skipped
+
+
+def run_requirements(files: dict[str, str]) -> list[str]:
+    """The packages the repo needs at run time (not its development tools), for the browser to
+    install from PyPI before the program starts. Installing a wheel runs none of its code."""
+    from understanding.deps import collect
+
+    seen: dict[str, str] = {}
+    for d in collect(files):
+        if d.ecosystem == "pypi" and not d.dev:
+            seen.setdefault(d.name.lower(), d.name)
+    return list(seen.values())[:100]
+
+
+class BrowserRun:
+    """A run happening in the page's browser sandbox. The page pushes what it sees here, so the
+    calls are named and served exactly like a container run's; what the reader types waits
+    here until the program asks for input."""
+
+    sandbox = True
+
+    def __init__(self, data: dict[str, Any], target: list[str]) -> None:
+        self.target = target
+        self.name_node = watch.Namer(data)
+        self.output: list[str] = []
+        self.calls: list[dict[str, Any]] = []
+        self.ends: list[dict[str, Any]] = []
+        self.outcome: str | None = None
+        self.lock = threading.Lock()
+        self.inputs: list[str] = []
+        self.wake = threading.Condition(self.lock)
+
+    def push(self, items: list[Any]) -> None:
+        with self.lock:
+            if self.outcome is not None:
+                return
+            for ev in items[:5000]:
+                if not isinstance(ev, dict):
+                    continue
+                if "o" in ev:
+                    if len(self.output) < MAX_OUTPUT_LINES:
+                        self.output.append(str(ev["o"])[:MAX_LINE])
+                elif (
+                    "c" in ev
+                    and isinstance(ev.get("file"), str)
+                    and isinstance(ev.get("name"), str)
+                ):
+                    call = {k: ev.get(k) for k in ("c", "file", "name", "line", "parent", "t")}
+                    call["args"] = str(ev.get("args", ""))[:400]
+                    if not isinstance(call["line"], int):
+                        continue
+                    call["node"] = self.name_node(call)
+                    self.calls.append(call)
+                elif "e" in ev:
+                    end = {"e": ev.get("e"), "dt": ev.get("dt")}
+                    if ev.get("error"):
+                        end["error"] = str(ev["error"])[:200]
+                    self.ends.append(end)
+                elif "outcome" in ev:
+                    self.outcome = str(ev["outcome"])[:200]
+                    self.wake.notify_all()
+
+    def wait_input(self, timeout: float = 20.0) -> dict[str, Any]:
+        """The next line the reader typed; waits a while for one. ``eof`` once the run is over."""
+        with self.lock:
+            self.wake.wait_for(lambda: self.inputs or self.outcome is not None, timeout)
+            if self.inputs:
+                return {"line": self.inputs.pop(0), "eof": False}
+            return {"line": None, "eof": self.outcome is not None}
+
+    def send(self, text: str) -> None:
+        with self.lock:
+            if self.outcome is not None:
+                raise RunError("the program is not running")
+            self.inputs.append(text[:2000])
+            self.wake.notify_all()
+
+    def stop(self, outcome: str = "stopped") -> None:
+        with self.lock:
+            if self.outcome is None:
+                self.outcome = outcome
+            self.wake.notify_all()
+
+    def events(self, out: int = 0, calls: int = 0, ends: int = 0) -> dict[str, Any]:
+        with self.lock:
+            return {
+                "running": self.outcome is None,
+                "outcome": self.outcome,
+                "output": self.output[out:],
+                "calls": self.calls[calls:],
+                "ends": self.ends[ends:],
+            }
