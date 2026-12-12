@@ -1042,3 +1042,17 @@ html[data-theme="light"] .radio {
 .resizer { position: absolute; top: 0; bottom: 0; width: 8px; z-index: 30; cursor: ew-resize; touch-action: none; }
 .resizer::after { content: ""; position: absolute; top: 18%; bottom: 18%; left: 3px; width: 2px; border-radius: 1px; background: var(--muted); opacity: 0; transition: opacity 0.25s ease; }
 .resizer:hover::after, .resizer.dragging::after { opacity: 0.45; }
+
+/* the top bar squeezes to fit the room between the panels (steps set from App.tsx) */
+.toolbar:is([data-fit="1"], [data-fit="2"], [data-fit="3"], [data-fit="4"]) .search input,
+.toolbar:is([data-fit="1"], [data-fit="2"], [data-fit="3"], [data-fit="4"]) .search input:focus { width: 84px; }
+.toolbar:is([data-fit="2"], [data-fit="3"], [data-fit="4"]) { gap: 3px; padding-left: 8px; padding-right: 5px; }
+.toolbar:is([data-fit="2"], [data-fit="3"], [data-fit="4"]) .seg button { padding-left: 6px; padding-right: 6px; }
+.toolbar:is([data-fit="2"], [data-fit="3"], [data-fit="4"]) button:not(.seg button) { padding-left: 4px; padding-right: 4px; }
+.toolbar:is([data-fit="3"], [data-fit="4"]) { font-size: 12.5px; }
+.toolbar:is([data-fit="3"], [data-fit="4"]) .search input,
+.toolbar:is([data-fit="3"], [data-fit="4"]) .search input:focus { width: 64px; }
+.toolbar:is([data-fit="3"], [data-fit="4"]) select.level { padding: 0 4px; font-size: 12px; }
+/* still too narrow: the bar takes a second row rather than spill under a panel */
+.toolbar[data-fit="4"] { flex-wrap: wrap; white-space: normal; row-gap: 4px; justify-content: center; }
+.toolbar.fitting, .toolbar.fitting * { transition: none !important; }
