@@ -8,6 +8,9 @@ import BROOK from "./assets/sounds/brook.mp3?inline";
 
 export type Mood = "day" | "night";
 
+/** Slider position to gain: squared, so the low end of the slider is usable; 0.6 is the old level. */
+export const curve = (v: number) => (v * v) / 0.36;
+
 /** Equal-power fade curves, so two passes of a recording overlap without a dip or a bump. */
 export function equalPower(rising: boolean, n = 64): Float32Array {
   const c = new Float32Array(n);
@@ -62,6 +65,13 @@ export class Ambient {
     this.set(mood);
   }
 
+  private vol = 0.6;
+  /** The reader's volume, 0 to 1 (eased so the slider feels even). */
+  setVolume(v: number) {
+    this.vol = Math.min(1, Math.max(0, v));
+    if (this.ctx) this.master.gain.setTargetAtTime(LEVEL * curve(this.vol), this.ctx.currentTime, 0.08);
+  }
+
   /** Lets a remembered "on" begin, from inside a click or key press. */
   wake() {
     if (this.mood && this.ctx?.state === "suspended") void this.ctx.resume();
@@ -110,7 +120,7 @@ export class Ambient {
     const ctx = new AudioContext();
     this.ctx = ctx;
     this.master = ctx.createGain();
-    this.master.gain.value = LEVEL;
+    this.master.gain.value = LEVEL * curve(this.vol);
     // a gentle limiter so nothing ever jumps out
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -24;
