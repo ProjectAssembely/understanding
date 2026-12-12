@@ -125,7 +125,8 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [fly, setFly] = useState<{ to: string; n: number } | null>(null);
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<ThemeName>(() => (saved("understanding.look", "light") === "dark" ? "dark" : "light"));
-  const [shape, setShape] = useState<Shape>(() => (saved("understanding.shape", "flat") === "sphere" ? "sphere" : "flat"));
+  // the map always opens on the flat board; the globe is a switch for this visit only
+  const [shape, setShape] = useState<Shape>("flat");
   // Less: tests off the map, only the most-used modules named, and a selection fades the rest
   const [less, setLess] = useState(() => saved("understanding.less", "less") !== "more");
   const [navOpen, setNavOpen] = useState(() => saved("understanding.nav", "closed") === "open");
@@ -210,9 +211,6 @@ export function App({ analysis }: { analysis: Analysis }) {
     document.documentElement.dataset.theme = theme;
     save("understanding.look", theme);
   }, [theme]);
-  useEffect(() => {
-    save("understanding.shape", shape);
-  }, [shape]);
   useEffect(() => {
     save("understanding.less", less ? "less" : "more");
   }, [less]);
