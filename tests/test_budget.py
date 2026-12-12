@@ -71,3 +71,17 @@ def test_bulk_explain_stops_at_the_cap_and_keeps_what_it_wrote():
         ex.explain(data, p, workers=1, shortcuts=False)
     assert len(data["explanations"]) == 3
     assert all("_tokens" not in e for e in data["explanations"].values())
+
+
+def test_usage_counts_billed_tokens():
+    from understanding.explain import _usage_tokens
+
+    usage = {
+        "input_tokens": 500,
+        "output_tokens": 200,
+        "cache_creation_input_tokens": 800,
+        "cache_read_input_tokens": 3000,
+    }
+    # cache reads count a tenth, cache writes a quarter more
+    assert _usage_tokens(usage) == 500 + 200 + 1000 + 300
+    assert _usage_tokens(None) == 0
