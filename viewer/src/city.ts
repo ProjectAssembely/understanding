@@ -115,6 +115,8 @@ export interface CityOptions {
   wide?: boolean;
   /** Leave test modules off the map (the Less view). Nothing is hidden if every module is a test. */
   hideTests?: boolean;
+  /** Modules that stay on the map even when tests are hidden (those with findings). */
+  keep?: ReadonlySet<string>;
 }
 
 /** Is this module or package test code: under a tests/ or spec/ folder, or named like a test file? */
@@ -352,7 +354,7 @@ export function buildCityMap(index: Index, opts: CityOptions): CityMap {
   // Less view: the tests step aside, unless the repo is nothing but tests
   const hidden = new Set<string>();
   if (opts.hideTests) {
-    const kept = all.filter((c) => !isTestModule(index.byId.get(c.id)!));
+    const kept = all.filter((c) => !isTestModule(index.byId.get(c.id)!) || opts.keep?.has(c.id));
     if (kept.length > 0) {
       for (const c of all) if (!kept.includes(c)) hidden.add(c.id);
       all = kept;

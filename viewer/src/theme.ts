@@ -30,6 +30,8 @@ export interface Theme {
   dimFade: number;
   /** How far a visited building fades toward the background. */
   visitedFade: number;
+  /** How strongly a flagged building glows in its finding's colour. */
+  findingGlow: number;
   out: string; // calls leaving the selection
   in: string; // calls arriving at the selection
   self: string; // the selection itself
@@ -64,6 +66,7 @@ export const THEMES: Record<ThemeName, Theme> = {
     externalBuilding: "#8f7a5c",
     dimFade: 0.7,
     visitedFade: 0.4,
+    findingGlow: 0.6,
     out: "#3f6a7f",
     in: "#8a4b2a",
     self: "#c98b2b",
@@ -92,6 +95,7 @@ export const THEMES: Record<ThemeName, Theme> = {
     externalBuilding: "#4d535c",
     dimFade: 0.7,
     visitedFade: 0.4,
+    findingGlow: 0.6,
     out: "#8fd0ff",
     in: "#ffb37a",
     self: "#ffd27a",
