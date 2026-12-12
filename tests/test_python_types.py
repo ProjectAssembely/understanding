@@ -383,3 +383,48 @@ def test_held_instance_call_and_held_builtin_type():
     )
     assert got["self.check"] == "m:Length.__call__"
     assert got["self.dict_class"] == "builtin"
+
+
+def test_isinstance_narrows_inside_the_branch_only():
+    got = calls(
+        (
+            "m.py",
+            """
+            class Tree:
+                def walk(self): ...
+            class Leaf:
+                def value(self): ...
+            def visit(node, items):
+                if isinstance(node, Tree):
+                    node.walk()
+                elif isinstance(node, Leaf):
+                    node.value()
+                if isinstance(items, (list, tuple)):
+                    items.index(0)
+                node.after()
+            """,
+        )
+    )
+    assert got["node.walk"] == "m:Tree.walk"
+    assert got["node.value"] == "m:Leaf.value"
+    assert got["items.index"] == "builtin"
+    assert got["node.after"] is None  # outside the branch the type is not known
+
+
+def test_isinstance_guard_narrows_what_follows():
+    src = """
+    class Tree:
+        def walk(self): ...
+    def visit(node):
+        if not isinstance(node, Tree):
+            raise TypeError(node)
+        node.walk()
+    def keep(node):
+        if not isinstance(node, Tree):
+            print("not a tree")
+        node.walk()
+    """
+    proj = _Project([SourceFile("m.py", textwrap.dedent(src).encode(), "x")])
+    proj.run()
+    walks = [(line, t) for _, line, _, e, t in proj.call_log if e == "node.walk"]
+    assert walks == [(7, "m:Tree.walk"), (11, None)]  # only an early exit narrows what follows

@@ -5,7 +5,7 @@
 {"path": "httpie/cli/nested_json/interpret.py", "line": 99, "col": 26, "call": "object_for", "expected": "httpie.cli.nested_json.interpret:interpret.object_for", "checked": true}
 {"path": "httpie/cli/nested_json/parse.py", "line": 49, "col": 11, "call": "can_advance", "expected": "httpie.cli.nested_json.parse:parse.can_advance", "checked": true}
 {"path": "httpie/cli/nested_json/parse.py", "line": 122, "col": 12, "call": "assert_cant_happen", "expected": "httpie.cli.nested_json.parse:assert_cant_happen", "checked": true}
-{"path": "httpie/cli/requestitems.py", "line": 116, "col": 16, "call": "target_dict.add", "expected": "unknown", "checked": true}
+{"path": "httpie/cli/requestitems.py", "line": 116, "col": 16, "call": "target_dict.add", "expected": "ext:multidict.MultiDict.add", "checked": true}
 {"path": "httpie/context.py", "line": 77, "col": 25, "call": "curses.tigetnum", "expected": "ext:curses.tigetnum", "checked": true}
 {"path": "httpie/downloads.py", "line": 147, "col": 19, "call": "trim_filename", "expected": "httpie.downloads:trim_filename", "checked": true}
 {"path": "httpie/downloads.py", "line": 303, "col": 26, "call": "get_unique_filename", "expected": "httpie.downloads:get_unique_filename", "checked": true}

@@ -1273,6 +1273,11 @@ _LOWERCASE_CLASSES = frozenset(
 )
 
 
+def _leaves(body: list[ast.stmt]) -> bool:
+    """True when a block always ends by returning, raising, continuing or breaking."""
+    return bool(body) and isinstance(body[-1], ast.Return | ast.Raise | ast.Continue | ast.Break)
+
+
 class _Scoped(ast.NodeVisitor):
     """Walks a module tracking the current class, function and the types of local names."""
 
@@ -1418,14 +1423,30 @@ class _Scoped(ast.NodeVisitor):
     # Branches: a name assigned on only some paths, or to different types on different paths,
     # has an unknown type afterwards. ``x = None; if c: x = Foo()`` leaves x unknown.
 
-    def branches(self, *bodies: list[ast.stmt], skippable: bool = False) -> None:
+    def branches(
+        self,
+        *bodies: list[ast.stmt],
+        skippable: bool = False,
+        narrow: tuple[str, str] | None = None,
+    ) -> None:
+        """Visit each body from the same starting types, then keep what they agree on.
+        ``narrow`` gives a local a type inside the first body only (``if isinstance(x, C):``)."""
         before = self.types_stack[-1]
         outcomes = []
-        for body in bodies:
+        for i, body in enumerate(bodies):
             self.types_stack[-1] = dict(before)
+            if narrow and i == 0:
+                self.types_stack[-1][narrow[0]] = narrow[1]
             for stmt in body:
                 self.visit(stmt)
-            outcomes.append(self.types_stack[-1])
+            out = self.types_stack[-1]
+            if narrow and i == 0 and out.get(narrow[0]) == narrow[1]:
+                # the narrowing holds only inside the body: afterwards the name is as before
+                if narrow[0] in before:
+                    out[narrow[0]] = before[narrow[0]]
+                else:
+                    out.pop(narrow[0], None)
+            outcomes.append(out)
         if skippable:
             outcomes.append(before)
         merged: dict[str, str] = {}
@@ -1436,7 +1457,38 @@ class _Scoped(ast.NodeVisitor):
 
     def visit_If(self, node: ast.If) -> None:
         self.visit(node.test)
-        self.branches(node.body, node.orelse)
+        test = node.test
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            # if not isinstance(x, C): return  ->  x is a C from here on
+            guard = self._isinstance(test.operand)
+            self.branches(node.body, node.orelse)
+            if guard and not node.orelse and _leaves(node.body):
+                self.types_stack[-1][guard[0]] = guard[1]
+            return
+        self.branches(node.body, node.orelse, narrow=self._isinstance(test))
+
+    def _isinstance(self, test: ast.expr) -> tuple[str, str] | None:
+        """``isinstance(x, C)`` (or a tuple of classes that share a type) -> (x, C's type)."""
+        if not (
+            isinstance(test, ast.Call)
+            and isinstance(test.func, ast.Name)
+            and test.func.id == "isinstance"
+            and test.func.id not in self.mod.defs
+            and test.func.id not in self.mod.bindings
+            and len(test.args) == 2
+            and isinstance(test.args[0], ast.Name)
+            and test.args[0].id not in ("self", "cls")
+        ):
+            return None
+        kind = test.args[1]
+        r = self.resolver()
+        if isinstance(kind, ast.Tuple):
+            t = r._union(list(kind.elts), 0)
+        else:
+            t = r.annotation_type(kind)
+        if not t or t.startswith("type:"):
+            return None
+        return test.args[0].id, t
 
     def visit_While(self, node: ast.While) -> None:
         self.visit(node.test)
