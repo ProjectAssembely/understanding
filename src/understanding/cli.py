@@ -154,7 +154,7 @@ def _ai_options(p: argparse.ArgumentParser) -> None:
         "--model",
         help=(
             f"model for every request (default: {DEFAULT_MODEL}, with {DEEP_MODEL} for "
-            f"modules, the whole system and 'more context'; {OLLAMA_MODEL} for ollama; "
+            f"the whole-repo explanation and questions; {OLLAMA_MODEL} for ollama; "
             "haiku and sonnet the same way for claude-code)"
         ),
     )

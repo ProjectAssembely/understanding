@@ -30,12 +30,13 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
-# Haiku writes the everyday explanations (functions, classes, lines, words); Sonnet the ones
-# that need a wider view (modules, packages, the whole system, and "more context").
+# Haiku writes almost everything (functions, classes, modules, lines, words, "more context"):
+# modules read their parts' summaries, so they need no stronger model. Sonnet writes only the
+# whole-repo explanation (one per repo) and answers the reader's own questions.
 DEFAULT_MODEL = "claude-haiku-5-5"
 DEEP_MODEL = "claude-sonnet-5-5"
 CC_MODEL, CC_DEEP_MODEL = "haiku", "sonnet"  # the same split through Claude Code
-DEEP_LEVELS = ("module", "system", "deep")
+DEEP_LEVELS = ("system", "question")
 NO_AI = "analyzer (no AI)"
 OLLAMA_MODEL = "qwen2.5-coder:7b"
 PROVIDERS = ["claude", "claude-code", "ollama"]
@@ -505,7 +506,8 @@ class ClaudeProvider(Provider):
             ],
             "messages": [{"role": "user", "content": prompt}],
             "output_config": {
-                "effort": "low" if level in ("function", "class") else "medium",
+                # thinking kept short: only the one whole-repo answer thinks at medium
+                "effort": "medium" if level == "system" else "low",
                 "format": {"type": "json_schema", "schema": schema},
             },
         }
@@ -1136,9 +1138,8 @@ def explain_more(data: dict, provider: Provider, nid: str, audience: str = "fami
         parts.append(f"<docstring>\n{n['doc']}\n</docstring>")
     parts.append(f"<code>\n{f.code(nid)}\n</code>")
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
-    # wider context is worth the stronger model
     prompt = for_reader("\n\n".join(parts), audience)
-    out = provider.complete(SYSTEM_PROMPT, cached, prompt, MORE_SCHEMA, "deep")
+    out = provider.complete(SYSTEM_PROMPT, cached, prompt, MORE_SCHEMA, "more")
     out.pop("_tokens", None)
     return out
 
@@ -1236,7 +1237,7 @@ def answer_question(
         parts.append("<search_matches>\n" + "\n".join(rows) + "\n</search_matches>")
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
     out = provider.complete(
-        SYSTEM_PROMPT, cached, for_reader("\n\n".join(parts), audience), QUESTION_SCHEMA, "deep"
+        SYSTEM_PROMPT, cached, for_reader("\n\n".join(parts), audience), QUESTION_SCHEMA, "question"
     )
     out.pop("_tokens", None)
     places = out.get("places")
