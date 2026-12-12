@@ -699,6 +699,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     let sunIn = location.hash.includes("sun") ? 0.1 : 40 + Math.random() * 140;
     let sunShow = 0;
     let sunFade = 0;
+    let sunY: number | null = null;
     // very rarely something crosses the far sky: a bird by day, a ship by night. Never when the
     // person has asked their system for less motion.
     const visitor = skyVisitor(theme === "dark");
@@ -2273,17 +2274,33 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           sunFade = THREE.MathUtils.clamp(sunFade + (sunShow > 0 ? dt : -dt) / 6, 0, 1);
           daySun.visible = sunFade > 0;
           if (daySun.visible) {
-            // pinned to the screen: a fixed spot near the top right corner, far behind everything
-            const SD = span * 7;
-            const fovY = THREE.MathUtils.degToRad(camera.fov / 2);
-            const hy = Math.tan(fovY) * SD;
-            const hx = hy * camera.aspect;
-            const right = skyTmp.set(1, 0, 0).applyQuaternion(camera.quaternion);
-            const upv = skyTmp2.set(0, 1, 0).applyQuaternion(camera.quaternion);
-            camera.getWorldDirection(daySun.position);
-            daySun.position.multiplyScalar(SD).add(camera.position).addScaledVector(right, hx * SUN_AT[0]).addScaledVector(upv, hy * SUN_AT[1]);
-            const size = hy * 0.32;
-            daySun.scale.set(size, size, 1);
+            if (sphere) {
+              // on the globe: pinned to a spot near the top right corner, far behind everything
+              const SD = span * 7;
+              const fovY = THREE.MathUtils.degToRad(camera.fov / 2);
+              const hy = Math.tan(fovY) * SD;
+              const hx = hy * camera.aspect;
+              const right = skyTmp.set(1, 0, 0).applyQuaternion(camera.quaternion);
+              const upv = skyTmp2.set(0, 1, 0).applyQuaternion(camera.quaternion);
+              camera.getWorldDirection(daySun.position);
+              daySun.position.multiplyScalar(SD).add(camera.position).addScaledVector(right, hx * SUN_AT[0]).addScaledVector(upv, hy * SUN_AT[1]);
+              const size = hy * 0.32;
+              daySun.scale.set(size, size, 1);
+            } else {
+              // over the flat board: far in the back of the sky, beyond the cloud word's loop and
+              // to the right of the monitor, high in the opening view; it stays put as you look round
+              const SD = span * 9;
+              const at = 0.42;
+              if (sunY === null) {
+                const home = centre.clone().addScaledVector(homeDir, fitDistance0);
+                const flat = Math.hypot(home.x - (cx + Math.sin(at) * SD), home.z - (cz - Math.cos(at) * SD));
+                const down = THREE.MathUtils.degToRad(Math.asin(homeDir.y) * (180 / Math.PI) - camera.fov / 2 + 4);
+                sunY = home.y - flat * Math.tan(down);
+              }
+              daySun.position.set(cx + Math.sin(at) * SD, sunY, cz - Math.cos(at) * SD);
+              const size = span * 1.1;
+              daySun.scale.set(size, size, 1);
+            }
             daySun.quaternion.copy(camera.quaternion);
             if (!calm) sunSpin += dt * 0.02; // a full turn of the rays takes about five minutes
             const rayMesh = daySun.userData.rays as THREE.Mesh;
