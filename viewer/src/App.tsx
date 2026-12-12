@@ -228,14 +228,23 @@ export function App({ analysis }: { analysis: Analysis }) {
   }, [radioOn]);
   // quiet sound when no music is playing: birds and water by day, soft jazz at night
   const [soundOn, setSoundOn] = useState(() => saved("understanding.sound", "on") === "on");
+  const [volume, setVolume] = useState(() => {
+    const v = Number(saved("understanding.volume", "0.6"));
+    return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.6;
+  });
   const ambient = useRef<Ambient | null>(null);
   useEffect(() => {
     save("understanding.sound", soundOn ? "on" : "off");
     ambient.current ??= new Ambient();
     const a = ambient.current;
+    a.setVolume(volume);
     if (soundOn && !musicPlaying) a.start(theme === "dark" ? "night" : "day");
     else a.stop();
   }, [soundOn, musicPlaying, theme]);
+  useEffect(() => {
+    ambient.current?.setVolume(volume);
+    save("understanding.volume", String(volume));
+  }, [volume]);
   useEffect(() => {
     // browsers only let sound start after a click or key press: a remembered "on" waits for one
     const wakeSound = () => ambient.current?.wake();
@@ -411,6 +420,23 @@ export function App({ analysis }: { analysis: Analysis }) {
               {soundOn ? <path d="M13 7.2a4 4 0 0 1 0 5.6M15.4 5a7.2 7.2 0 0 1 0 10" /> : <path d="M13.5 8l4 4M17.5 8l-4 4" />}
             </svg>
           </button>
+          <label className={`sound-slider${soundOn ? "" : " off"}`} title="Background sound volume">
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(volume * 100)}
+              onChange={(e) => {
+                setVolume(Number(e.target.value) / 100);
+                if (!soundOn) {
+                  ambient.current ??= new Ambient();
+                  if (!musicPlaying) ambient.current.start(theme === "dark" ? "night" : "day");
+                  setSoundOn(true);
+                }
+              }}
+              aria-label="Background sound volume"
+            />
+          </label>
           <div className={`bar-handle${awake ? "" : " show"}`} onPointerEnter={wake} onClick={wake} aria-hidden />
           <div
             ref={bar}

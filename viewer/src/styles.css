@@ -1116,3 +1116,18 @@ main[data-mon="placed"] .monitor-screen { opacity: 1; pointer-events: auto; }
 .mon-in span { color: #8fe3a8; }
 .mon-in input { flex: 1; }
 .mon-err { margin: 0; padding: 4px 12px 8px; color: #ff8a8a; font-size: 12px; }
+
+/* background volume: a slim slider that drops out under the speaker on hover */
+.sound-slider {
+  position: absolute; top: 52px; right: 8px; z-index: 21; display: flex; align-items: center; height: 30px; padding: 0 12px;
+  border-radius: 15px; background: rgb(30 34 41 / 0.72); border: 1px solid rgb(170 200 230 / 0.14);
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity 0.25s ease, transform 0.25s ease;
+}
+html[data-theme="light"] .sound-slider { background: rgb(255 255 255 / 0.7); border-color: rgb(0 0 0 / 0.08); }
+.sound-btn:hover + .sound-slider, .sound-slider:hover, .sound-slider:focus-within { opacity: 1; transform: none; pointer-events: auto; }
+/* a bridge so the pointer can cross from the icon to the slider */
+.sound-slider::after { content: ""; position: absolute; left: 0; right: 0; top: -12px; height: 12px; }
+.sound-slider input { width: 110px; margin: 0; accent-color: #8fd0ff; cursor: pointer; }
+html[data-theme="light"] .sound-slider input { accent-color: #5b7f9e; }
+.sound-slider.off input { opacity: 0.5; }
