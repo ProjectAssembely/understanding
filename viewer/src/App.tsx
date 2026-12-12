@@ -119,6 +119,35 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [less, setLess] = useState(() => saved("understanding.less", "less") !== "more");
   const [navOpen, setNavOpen] = useState(() => saved("understanding.nav", "closed") === "open");
   const { bar, awake, wake, poke } = useSleepyBar();
+  // Imports and Libraries sit just right of the System button; the top bar centres itself in the
+  // room that is left. Both follow the System label as it fades in and out.
+  const navBtn = useRef<HTMLButtonElement | null>(null);
+  const layersRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const layers = layersRef.current;
+    const stage = layers?.parentElement;
+    if (!layers || !stage) return;
+    let frame = 0;
+    const place = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const base = stage.getBoundingClientRect().left;
+        const btn = navBtn.current?.isConnected ? navBtn.current.getBoundingClientRect() : null;
+        const left = btn ? btn.right - base + 10 : 14;
+        layers.style.left = `${left}px`;
+        stage.style.setProperty("--top-left", `${left + layers.offsetWidth + 12}px`);
+      });
+    };
+    const ro = new ResizeObserver(place);
+    ro.observe(layers);
+    ro.observe(stage);
+    if (navBtn.current) ro.observe(navBtn.current);
+    place();
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [navOpen]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -137,7 +166,7 @@ export function App({ analysis }: { analysis: Analysis }) {
     save("understanding.radio", radioOn ? "on" : "off");
   }, [radioOn]);
   // quiet sound when no music is playing: birds and water by day, soft jazz at night
-  const [soundOn, setSoundOn] = useState(() => saved("understanding.sound", "off") === "on");
+  const [soundOn, setSoundOn] = useState(() => saved("understanding.sound", "on") === "on");
   const radio = useNowPlaying(radioOn || soundOn);
   const ambient = useRef<Ambient | null>(null);
   const musicPlaying = !!radio.np?.playing;
@@ -160,12 +189,22 @@ export function App({ analysis }: { analysis: Analysis }) {
     };
   }, []);
 
+  // with Findings on, test files that have findings stay on the map in the Less view
+  const flaggedModules = useMemo(() => {
+    const out = new Set<string>();
+    for (const f of analysis.findings ?? []) {
+      let n = f.node ? index.byId.get(f.node) : undefined;
+      while (n && n.kind !== "module") n = n.parent ? index.byId.get(n.parent) : undefined;
+      if (n) out.add(n.id);
+    }
+    return out;
+  }, [analysis, index]);
   const map = useMemo(() => {
     const kinds = new Set<EdgeKind>(["calls"]);
     if (showImports) kinds.add("imports");
     // the globe always has room for the outside libraries: greyed out until switched on
-    return buildCityMap(index, { edgeKinds: kinds, showExternal: showExternal || shape === "sphere", wide: shape === "sphere", hideTests: less });
-  }, [index, showExternal, showImports, shape, less]);
+    return buildCityMap(index, { edgeKinds: kinds, showExternal: showExternal || shape === "sphere", wide: shape === "sphere", hideTests: less, keep: showFindings ? flaggedModules : undefined });
+  }, [index, showExternal, showImports, shape, less, showFindings, flaggedModules]);
 
   // a question in the search bar: matched on the map at once, from the analysis alone; the
   // AI is asked only when the reader presses Ask
@@ -269,7 +308,7 @@ export function App({ analysis }: { analysis: Analysis }) {
         </aside>
         <div className="stage">
           {!navOpen && (
-            <button className={`nav-open${awake ? "" : " quiet"}`} onClick={() => setNavOpen(true)} title="Show the system panel" aria-label="Show the system panel">
+            <button ref={navBtn} className={`nav-open${awake ? "" : " quiet"}`} onClick={() => setNavOpen(true)} title="Show the system panel" aria-label="Show the system panel">
               <svg className="burger" viewBox="0 0 20 20" aria-hidden>
                 <path d="M3 4h14M3 8h14M3 12h14M3 16h14" />
               </svg>
@@ -278,7 +317,13 @@ export function App({ analysis }: { analysis: Analysis }) {
           )}
           <button
             className={`nav-open sound-btn${soundOn ? " on" : ""}`}
-            onClick={() => setSoundOn(!soundOn)}
+            onClick={() => {
+              // start or stop inside the click itself: some browsers only allow sound from there
+              ambient.current ??= new Ambient();
+              if (soundOn) ambient.current.stop();
+              else if (!musicPlaying) ambient.current.start(theme === "dark" ? "night" : "day");
+              setSoundOn(!soundOn);
+            }}
             aria-pressed={soundOn}
             title={soundOn ? "Sound off" : musicPlaying ? "Quiet nature sounds by day, soft jazz at night, when your music stops" : "Quiet nature sounds by day, soft jazz at night"}
             aria-label={soundOn ? "Sound off" : "Sound on"}
@@ -384,7 +429,7 @@ export function App({ analysis }: { analysis: Analysis }) {
             </button>
           </div>
           {radioOn && <Radio state={radio} onClose={() => setRadioOn(false)} />}
-          <div className="layers" role="group" aria-label="Show on the map">
+          <div ref={layersRef} className="layers" role="group" aria-label="Show on the map">
             <button className={`layer${showImports ? " on" : ""}`} aria-pressed={showImports} onClick={() => setShowImports(!showImports)} title="Show which modules import which">
               Imports
             </button>

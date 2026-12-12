@@ -1,6 +1,9 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { type Category, FINDING_COLOR, flaggedPlaces, markers } from "./findings";
+
+/** Module signs of flagged modules: the building labels' deeper shades, so white text reads. */
+const FLAG_SIGN: Record<Category, string> = { malicious: "#c62828", bug: "#c46a0a", logic: "#9a7800" };
 import { impactView } from "./impact";
 import { traceView } from "./trace";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -1123,7 +1126,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const c = map.cityById.get(startPin);
       return c ? { x: c.x + c.w / 2, z: c.z + c.d / 2, top: 0 } : null;
     })();
-    if (pinAt) {
+    if (pinAt && !showFindings) { // Findings on: the hazards alone are marked
       const g = new THREE.Group();
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 4, 10), new THREE.MeshStandardMaterial({ color: "#5a4632", roughness: 0.7 }));
       post.position.y = 2;
@@ -1154,8 +1157,19 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const signCount = cityLabels.filter(({ city }) => !city.external).length;
     const signK = THREE.MathUtils.clamp(1 - (signCount - 25) / 160, 0.66, 1);
     layer.style.setProperty("--sign-k", signK.toFixed(3));
+    // with Findings on, only flagged places keep a name up: flagged buildings get a label in
+    // their finding's colour, and only modules with something flagged inside keep their sign
+    // (group names stay). A finding on a whole module colours all of its buildings and its sign.
+    const flagged = showFindings ? flaggedPlaces(index, map) : new Map<string, Category>();
+    const flaggedCities = new Set<string>();
+    const cityCat = new Map<string, Category>();
+    for (const [id, cat] of flagged) {
+      const cid = map.cityById.has(id) ? id : map.cityOf.get(id);
+      if (cid) flaggedCities.add(cid);
+      if (map.cityById.has(id)) cityCat.set(id, cat);
+    }
     for (const d of map.districts) makeLab(d.name, "district", d.x + 4, 0.3, d.labelZ, 500, tint(d.color));
-    if (pinAt) {
+    if (pinAt && !showFindings) {
       const pl = makeLab("Start here", "pin", pinAt.x, Y.base + pinAt.top + 5.2, pinAt.z, 2900);
       pl.el.title = "Start the tour here";
       pl.el.setAttribute("role", "button");
@@ -1169,7 +1183,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     for (const { city: c, at } of cityLabels) {
       const size = 10 + Math.min(80, (c.w * c.d) / 8);
       const used = 10 + (80 * Math.log2(1 + (callsIn.get(c.id) ?? 0))) / Math.log2(1 + maxIn) + size / 100;
-      const lab = makeLab(c.label, c.external ? (libraries ? "city ext" : "city ext off") : "city", at[0], 0.3, at[1], size, c.external ? "#8a7356" : tint(c.color));
+      const lab = makeLab(c.label, c.external ? (libraries ? "city ext" : "city ext off") : "city", at[0], 0.3, at[1], size, c.external ? "#8a7356" : cityCat.has(c.id) ? FLAG_SIGN[cityCat.get(c.id)!] : tint(c.color));
       lab.id = c.id;
       cityRank.set(lab, { size, used });
     }
@@ -1179,14 +1193,6 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     rankCities();
     // Less view with something picked: only the signs of the modules it touches stay up
     let related: Set<string> | null = null;
-    // with Findings on, only flagged places keep a name up: flagged buildings get a label in
-    // their finding's colour, and only modules with something flagged inside keep their sign
-    const flagged = showFindings ? flaggedPlaces(index, map) : new Map<string, Category>();
-    const flaggedCities = new Set<string>();
-    for (const id of flagged.keys()) {
-      const cid = map.cityById.has(id) ? id : map.cityOf.get(id);
-      if (cid) flaggedCities.add(cid);
-    }
     const buildingLabs = new Map<string, Lab>();
     const buildingLab = (id: string) => {
       let lab = buildingLabs.get(id);
@@ -1240,7 +1246,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           l.h = l.el.offsetHeight;
           l.el.style.visibility = "";
         }
-        if (l.sign && !l.pin && ((showFindings && !(l.id && flaggedCities.has(l.id))) || (l.city && related && !(l.id && related.has(l.id))))) {
+        if (l.sign && !l.pin && l.city && ((showFindings && !(l.id && flaggedCities.has(l.id))) || (related && !(l.id && related.has(l.id))))) {
           l.el.style.display = "none";
           continue;
         }
@@ -1476,14 +1482,17 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       }
       // flagged buildings in their finding's colour: red malicious, orange bug, yellow logic error
       for (const [id, cat] of flagged) {
-        const parts = buildingParts.get(id);
-        if (!parts) continue;
         const c = new THREE.Color(FINDING_COLOR[cat]);
-        for (const { mat, ground } of parts) {
-          if (ground) continue;
-          mat.color.lerp(c, 0.8);
-          mat.emissive.copy(c).multiplyScalar(0.35);
+        // a finding on a whole module: every building in it glows
+        const ids = map.cityById.get(id)?.buildings.map((b) => b.id) ?? [id];
+        for (const bid of ids) {
+          for (const { mat, ground } of buildingParts.get(bid) ?? []) {
+            if (ground) continue;
+            mat.color.lerp(c, 0.85);
+            mat.emissive.copy(c).multiplyScalar(T.findingGlow); // the building itself glows, softly
+          }
         }
+        if (!buildingParts.has(id)) continue;
         const lab = buildingLab(id);
         if (lab) {
           lab.on = true;

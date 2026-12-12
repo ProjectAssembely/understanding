@@ -5,8 +5,8 @@
 
 export type Mood = "day" | "night";
 
-/** The master level: deliberately low, the sound should sit under thought, not over it. */
-export const LEVEL = 0.32;
+/** The master level: gently audible, under thought rather than over it (about -30 dBFS). */
+export const LEVEL = 0.9;
 
 const midi = (n: number) => 440 * 2 ** ((n - 69) / 12);
 
@@ -212,7 +212,7 @@ export class Ambient {
     const pan = ctx.createStereoPanner();
     pan.pan.value = Math.random() * 1.6 - 0.8;
     const level = ctx.createGain();
-    level.gain.value = 0.12 + Math.random() * 0.1; // some are near, most are far
+    level.gain.value = 0.22 + Math.random() * 0.14; // some are near, most are far
     level.connect(pan).connect(out);
     pan.connect(this.verb);
     const base = 2600 + Math.random() * 1800;
