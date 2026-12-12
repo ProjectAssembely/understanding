@@ -400,6 +400,53 @@ def outline(f: Facts) -> str:
     return f"Repository: {f.data['repo']}\n" + "\n".join(rows[:400])
 
 
+NEAR_ROWS = 40
+
+
+def nearby_outline(f: Facts, nid: str) -> str:
+    """The part of the repo map a function or class needs: the top-level parts, for the big
+    picture, then its own module, the modules beside it in its package, and the modules it
+    calls, imports or is called from. Much smaller than the whole outline on a big repo, and
+    what an explanation of one piece of code actually draws on."""
+    home = f.module_of(nid)
+    mods = [n for n in f.data["nodes"] if n["kind"] in ("module", "package")]
+    parent = f.by_id.get(home, {}).get("parent")
+    linked: dict[str, None] = {home: None}
+    for n in mods:
+        if n.get("parent") == parent and n["id"] != home:
+            linked[n["id"]] = None
+    inside = f.inside(home)
+    for x in inside:
+        for y in f.calls_out.get(x, []) + f.calls_in.get(x, []) + f.imports_out.get(x, []):
+            m = f.module_of(y)
+            if m in f.by_id and f.by_id[m]["kind"] in ("module", "package"):
+                linked.setdefault(m, None)
+    top = [
+        n["name"]
+        for n in mods
+        if f.by_id.get(n.get("parent") or "", {}).get("kind") == "repo" and not f.is_test(n["id"])
+    ]
+    rows = []
+    for mid in list(linked)[:NEAR_ROWS]:
+        n = f.by_id[mid]
+        doc = f" - {n['doc'][:140]}" if n.get("doc") else ""
+        rows.append(f"{n['id']} ({n.get('path')}){doc}")
+    head = f"Repository: {f.data['repo']}"
+    if top:
+        head += f"\nTop-level parts: {', '.join(top[:30])}"
+    total = len(mods)
+    note = f"\nThe parts near {f.label(nid)} ({len(rows)} of {total} modules):"
+    return head + note + "\n" + "\n".join(rows)
+
+
+def repo_map(f: Facts, nid: str) -> str:
+    """The repo outline sent with a request: the nearby part for a function or class, the
+    whole outline for anything wider."""
+    kind = f.by_id.get(nid, {}).get("kind")
+    body = nearby_outline(f, nid) if kind in ("function", "class") else outline(f)
+    return f"<repo_outline>\n{body}\n</repo_outline>"
+
+
 # How much the reader knows about code, chosen in the viewer. "familiar" is the default the
 # system prompt is written for; the others add a line to the request (not to the system
 # prompt, so the cached system prompt and outline are shared by every level).
@@ -804,7 +851,8 @@ def explain(
             # modules and packages read the explanations of their own parts
             try:
                 prompt = build_prompt(f, nid, done)
-                out = provider.complete(SYSTEM_PROMPT, cached, prompt, SCHEMAS[level], level)
+                ctx = repo_map(f, nid) if level in ("function", "class") else cached
+                out = provider.complete(SYSTEM_PROMPT, ctx, prompt, SCHEMAS[level], level)
                 out.pop("_tokens", None)
                 return nid, out, ""
             except StopExplaining:
@@ -1043,7 +1091,7 @@ def explain_one(
             done[nid] = quick
         return quick
     level = _level(f.by_id[nid]["kind"]) or "function"
-    cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
+    cached = repo_map(f, nid)
     out = provider.complete(
         SYSTEM_PROMPT,
         cached,
@@ -1089,7 +1137,7 @@ def explain_lines(data: dict, provider: Provider, nid: str, audience: str = "fam
         quick = shortcut(f, nid)
         overview = quick["summary"] if quick else "Short enough to read as it is."
         return {"overview": overview, "lines": [], "model": NO_AI}
-    cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
+    cached = repo_map(f, nid)
     prompt = for_reader(line_prompt(f, nid, data.get("explanations") or {}), audience)
     out = provider.complete(SYSTEM_PROMPT, cached, prompt, LINE_SCHEMA, "function")
     out.pop("_tokens", None)
@@ -1129,7 +1177,7 @@ def explain_range(
         raise ExplainError("those lines are not inside this code")
     if end - start + 1 > MAX_RANGE_LINES:
         raise ExplainError(f"pick at most {MAX_RANGE_LINES} lines at once")
-    cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
+    cached = repo_map(f, nid)
     out = provider.complete(
         SYSTEM_PROMPT,
         cached,
@@ -1283,7 +1331,7 @@ def explain_token(
         raise ExplainError(f"unknown node {nid!r}")
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,80}", token):
         raise ExplainError("only names can be explained")
-    cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
+    cached = repo_map(f, nid)
     out = provider.complete(
         SYSTEM_PROMPT,
         cached,
