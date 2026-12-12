@@ -211,6 +211,7 @@ def test_reader_questions_answer_with_real_places_and_cache(running):
     assert out["result"]["places"] == [] and out["result"]["answer"] == "answer text"
     prompt = fake.calls[-1][2]
     assert "Where are tasks saved?" in prompt and "todo.cli:main" in prompt and "nope" not in prompt
+    assert "calm, warm and steady" in prompt  # answers are meant to steady a lost reader
     n = len(fake.calls)
     code, body = call(base, "/api/explain", {**ask, "question": "where are tasks saved"}, t)
     assert json.loads(body)["cached"] is True and len(fake.calls) == n
@@ -220,6 +221,30 @@ def test_reader_questions_answer_with_real_places_and_cache(running):
     for bad in ("", "x" * 400):
         code, body = call(base, "/api/explain", {**ask, "question": bad}, t)
         assert code in (400, 422)
+
+
+def test_tour_questions_carry_the_story_and_earlier_answers(running):
+    helper, base, fake, keys, path = running
+    t = helper.token
+    call(base, "/api/key", {"key": "sk-ant-test123"}, t)
+    ask = {"what": "question", "question": "what does that mean?", "id": "todo.cli:main"}
+    tour = {
+        **ask,
+        "story": "1. Where it starts: the pin is main.",
+        "history": [{"q": "where does it start?", "a": "At main."}, "junk", {"q": "", "a": "x"}],
+    }
+    code, body = call(base, "/api/explain", tour, t)
+    assert code == 200 and json.loads(body)["cached"] is False
+    prompt = fake.calls[-1][2]
+    assert "<tour_so_far>" in prompt and "the pin is main" in prompt
+    assert "Reader: where does it start?" in prompt and "You: At main." in prompt
+    assert "calm, warm and steady" in prompt
+    # the same words with a different story so far are a different question
+    n = len(fake.calls)
+    code, body = call(base, "/api/explain", {**tour, "history": []}, t)
+    assert json.loads(body)["cached"] is False and len(fake.calls) > n
+    code, body = call(base, "/api/explain", tour, t)
+    assert json.loads(body)["cached"] is True
 
 
 def test_question_keeps_only_ids_that_exist():

@@ -1,9 +1,83 @@
-// The tour card: one stop at a time, with the map flying to each.
-import { useEffect } from "react";
-import { AskBox } from "./Ask";
+// The tour card: one stop at a time, with the map flying to each. Questions asked on the way
+// stay on the card from stop to stop, and each new question is sent with the story so far and
+// the earlier answers, so the AI can follow on instead of starting over.
+import { useContext, useEffect, useRef, useState } from "react";
+import { AnswerView, askQuestion, type Answer } from "./Ask";
+import { KeyBox } from "./Breakdown";
+import { LevelContext } from "./level";
+import { isLive, NeedKey, OverBudget } from "./live";
 import type { Index } from "./model";
 import { Rich } from "./Rich";
-import type { Stop } from "./tour";
+import { storySoFar, type Stop } from "./tour";
+
+interface Talk {
+  /** The stop it was asked at. */
+  stop: number;
+  q: string;
+  a: Answer;
+}
+
+function TourAsk({ index, stops, at, onGo }: { index: Index; stops: Stop[]; at: number; onGo: (id: string) => void }) {
+  const level = useContext(LevelContext);
+  const [talk, setTalk] = useState<Talk[]>([]);
+  const [q, setQ] = useState("");
+  const [state, setState] = useState<"idle" | "busy" | "key" | string>("idle");
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [talk.length]);
+  if (!isLive) return <p className="ask-off muted small">To ask questions, open the map with <code>understanding serve</code>.</p>;
+  const stop = stops[at];
+  const go = () => {
+    const text = q.trim();
+    if (!text) return;
+    setState("busy");
+    const id = stop.at !== "home" && stop.at?.kind === "node" ? stop.at.id : undefined;
+    const history = talk.slice(-6).map((t) => ({ q: t.q, a: t.a.answer }));
+    askQuestion(text, level, id, undefined, { story: storySoFar(stops, at), history })
+      .then((a) => {
+        setTalk((t) => [...t, { stop: at, q: text, a }]);
+        setQ("");
+        setState("idle");
+      })
+      .catch((e) => setState(e instanceof NeedKey ? "key" : e instanceof OverBudget ? e.message : String(e.message ?? e)));
+  };
+  return (
+    <div className="ask tour-ask">
+      {talk.length > 0 && (
+        <div className="tour-talk" aria-label="Your questions on this tour">
+          {talk.map((t, i) => (
+            <div key={i} className={`turn${t.stop === at ? "" : " earlier"}`}>
+              <div className="you">
+                {t.stop !== at && <span className="where">at {stops[t.stop]?.title}</span>}
+                {t.q}
+              </div>
+              <AnswerView index={index} a={t.a} onGo={onGo} />
+            </div>
+          ))}
+          <div ref={end} />
+        </div>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          go();
+        }}
+      >
+        <input
+          value={q}
+          maxLength={300}
+          placeholder={talk.length ? "Ask a follow-up, or anything else…" : `Ask about ${stop.at === "home" ? "this repo" : stop.title}…`}
+          onChange={(e) => setQ(e.target.value)}
+          aria-label="Your question"
+        />
+        <button className="sunk" disabled={state === "busy" || !q.trim()}>{state === "busy" ? "Thinking…" : "Ask"}</button>
+      </form>
+      {state === "key" && <KeyBox onDone={go} />}
+      {state !== "idle" && state !== "busy" && state !== "key" && <p className="muted small">{state}</p>}
+    </div>
+  );
+}
 
 export function TourCard({
   index,
@@ -21,6 +95,10 @@ export function TourCard({
   onGo: (id: string) => void;
 }) {
   const stop = stops[at];
+  const textRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    textRef.current?.scrollTo({ top: 0 });
+  }, [at]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest("input, textarea")) return;
@@ -40,14 +118,14 @@ export function TourCard({
         <b>{stop.title}</b>
         <button className="icon" onClick={onClose} aria-label="End the tour" title="End the tour (Esc)">✕</button>
       </div>
-      <p><Rich text={stop.text} /></p>
-      <AskBox
-        key={at}
-        index={index}
-        at={stop.at !== "home" && stop.at?.kind === "node" ? stop.at.id : undefined}
-        placeholder={`Ask about ${stop.at === "home" ? "this repo" : stop.title}…`}
-        onGo={onGo}
-      />
+      <div className="tour-text" ref={textRef}>
+        {stop.text.split("\n\n").map((p, i) => (
+          <p key={i}>
+            <Rich text={p} />
+          </p>
+        ))}
+      </div>
+      <TourAsk index={index} stops={stops} at={at} onGo={onGo} />
       <div className="tour-actions">
         <button className="link small" disabled={at === 0} onClick={() => onAt(at - 1)}>← Back</button>
         <div className="tour-dots" aria-hidden>

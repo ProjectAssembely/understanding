@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildCityMap } from "./city";
+import { seriousFindings } from "./findings";
 import { CityScene, type Selection } from "./CityScene";
 import { MiniMap } from "./MiniMap";
 import { TrayPanel } from "./Tray";
@@ -39,6 +40,8 @@ export const FIRST_NAP_MS = 10_000;
 export const NEXT_NAP_MS = 3_000;
 /** How long the opening summary stays before it fades. */
 export const OPENING_MS = 9_000;
+/** How long it stays after the pointer leaves it. */
+export const OPENING_AFTER_HOVER_MS = 5_000;
 
 /**
  * A toolbar that gets out of the way. It stays awake while the pointer is on it or something in
@@ -77,13 +80,21 @@ function useSleepyBar() {
 
 const NAV_W = 300;
 const DETAILS_W = 420;
+/** How narrow or wide each side panel may be dragged. */
+export const NAV_RANGE: [number, number] = [220, 560];
+export const DETAILS_RANGE: [number, number] = [320, 760];
+/** The least map width left between the panels while dragging (the top bar needs it). */
+const MIN_MAP_W = 680;
+const clampW = (w: number, [lo, hi]: [number, number]) => Math.round(Math.min(hi, Math.max(lo, w)));
 
 export function App({ analysis }: { analysis: Analysis }) {
   const index = useMemo(() => buildIndex(analysis), [analysis]);
   const [showExternal, setShowExternal] = useState(false);
   // findings show by default when anything above "low" was flagged
-  const findingCount = analysis.findings?.length ?? 0;
-  const [showFindings, setShowFindings] = useState(() => (analysis.findings ?? []).some((f) => f.severity !== "low"));
+  // only findings that matter count: low-severity hits and hits in tests or docs are notes
+  const serious = useMemo(() => seriousFindings(index), [index]);
+  const findingCount = serious.length;
+  const [showFindings, setShowFindings] = useState(() => findingCount > 0);
   const [showImports, setShowImports] = useState(false);
   // a saved change impact shows as soon as the map opens
   const changedCount = analysis.impact?.changed.length ?? 0;
@@ -114,10 +125,40 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [fly, setFly] = useState<{ to: string; n: number } | null>(null);
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<ThemeName>(() => (saved("understanding.look", "light") === "dark" ? "dark" : "light"));
-  const [shape, setShape] = useState<Shape>(() => (saved("understanding.shape", "flat") === "sphere" ? "sphere" : "flat"));
+  // the map always opens on the flat board; the globe is a switch for this visit only
+  const [shape, setShape] = useState<Shape>("flat");
   // Less: tests off the map, only the most-used modules named, and a selection fades the rest
   const [less, setLess] = useState(() => saved("understanding.less", "less") !== "more");
   const [navOpen, setNavOpen] = useState(() => saved("understanding.nav", "closed") === "open");
+  // both side panels can be dragged wider or narrower by their inner edge; the width is kept
+  const [navW, setNavW] = useState(() => clampW(Number(saved("understanding.navw", String(NAV_W))) || NAV_W, NAV_RANGE));
+  const [detW, setDetW] = useState(() => clampW(Number(saved("understanding.detw", String(DETAILS_W))) || DETAILS_W, DETAILS_RANGE));
+  useEffect(() => save("understanding.navw", String(navW)), [navW]);
+  useEffect(() => save("understanding.detw", String(detW)), [detW]);
+  const dragEdge = (side: "nav" | "details") => (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    el.classList.add("dragging");
+    const x0 = e.clientX;
+    const w0 = side === "nav" ? navW : detW;
+    const move = (m: PointerEvent) => {
+      const dx = m.clientX - x0;
+      // keep enough map between the panels for the top bar to fit
+      const room = (other: number) => window.innerWidth - other - MIN_MAP_W;
+      if (side === "nav") setNavW(clampW(Math.min(w0 + dx, room(detW)), NAV_RANGE));
+      else setDetW(clampW(Math.min(w0 - dx, room(navOpen ? navW : 0)), DETAILS_RANGE));
+    };
+    const up = () => {
+      el.classList.remove("dragging");
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+  };
   const { bar, awake, wake, poke } = useSleepyBar();
   // Imports and Libraries sit just right of the System button; the top bar centres itself in the
   // room that is left. Both follow the System label as it fades in and out.
@@ -136,16 +177,33 @@ export function App({ analysis }: { analysis: Analysis }) {
         const left = btn ? btn.right - base + 10 : 14;
         layers.style.left = `${left}px`;
         stage.style.setProperty("--top-left", `${left + layers.offsetWidth + 12}px`);
+        // the top bar must fit between the panels: squeeze the search box first, then the
+        // spacing, then the type, one step at a time until nothing spills over
+        const bar = stage.querySelector<HTMLElement>(".toolbar");
+        if (bar) {
+          let fit = 0;
+          bar.classList.add("fitting"); // no width animations while measuring
+          bar.dataset.fit = "0";
+          while (fit < 4 && bar.scrollWidth > bar.clientWidth + 1) bar.dataset.fit = String(++fit);
+          void bar.offsetWidth;
+          bar.classList.remove("fitting");
+        }
       });
     };
     const ro = new ResizeObserver(place);
     ro.observe(layers);
     ro.observe(stage);
     if (navBtn.current) ro.observe(navBtn.current);
+    const bar = stage.querySelector<HTMLElement>(".toolbar");
+    if (bar) ro.observe(bar);
     place();
+    // the bar's width changes once its fonts arrive (some load only when first used)
+    document.fonts?.ready.then(place);
+    const late = [400, 1500].map((ms) => window.setTimeout(place, ms));
     return () => {
       ro.disconnect();
       cancelAnimationFrame(frame);
+      late.forEach((t) => window.clearTimeout(t));
     };
   }, [navOpen]);
 
@@ -153,9 +211,6 @@ export function App({ analysis }: { analysis: Analysis }) {
     document.documentElement.dataset.theme = theme;
     save("understanding.look", theme);
   }, [theme]);
-  useEffect(() => {
-    save("understanding.shape", shape);
-  }, [shape]);
   useEffect(() => {
     save("understanding.less", less ? "less" : "more");
   }, [less]);
@@ -190,13 +245,13 @@ export function App({ analysis }: { analysis: Analysis }) {
   // with Findings on, test files that have findings stay on the map in the Less view
   const flaggedModules = useMemo(() => {
     const out = new Set<string>();
-    for (const f of analysis.findings ?? []) {
+    for (const f of serious) {
       let n = f.node ? index.byId.get(f.node) : undefined;
       while (n && n.kind !== "module") n = n.parent ? index.byId.get(n.parent) : undefined;
       if (n) out.add(n.id);
     }
     return out;
-  }, [analysis, index]);
+  }, [serious, index]);
   const map = useMemo(() => {
     const kinds = new Set<EdgeKind>(["calls"]);
     if (showImports) kinds.add("imports");
@@ -255,10 +310,13 @@ export function App({ analysis }: { analysis: Analysis }) {
   // the opening summary: three sentences on load, then it fades out (or at the first click)
   const opening = useMemo(() => openingLines(index, map, pin), [index]); // eslint-disable-line react-hooks/exhaustive-deps
   const [openingOn, setOpeningOn] = useState(true);
+  // while the pointer rests on it, it stays; once the pointer leaves, it fades 5 s later
+  const [openingHover, setOpeningHover] = useState<"never" | "on" | "left">("never");
   useEffect(() => {
-    const t = window.setTimeout(() => setOpeningOn(false), OPENING_MS);
+    if (!openingOn || openingHover === "on") return;
+    const t = window.setTimeout(() => setOpeningOn(false), openingHover === "left" ? OPENING_AFTER_HOVER_MS : OPENING_MS);
     return () => window.clearTimeout(t);
-  }, []);
+  }, [openingOn, openingHover]);
   useEffect(() => {
     if (selection) setOpeningOn(false);
   }, [selection]);
@@ -272,7 +330,7 @@ export function App({ analysis }: { analysis: Analysis }) {
   return (
     <LevelContext.Provider value={level}>
     <div className={`app level-${level}`}>
-      <main onPointerMove={onStageMove} style={{ ["--navw" as string]: `${navOpen ? NAV_W : 0}px`, ["--detw" as string]: `${DETAILS_W}px` }}>
+      <main onPointerMove={onStageMove} style={{ ["--navw" as string]: `${navOpen ? navW : 0}px`, ["--navfull" as string]: `${navW}px`, ["--detw" as string]: `${detW}px` }}>
         <CityScene
           map={map}
           index={index}
@@ -292,7 +350,7 @@ export function App({ analysis }: { analysis: Analysis }) {
           visited={visited}
           startPin={pin}
           onStartPin={startTour}
-          insets={{ left: navOpen ? NAV_W : 0, right: DETAILS_W }}
+          insets={{ left: navOpen ? navW : 0, right: detW }}
         />
         <aside className={`nav${navOpen ? "" : " closed"}`} aria-hidden={!navOpen}>
           <div className="nav-head">
@@ -487,17 +545,21 @@ export function App({ analysis }: { analysis: Analysis }) {
           </button>
         )}
         {trayOpen && (
-          <div className="tray-wrap" style={{ left: navOpen ? NAV_W + 12 : 12 }}>
+          <div className="tray-wrap" style={{ left: navOpen ? navW + 12 : 12 }}>
             <TrayPanel index={index} items={tray} onChange={setTray} onGo={(s) => select(s)} onClose={() => setTrayOpen(false)} />
           </div>
         )}
-        <div className={`opening${openingOn ? "" : " gone"}`} role="status" aria-hidden={!openingOn} onPointerDown={() => setOpeningOn(false)}>
+        <div className={`opening${openingOn ? "" : " gone"}`} role="status" aria-hidden={!openingOn} onPointerDown={() => setOpeningOn(false)} onPointerEnter={() => setOpeningHover("on")} onPointerLeave={() => setOpeningHover("left")}>
           {opening.map((l, i) => (
             <p key={i}>{l}</p>
           ))}
         </div>
         {tourAt !== null && tour.length > 0 && <TourCard index={index} stops={tour} at={tourAt} onAt={(i) => tourGo(i)} onClose={() => setTourAt(null)} onGo={(id) => select({ kind: "node", id }, true)} />}
         {peek && <MiniMap index={index} id={peek.id} x={peek.x} y={peek.y} theme={theme} />}
+        {navOpen && (
+          <div className="resizer" style={{ left: navW - 4 }} onPointerDown={dragEdge("nav")} onDoubleClick={() => setNavW(NAV_W)} title="Drag to make the panel wider or narrower (double-click resets)" role="separator" aria-orientation="vertical" aria-label="Resize the system panel" />
+        )}
+        <div className="resizer" style={{ right: detW - 4 }} onPointerDown={dragEdge("details")} onDoubleClick={() => setDetW(DETAILS_W)} title="Drag to make the panel wider or narrower (double-click resets)" role="separator" aria-orientation="vertical" aria-label="Resize the details panel" />
         <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} showTrace={showTrace} traceStep={traceStep} onTraceStep={setTraceStep} tray={tray} onTrayAdd={(t) => setTray([...tray, t])} onTour={startTour} />
       </main>
     </div>

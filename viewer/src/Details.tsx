@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NamesContext, Rich } from "./Rich";
-import { CATEGORY_NAME, categoryOf, findingsIn } from "./findings";
+import { CATEGORY_NAME, categoryOf, findingsIn, matters } from "./findings";
 import type { CityMap } from "./city";
 import type { Selection } from "./CityScene";
 import type { Index } from "./model";
@@ -19,7 +19,7 @@ import { overview } from "./overview";
 import { learningPath } from "./path";
 import { explanationFor, KIND_PLAIN, keepExplanation, useLevel } from "./level";
 import type { TrayItem } from "./tray";
-import type { Evidence, Explanation, GEdge, GNode } from "./types";
+import type { Evidence, Explanation, Finding, GEdge, GNode } from "./types";
 
 interface Props {
   index: Index;
@@ -244,37 +244,55 @@ const EFFECT_LABEL: Record<string, string> = {
 /** What the analyzer flagged here: malicious in red, likely bugs in orange, logic errors in
  *  yellow, worst first. */
 function Findings({ index, id, onGo }: { index: Index; id: string; onGo: (id: string) => void }) {
-  const list = findingsIn(index, id);
+  const found = findingsIn(index, id);
+  const list = found.filter((f) => matters(index, f));
+  const notes = found.filter((f) => !matters(index, f));
   const [all, setAll] = useState(false);
-  useEffect(() => setAll(false), [id]);
-  if (!list.length) return null;
+  const [showNotes, setShowNotes] = useState(false);
+  useEffect(() => {
+    setAll(false);
+    setShowNotes(false);
+  }, [id]);
+  if (!found.length) return null;
   const counts = { malicious: 0, bug: 0, logic: 0 };
   for (const f of list) counts[categoryOf(f)]++;
   const tally = (["malicious", "bug", "logic"] as const).filter((k) => counts[k]).map((k) => `${counts[k]} ${CATEGORY_NAME[k]}`).join(" · ");
   const shown = all ? list : list.slice(0, 6);
+  const item = (f: Finding, i: number, note: boolean) => (
+    <li key={i} className={`finding ${note ? "note" : categoryOf(f)} sev-${f.severity}`}>
+      <span className="f-icon" aria-hidden>{note ? "i" : f.kind === "security" ? "!" : categoryOf(f) === "logic" ? "?" : "✱"}</span>
+      <div className="f-body">
+        <div className="f-msg">
+          {f.message} <span className={`sev ${f.severity}`}>{f.severity}</span>
+        </div>
+        {f.node && f.node !== id && (
+          <button className="link small" onClick={() => onGo(f.node!)}>{index.byId.get(f.node)?.name ?? f.node}</button>
+        )}
+        {f.evidence[0] && <Where ev={f.evidence[0]} />}
+      </div>
+    </li>
+  );
   return (
     <section className="findings">
       <h3>
-        Findings <span className="count">{tally}</span>
+        Findings <span className="count">{tally || "none that matter"}</span>
       </h3>
-      <ul>
-        {shown.map((f, i) => (
-          <li key={i} className={`finding ${categoryOf(f)} sev-${f.severity}`}>
-            <span className="f-icon" aria-hidden>{f.kind === "security" ? "!" : categoryOf(f) === "logic" ? "?" : "✱"}</span>
-            <div className="f-body">
-              <div className="f-msg">
-                {f.message} <span className={`sev ${f.severity}`}>{f.severity}</span>
-              </div>
-              {f.node && f.node !== id && (
-                <button className="link small" onClick={() => onGo(f.node!)}>{index.byId.get(f.node)?.name ?? f.node}</button>
-              )}
-              {f.evidence[0] && <Where ev={f.evidence[0]} />}
-            </div>
-          </li>
-        ))}
-      </ul>
+      {list.length > 0 && <ul>{shown.map((f, i) => item(f, i, false))}</ul>}
       {list.length > shown.length && (
         <button className="link small" onClick={() => setAll(true)}>show all {list.length}</button>
+      )}
+      {notes.length > 0 && (
+        <>
+          <button
+            className="link small notes-toggle"
+            aria-expanded={showNotes}
+            title="Low-severity hits, and hits in tests, docs or examples: not counted as findings"
+            onClick={() => setShowNotes(!showNotes)}
+          >
+            {showNotes ? "Hide" : "Show"} {notes.length} low {notes.length === 1 ? "note" : "notes"}
+          </button>
+          {showNotes && <ul className="notes">{notes.map((f, i) => item(f, i, true))}</ul>}
+        </>
       )}
     </section>
   );

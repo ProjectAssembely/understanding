@@ -68,23 +68,30 @@ def test_force_asks_the_model_about_simple_code():
     assert out["model"] == "fake" and len(fake.calls) == 1
 
 
-def test_wider_views_use_the_deeper_model():
+def test_only_the_whole_repo_and_questions_use_the_deeper_model():
     msgs = FakeMessages(_claude_reply(json.dumps({"summary": "s"})))
     client = SimpleNamespace(messages=msgs, beta=SimpleNamespace(messages=msgs))
     p = ex.ClaudeProvider(ex.DEFAULT_MODEL, client=client, deep_model=ex.DEEP_MODEL)
     p.complete("s", "o", "p", ex.SCHEMAS["function"], "function")
     assert msgs.kwargs["model"] == "claude-haiku-5-5"
     assert "fallbacks" not in msgs.kwargs
-    for level in ("module", "system", "deep"):
+    assert msgs.kwargs["output_config"]["effort"] == "low"
+    for level in ("module", "more"):
+        p.complete("s", "o", "p", ex.SCHEMAS["module"], level)
+        assert msgs.kwargs["model"] == "claude-haiku-5-5"
+    for level in ("system", "question"):
         p.complete("s", "o", "p", ex.SCHEMAS["module"], level)
         assert msgs.kwargs["model"] == "claude-sonnet-5-5"
         assert msgs.kwargs["fallbacks"] == "default"
+    assert msgs.kwargs["output_config"]["effort"] == "low"  # questions think briefly
+    p.complete("s", "o", "p", ex.SCHEMAS["module"], "system")
+    assert msgs.kwargs["output_config"]["effort"] == "medium"
 
 
-def test_more_context_uses_the_deeper_model():
+def test_more_context_uses_the_everyday_model():
     data, fake = fresh(), FakeProvider()
     ex.explain_more(data, fake, "todo.cli:main")
-    assert fake.calls[-1][3] == "deep"
+    assert fake.calls[-1][3] == "more"
 
 
 def test_helper_cache_survives_a_reanalysis(tmp_path):
@@ -104,3 +111,78 @@ def test_helper_cache_survives_a_reanalysis(tmp_path):
     assert h2.explain({"what": "node", "id": "todo.cli:main"})["cached"]
     assert h2.explain({"what": "more", "id": "todo.cli:main"})["cached"]
     assert len(fake.calls) == 2
+
+
+def test_short_code_gets_no_ai_line_notes():
+    data, fake = fresh(), FakeProvider()
+    f = ex.Facts(data)
+    short = next(
+        n["id"]
+        for n in data["nodes"]
+        if n["kind"] == "function" and (ex.body_lines(f, n["id"]) or 99) <= ex.SHORT_BODY
+    )
+    out = ex.explain_lines(data, fake, short)
+    assert out["model"] == ex.NO_AI and out["lines"] == [] and out["overview"]
+    assert fake.calls == []
+
+
+def test_function_requests_send_the_nearby_map_only():
+    data = fresh()
+    f = ex.Facts(data)
+    fn = next(n["id"] for n in data["nodes"] if n["kind"] == "function")
+    near = ex.repo_map(f, fn)
+    assert f.module_of(fn) in near and "Top-level parts" in near
+    mod = f.module_of(fn)
+    assert ex.repo_map(f, mod) == f"<repo_outline>\n{ex.outline(f)}\n</repo_outline>"
+
+
+class FakeBatches:
+    """messages.batches: ends after one poll, every request answered."""
+
+    def __init__(self):
+        self.sent = []
+        self.polls = 0
+
+    def create(self, requests):
+        self.sent.append(requests)
+        return SimpleNamespace(id="b1", processing_status="in_progress")
+
+    def retrieve(self, bid):
+        self.polls += 1
+        return SimpleNamespace(id=bid, processing_status="ended")
+
+    def results(self, bid):
+        for r in self.sent[-1]:
+            schema = r["params"]["output_config"]["format"]["schema"]
+            body = {k: "x" for k in schema.get("required", [])}
+            msg = _claude_reply(json.dumps(body))
+            yield SimpleNamespace(
+                custom_id=r["custom_id"], result=SimpleNamespace(type="succeeded", message=msg)
+            )
+
+
+def test_big_layers_go_as_half_price_batches(monkeypatch):
+    monkeypatch.setattr(ex.time, "sleep", lambda s: None)
+    data = fresh()
+    batches = FakeBatches()
+    msgs = FakeMessages(_claude_reply(json.dumps({"summary": "s"})))
+    msgs.batches = batches
+    client = SimpleNamespace(messages=msgs, beta=SimpleNamespace(messages=msgs))
+    p = ex.ClaudeProvider(ex.DEFAULT_MODEL, client=client, deep_model=ex.DEEP_MODEL)
+    layers = ex.plan(data)
+    n_fn = len(layers[0])
+    counts = ex.explain(data, p, layers=layers, shortcuts=False, batch_min=2)
+    assert counts["failed"] == 0 and counts["written"] >= n_fn
+    assert len(batches.sent[0]) == n_fn  # the function layer went as one batch
+    assert all("fallbacks" not in r["params"] for b in batches.sent for r in b)
+
+
+def test_hybrid_sends_everyday_pieces_to_the_local_model():
+    local, cloud = FakeProvider(), FakeProvider()
+    h = ex.HybridProvider(local, cloud)
+    for level in ("function", "class"):
+        h.complete("s", "o", "p", ex.SCHEMAS[level], level)
+    for level in ("module", "system", "more", "question"):
+        h.complete("s", "o", "p", ex.SCHEMAS["module"], level)
+    assert [c[3] for c in local.calls] == ["function", "class"]
+    assert [c[3] for c in cloud.calls] == ["module", "system", "more", "question"]

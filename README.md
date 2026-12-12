@@ -157,6 +157,9 @@ understanding serve analysis.json --provider claude-code
 # or a local model with Ollama, free and private
 ollama pull qwen2.5-coder:7b
 understanding explain analysis.json --provider ollama
+
+# or both: the local model writes functions and line notes for free, Claude the big picture
+understanding serve analysis.json --provider hybrid
 ```
 
 - **`serve`** opens the map with a small helper on 127.0.0.1. If it finds no credentials it asks for your API key, which stays in the helper's memory and is never written to disk or into the page. A saved HTML file can't connect anywhere.
@@ -165,7 +168,8 @@ understanding explain analysis.json --provider ollama
 
 **Keeping the cost down**
 
-- Functions and classes go to `claude-haiku-5-5`. Modules, the whole system and "More context" go to `claude-sonnet-5-5`. `--model` picks one model for everything.
+- Functions, classes, modules, line notes and "More context" go to `claude-haiku-5-5`. Only the whole-repo explanation and the reader's own questions go to `claude-sonnet-5-5`, with thinking kept short.
+- `--summarize` with `--provider claude` sends each large layer (10 or more requests) as one Message Batch, which costs half as much. Batches usually finish within minutes and at most 24 hours; `--no-batch` sends requests one at a time instead. `--model` picks one model for everything.
 - Answers are kept by a fingerprint of the code in `analysis.explain-cache.json`. After a `git pull` and a new analysis, only changed code is explained again.
 - Simple code (getters, one-line wrappers, empty functions, short tests) gets an answer from the analyzer with no model call. `--no-shortcuts`, or **Ask the AI** on the card, sends it to the model anyway.
 - **Usage caps.** By default a run stops at 100 requests or 400,000 tokens, and a day at 300 requests or 1,200,000 tokens. Change them with `--max-requests`, `--max-tokens`, `--daily-requests` and `--daily-tokens`; `0` turns a cap off. Cached answers and word meanings are free, and the page shows what has been used.

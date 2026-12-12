@@ -3,7 +3,8 @@
 Two windows are counted: this session (one `explain` run or one `serve` helper) and today
 (every session on this computer, kept in a small file in the user's state folder). Each has a
 cap on requests and on tokens; 0 means no cap. Answers served from the cache cost nothing and
-are never counted. Requests already running when a cap is hit are allowed to finish, so a run
+are never counted, and tokens count as they are billed (a cache read is a tenth of a token).
+Requests already running when a cap is hit are allowed to finish, so a run
 with several workers can go a few requests over.
 """
 
@@ -138,3 +139,16 @@ class Budgeted(Provider):
             tokens = (len(system) + len(cached) + len(prompt) + len(json.dumps(out))) // 4
         self.budget.record(tokens)
         return out
+
+    def complete_many(self, items: list[tuple]) -> list | None:
+        self.budget.check()
+        got = self.inner.complete_many(items)
+        if got is None:
+            return None
+        for it, out in zip(items, got, strict=True):
+            tokens = out.pop("_tokens", None) if isinstance(out, dict) else None
+            if not isinstance(tokens, int) or tokens <= 0:
+                tokens = sum(len(x) for x in it[:3]) // 4
+            # a batch is billed at half price: count it that way against the cap
+            self.budget.record(max(1, tokens // 2))
+        return got

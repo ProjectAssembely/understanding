@@ -68,10 +68,6 @@ export function FlowGraph({
     y += BH + GAP;
     return at;
   });
-  const outTop = y + 4;
-  const outs = flow.outputs.length ? flow.outputs : [{ line: 0, text: "nothing (returns None)", raise: false }];
-  const outBottom = outTop + 26 + outs.length * 22;
-
   // callee pills beside the first step that calls them, never overlapping
   const calleeY = new Map<string, number>();
   let last = -Infinity;
@@ -83,7 +79,12 @@ export function FlowGraph({
       last = want;
     }
   });
-  const H = Math.max(outBottom, last + 40) + 12;
+  // "What comes out" sits below the last step and below the lowest callee pill, so a step
+  // with many calls never runs its pills into it
+  const outTop = Math.max(y + 4, last + 22 + GAP);
+  const outs = flow.outputs.length ? flow.outputs : [{ line: 0, text: "nothing (returns None)", raise: false }];
+  const outBottom = outTop + 26 + outs.length * 22;
+  const H = outBottom + 12;
   const spine = `M ${SX} ${inBottom} L ${SX} ${outTop}`;
   const dur = Math.max(6, flow.steps.length * 1.4);
 

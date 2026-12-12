@@ -154,12 +154,18 @@ def _ai_options(p: argparse.ArgumentParser) -> None:
         "--model",
         help=(
             f"model for every request (default: {DEFAULT_MODEL}, with {DEEP_MODEL} for "
-            f"modules, the whole system and 'more context'; {OLLAMA_MODEL} for ollama; "
+            f"the whole-repo explanation and questions; {OLLAMA_MODEL} for ollama; "
             "haiku and sonnet the same way for claude-code)"
         ),
     )
     g.add_argument("--ollama-host", default="http://localhost:11434")
     g.add_argument("--workers", type=int, default=4, help="requests in parallel (default 4)")
+    g.add_argument(
+        "--no-batch",
+        action="store_true",
+        help="with --provider claude, send requests one at a time instead of as half-price "
+        "batches (batches usually finish within minutes, at most 24 hours)",
+    )
     _budget_options(g)
     g.add_argument("--include-tests", action="store_true", help="explain test functions too")
     g.add_argument("--limit", type=int, help="explain at most N functions (to try it out)")
@@ -200,6 +206,10 @@ def _budget(args: argparse.Namespace):
     )
 
 
+# groups this large go as one half-price batch (smaller ones are not worth the wait)
+BATCH_MIN = 10
+
+
 def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
     from understanding import explain as ex
 
@@ -228,13 +238,17 @@ def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
             "claude": (DEFAULT_MODEL, DEEP_MODEL),
             "ollama": (OLLAMA_MODEL, OLLAMA_MODEL),
             "claude-code": (ex.CC_MODEL, ex.CC_DEEP_MODEL),
+            "hybrid": (OLLAMA_MODEL, DEEP_MODEL),
         }[args.provider]
     names = model if model == deep else f"{model}, and {deep} for wider views"
+    if args.provider == "hybrid":
+        names = f"{model} on this machine (free), and Claude ({DEFAULT_MODEL}, {DEEP_MODEL})"
     where = {
         "claude": f"to {names} with your Anthropic account",
         "ollama": f"to {names} on this machine",
         "claude-code": f"through Claude Code ({names}), "
         "counted against your Claude plan's usage limits",
+        "hybrid": f"to {names} for modules and the whole repo",
     }[args.provider]
     print(f"  explanations: {total} requests {where}")
     if not args.yes:
@@ -249,6 +263,11 @@ def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
             provider = ex.ClaudeProvider(model, deep_model=deep)
         elif args.provider == "ollama":
             provider = ex.OllamaProvider(model, args.ollama_host)
+        elif args.provider == "hybrid":
+            provider = ex.HybridProvider(
+                ex.OllamaProvider(model, args.ollama_host),
+                ex.ClaudeProvider(DEFAULT_MODEL, deep_model=DEEP_MODEL),
+            )
         else:
             provider = ex.ClaudeCodeProvider(model, deep_model=deep)
         from understanding.budget import Budgeted
@@ -268,6 +287,7 @@ def _explain(data: dict, args: argparse.Namespace, save_to: Path) -> int:
             memo=memo,
             shortcuts=not args.no_shortcuts,
             reuse=not args.force,
+            batch_min=0 if getattr(args, "no_batch", False) else BATCH_MIN,
         )
     except ex.StopExplaining as e:
         print(f"error: {e}", file=sys.stderr)
@@ -319,7 +339,9 @@ def _serve(args: argparse.Namespace) -> int:
         return 1
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"  map with live explanations: {url}")
-    if args.provider == "claude" and not helper.provider:
+    if args.provider == "hybrid":
+        print("  functions and line notes run free on this machine (Ollama); Claude does the rest")
+    if args.provider in ("claude", "hybrid") and not helper.provider:
         print("  no Anthropic credentials found: the page will ask for your API key")
         print("  (it stays in this process's memory only; or run `ant auth login` first)")
     if args.provider == "claude-code":

@@ -52,6 +52,9 @@ export const sendKey = (key: string) => call<Status>("/api/key", { key });
 /** The reader level, for the AI: each level gets its own answer, cached on its own. */
 type ForReader = { level?: Level };
 
+/** One earlier question and its answer, sent with a follow-up so the AI keeps the thread. */
+export type Turn = { q: string; a: string };
+
 export type Ask = ForReader &
   (
     | { what: "node"; id: string; force?: boolean }
@@ -59,7 +62,7 @@ export type Ask = ForReader &
     | { what: "token"; id: string; line: number; token: string }
     | { what: "range"; id: string; line: number; end: number }
     | { what: "more"; id: string }
-    | { what: "question"; question: string; id?: string; hints?: string[] }
+    | { what: "question"; question: string; id?: string; hints?: string[]; story?: string; history?: Turn[] }
   );
 
 
