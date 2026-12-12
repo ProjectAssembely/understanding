@@ -566,6 +566,9 @@ interface Part {
   ground: boolean;
 }
 
+/** How steeply the opening view looks down at the flat board, in degrees: flat enough that the
+ *  sky monitor, well above the board, shows at the top. */
+const HOME_TILT = 30;
 const SIGN_POST = 16; // px from a sign to the ground it stands on
 
 /** A screen-space label: always the same size on screen, placed so labels never overlap. */
@@ -736,7 +739,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
 
     const homeDir = sphere
       ? new THREE.Vector3(0, 0.18, 1).normalize()
-      : new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(36)), Math.cos(THREE.MathUtils.degToRad(36)));
+      : new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(HOME_TILT)), Math.cos(THREE.MathUtils.degToRad(HOME_TILT)));
     // Nearest distance at which the whole map (plus a margin) fits inside the canvas, found by
     // bisection on a scratch camera; perspective makes the near edge larger than the far one.
     const fitDistance = () => {
@@ -1754,9 +1757,9 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     // ---- the sky monitor: a big screen floating far out in the sky beyond the board ------------
     // Looking up glides the camera to face it; the program running in the sandbox shows on it.
     // Looking down glides back to the board, where each call lights the place it ran in.
-    const monW = span * 2;
+    const monW = span * 1.6;
     const monH = monW * 0.62;
-    const monAt = new THREE.Vector3(cx, -span * 1.1, cz - span * 3.5);
+    const monAt = new THREE.Vector3(cx, -span * 0.75, cz - span * 4.5);
     const screenCanvas = document.createElement("canvas");
     screenCanvas.width = 1024;
     screenCanvas.height = 636;
