@@ -1755,12 +1755,12 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const to = new THREE.Vector3(p.x, 0, p.z);
       flight = arc(to, offset.clone().normalize(), offset.length());
     };
-    // ---- the sky monitor: a screen floating above the far edge of the board -----------------------
+    // ---- the sky monitor: a screen floating in the sky just behind the far edge of the board -----
     // Looking up glides the camera to face it; the program running in the sandbox shows on it.
     // Looking down glides back to the board, where each call lights the place it ran in.
-    const monW = span * 0.5;
+    const monW = span * 0.38;
     const monH = monW * 0.62;
-    const monAt = new THREE.Vector3(cx, span * 1.3 + monH / 2, 0);
+    const monAt = new THREE.Vector3(cx, span * 0.13, -span * 0.3);
     const screenCanvas = document.createElement("canvas");
     screenCanvas.width = 1024;
     screenCanvas.height = 636;
@@ -1798,9 +1798,13 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const settle = monitorMode;
       const toward = Math.atan2(camera.position.x - monAt.x, camera.position.z - monAt.z);
       const turn = settle ? 0 : Math.max(-0.5, Math.min(0.5, toward));
+      // leaning back a little toward a camera above it, so from the board it reads as a screen
+      const above = Math.atan2(camera.position.y - monAt.y, Math.hypot(camera.position.x - monAt.x, camera.position.z - monAt.z));
+      const lean = settle ? 0 : -Math.max(0, Math.min(0.45, above * 0.7));
       const bob = settle ? 0 : Math.sin(now / 2600) * monH * 0.025;
       const k = 1 - Math.exp(-dt * (settle ? 6 : 0.8));
       monitor.rotation.y += (turn - monitor.rotation.y) * k;
+      monitor.rotation.x += (lean - monitor.rotation.x) * k;
       monitor.position.y += (monAt.y + bob - monitor.position.y) * k;
     };
     if (!sphere) scene.add(monitor);
@@ -1818,6 +1822,17 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       g.fillStyle = "#cfe8d4";
       const rows = lines.slice(-22);
       rows.forEach((l, i) => g.fillText(l.slice(0, 90), 18, 76 + i * 25));
+      if (!rows.length) {
+        // seen small from the board: one large, calm invitation instead of tiny text
+        g.textAlign = "center";
+        g.font = '600 70px "Nunito Variable", Nunito, system-ui, sans-serif';
+        g.fillStyle = "#dfe8f2";
+        g.fillText("Run this repository", screenCanvas.width / 2, screenCanvas.height / 2);
+        g.font = '400 40px "Nunito Variable", Nunito, system-ui, sans-serif';
+        g.fillStyle = "#8fa3b8";
+        g.fillText("swipe up to watch it work", screenCanvas.width / 2, screenCanvas.height / 2 + 72);
+        g.textAlign = "left";
+      }
       screenTex.needsUpdate = true;
     };
     drawScreen(screenRef.current?.lines ?? [], screenRef.current?.status ?? "Look up to run the repository in a sandbox");
@@ -1898,7 +1913,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         controls.enabled = false;
         if (stage) delete stage.dataset.mon;
         flight = arc(monAt, new THREE.Vector3(0, 0, 1), monitorDist());
-        flight.secs = 1.6;
+        flight.secs = 2;
         atMonitor = true;
       },
       lookDown: () => {
@@ -1906,7 +1921,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         atMonitor = false;
         if (stage) delete stage.dataset.mon;
         flyTo("home");
-        if (flight) flight.secs = 1.6;
+        if (flight) flight.secs = 2;
       },
       setMonitor: drawScreen,
       liveHit: (place: string) => {
