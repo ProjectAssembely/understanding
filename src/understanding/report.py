@@ -10,14 +10,9 @@ PLACEHOLDER = '<script id="understanding-data" type="application/json">null</scr
 
 
 CSP_STATIC = "img-src data:; font-src data:; worker-src blob:"
-# The live map may also reach the reader's own Spotify for the radio (sign-in and "what's
-# playing", read-only) and show its cover art. A saved file still connects nowhere.
-SPOTIFY_CONNECT = "https://accounts.spotify.com https://api.spotify.com"
-SPOTIFY_IMAGES = "https://i.scdn.co https://*.scdn.co https://*.spotifycdn.com"
-CSP_LIVE = (
-    f"img-src data: {SPOTIFY_IMAGES}; font-src data:; worker-src blob:; "
-    f"connect-src 'self' {SPOTIFY_CONNECT}"
-)
+# The live map may also talk to its own helper, and show Spotify's embedded player for the radio
+# (the player runs in its own frame, on Spotify's origin). A saved file still connects nowhere.
+CSP_LIVE = f"{CSP_STATIC}; connect-src 'self'; frame-src https://open.spotify.com"
 
 
 def render_html(analysis: dict[str, Any], live_token: str | None = None) -> str:
