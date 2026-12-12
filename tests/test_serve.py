@@ -187,7 +187,7 @@ def test_each_reader_level_gets_its_own_answer_and_cache(running):
         assert code == 200 and json.loads(body)["cached"] is False
     prompts = [c[2] for c in fake.calls if isinstance(c, tuple) and len(c) > 2]
     asked = [p for p in prompts if p.startswith("Explain this")]
-    assert any("Reader level" not in p for p in asked)
+    assert any("Reader level: familiar" in p for p in asked)
     assert any("Reader level: simple" in p for p in asked)
     assert any("Reader level: expert" in p for p in asked)
     # only the default level is kept in the analysis; the others live in the cache by level
