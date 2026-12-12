@@ -1,6 +1,7 @@
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { Start } from "./Start";
 import "./styles.css";
 import nunito from "@fontsource-variable/nunito/files/nunito-latin-wght-normal.woff2?url";
 import fraunces from "@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2?url";
@@ -29,6 +30,13 @@ for (const [family, url, weight] of [
 import type { Analysis } from "./types";
 
 
+// the start screen shows before the map has set the look: use the one the reader chose last
+try {
+  document.documentElement.dataset.theme = localStorage.getItem("understanding.look") === "dark" ? "dark" : "light";
+} catch {
+  document.documentElement.dataset.theme = "light";
+}
+
 function readEmbedded(): Analysis | null {
   const el = document.getElementById("understanding-data");
   if (!el?.textContent) return null;
@@ -54,20 +62,12 @@ function Loader() {
       setError(String(e));
     }
   };
+  // nothing to show yet: the start screen picks a model and a repository (or a saved file)
   return (
-    <div
-      className="loader"
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => {
-        e.preventDefault();
-        load(e.dataTransfer.files[0]);
-      }}
-    >
-      <h1>Understanding</h1>
-      <p>Drop an analysis.json here, or pick one:</p>
-      <input type="file" accept=".json,application/json" onChange={(e) => load(e.target.files?.[0])} />
-      {error && <p className="error">{error}</p>}
-    </div>
+    <>
+      <Start onFile={load} />
+      {error && <p className="error start-error">{error}</p>}
+    </>
   );
 }
 

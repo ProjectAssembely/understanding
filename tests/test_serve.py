@@ -264,3 +264,27 @@ def test_question_keeps_only_ids_that_exist():
 
     out = ex.answer_question(d, Picky(), "where does it start?")
     assert out["places"] == ["todo.cli:main"]
+
+
+def test_start_screen_picks_a_model_and_maps_a_folder(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    fake = FakeProvider()
+    h = Helper(None, None, make_claude=lambda m, k: fake, maps_dir=tmp_path / "maps")
+    h.ollama_models = lambda: None  # no Ollama here
+    opts = h.options()
+    assert not opts["has_analysis"]
+    ids = [c["id"] for c in opts["choices"]]
+    assert ids[0] == "claude" and opts["choices"][0]["recommended"]
+    assert not next(c for c in opts["choices"] if c["id"] == "ollama")["available"]
+    with pytest.raises(ex.ExplainError):
+        h.explain({"what": "node", "id": "x"})  # nothing mapped yet
+    with pytest.raises(ex.ExplainError):
+        h.configure("claude", key="not-a-key")
+    h.configure("claude", "claude-opus-5-5", "sk-ant-test")
+    assert h.provider is fake and h.model == h.deep_model == "claude-opus-5-5"
+    out = h.open_repo(str(FIXTURE))
+    assert h.data is not None and out["path"].endswith(".json")
+    nid = next(n["id"] for n in h.data["nodes"] if n["kind"] == "function")
+    assert h.explain({"what": "node", "id": nid, "force": True})["result"]

@@ -15,6 +15,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,7 +24,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from understanding import explain as ex
-from understanding.budget import Budget, Budgeted, OverBudget
+from understanding.budget import Budget, Budgeted, OverBudget, state_file
 from understanding.report import render_html
 
 MAX_BODY = 16_384
@@ -38,22 +39,59 @@ def has_claude_credentials() -> bool:
 
 
 class Helper:
-    """State shared by every request: the analysis, the model connection and the cache."""
+    """State shared by every request: the analysis, the model connection and the cache.
+
+    Started without an analysis, the page opens on the start screen, where the reader picks
+    a model and names a repository to map (see ``options``, ``configure`` and ``open_repo``)."""
 
     def __init__(
         self,
-        data: dict,
-        analysis_path: Path,
+        data: dict | None,
+        analysis_path: Path | None,
         provider: str = "claude",
         model: str | None = None,
         ollama_host: str = "http://localhost:11434",
         make_claude: Callable[[str, str | None], ex.Provider] | None = None,
         budget: Budget | None = None,
+        maps_dir: Path | None = None,
     ) -> None:
-        self.data = data
-        self.path = analysis_path
-        self.cache_path = analysis_path.with_suffix(".explain-cache.json")
+        self.token = secrets.token_hex(16)
+        self.lock = threading.Lock()
+        self.budget = budget or Budget(path=None)  # tests and embedders: no daily file
+        self.ollama_host = ollama_host
+        self.maps_dir = maps_dir or state_file().parent / "maps"
+        self._make_claude = make_claude or self._claude
         self.kind = provider
+        self.model = self.deep_model = ""
+        self.provider: ex.Provider | None = None
+        self.local: ex.Provider | None = None
+        self.configure(provider, model)
+        self.data: dict | None = None
+        self.path: Path | None = None
+        self.cache: dict[str, Any] = {}
+        if data is not None and analysis_path is not None:
+            self.load(data, analysis_path)
+
+    def load(self, data: dict, analysis_path: Path) -> None:
+        """Show this analysis, with the answers already cached next to it."""
+        with self.lock:
+            self.data = data
+            self.path = analysis_path
+            self.cache_path = analysis_path.with_suffix(".explain-cache.json")
+            self.facts = ex.Facts(data)
+            try:
+                self.cache = json.loads(self.cache_path.read_text("utf-8"))
+            except (OSError, ValueError):
+                self.cache = {}
+
+    def configure(self, provider: str, model: str | None = None, key: str | None = None) -> None:
+        """Connect the model the reader chose. ``model`` names one model for every request
+        (for ``hybrid``, the local one); ``key`` is an Anthropic API key typed into the page,
+        kept in this process's memory only."""
+        if provider not in ex.PROVIDERS:
+            raise ex.ExplainError(f"unknown provider {provider!r}")
+        if model is not None and (len(model) > 120 or not re.fullmatch(r"[\w.:/@-]+", model)):
+            raise ex.ExplainError("that does not look like a model name")
         defaults = {
             "claude": (ex.DEFAULT_MODEL, ex.DEEP_MODEL),
             "ollama": (ex.OLLAMA_MODEL, ex.OLLAMA_MODEL),
@@ -61,34 +99,32 @@ class Helper:
             "hybrid": (ex.DEFAULT_MODEL, ex.DEEP_MODEL),  # Claude's half; Ollama's below
         }[provider]
         # one model when the user names it; otherwise a light one, and a stronger one for
-        # modules, the whole system and "more context"
-        self.model: str = model or defaults[0]
-        self.deep_model: str = model or defaults[1]
-        self.facts = ex.Facts(data)
-        self.token = secrets.token_hex(16)
-        self.lock = threading.Lock()
-        self.budget = budget or Budget(path=None)  # tests and embedders: no daily file
-        self._make_claude = make_claude or self._claude
-        self.provider: ex.Provider | None = None
-        self.local: ex.Provider | None = None
+        # the whole repo and questions
+        first, deep = model or defaults[0], model or defaults[1]
+        local: ex.Provider | None = None
         if provider == "hybrid":
-            self.local = ex.OllamaProvider(model or ex.OLLAMA_MODEL, ollama_host)
-            if model:  # the named model is the local one; Claude keeps its own split
-                self.model, self.deep_model = defaults
-        if provider == "hybrid":
-            if has_claude_credentials():
-                self.provider = self._with_local(self._make_claude(self.model, None))
-        elif provider == "ollama":
-            self.provider = ex.OllamaProvider(self.model, ollama_host)
-        elif provider == "claude-code":
-            # raises StopExplaining when Claude Code is not installed
-            self.provider = ex.ClaudeCodeProvider(self.model, deep_model=self.deep_model)
-        elif has_claude_credentials():
-            self.provider = self._make_claude(self.model, None)
+            local = ex.OllamaProvider(model or ex.OLLAMA_MODEL, self.ollama_host)
+            first, deep = defaults  # the named model is the local one; Claude keeps its split
+        if key is not None:
+            key = key.strip()
+            if not key.startswith("sk-ant-") or len(key) > 300 or not key.isprintable():
+                raise ex.ExplainError("that does not look like an Anthropic API key (sk-ant-...)")
+        new: ex.Provider | None = None
+        old = (self.model, self.deep_model)
+        self.model, self.deep_model = first, deep  # read by _claude
         try:
-            self.cache: dict[str, Any] = json.loads(self.cache_path.read_text("utf-8"))
-        except (OSError, ValueError):
-            self.cache = {}
+            if provider == "ollama":
+                new = ex.OllamaProvider(first, self.ollama_host)
+            elif provider == "claude-code":
+                # raises StopExplaining when Claude Code is not installed
+                new = ex.ClaudeCodeProvider(first, deep_model=deep)
+            elif key or has_claude_credentials():
+                cloud = self._make_claude(first, key)
+                new = ex.HybridProvider(local, cloud) if local else cloud
+        except ex.ExplainError:
+            self.model, self.deep_model = old
+            raise
+        self.kind, self.local, self.provider = provider, local, new
 
     def _claude(self, model: str, key: str | None) -> ex.Provider:
         try:
@@ -119,15 +155,96 @@ class Helper:
         return f"{self.model}, {self.deep_model} for wider views"
 
     def set_key(self, key: str) -> dict:
-        key = key.strip()
         if self.kind not in ("claude", "hybrid"):
             raise ex.ExplainError("this helper needs no key: it does not use the Anthropic API")
-        if not key.startswith("sk-ant-") or len(key) > 300 or not key.isprintable():
-            raise ex.ExplainError("that does not look like an Anthropic API key (sk-ant-...)")
-        self.provider = self._with_local(self._make_claude(self.model, key))
+        local = self.local.model if isinstance(self.local, ex.OllamaProvider) else None
+        self.configure(self.kind, local, key)
         return self.status()
 
+    def options(self) -> dict:
+        """What the start screen offers: each way to explain, and whether it works here."""
+        local = self.ollama_models()
+        return {
+            "current": {"provider": self.kind, "connected": self.provider is not None},
+            "has_analysis": self.data is not None,
+            "choices": [
+                {
+                    "id": "claude",
+                    "name": "Claude",
+                    "recommended": True,
+                    "detail": f"Best explanations. {ex.DEFAULT_MODEL} for everyday answers, "
+                    f"{ex.DEEP_MODEL} for the whole repo and your questions. Your own "
+                    "Anthropic account or API key.",
+                    "available": True,
+                    "needs_key": not has_claude_credentials(),
+                },
+                {
+                    "id": "claude-code",
+                    "name": "Claude, through your Claude plan",
+                    "detail": "Runs Claude Code on this computer with your Pro or Max plan; "
+                    "counts against its usage limits. No API key.",
+                    "available": shutil.which("claude") is not None,
+                },
+                {
+                    "id": "hybrid",
+                    "name": "Mixed: free local model plus Claude",
+                    "detail": "A model on this computer explains functions and lines for free; "
+                    "Claude explains modules, the whole repo and your questions.",
+                    "available": local is not None,
+                    "needs_key": not has_claude_credentials(),
+                    "models": local or [],
+                },
+                {
+                    "id": "ollama",
+                    "name": "Free and private: a local model only",
+                    "detail": "Everything runs on this computer through Ollama. Free, but "
+                    "plainer explanations than Claude.",
+                    "available": local is not None,
+                    "models": local or [],
+                },
+            ],
+        }
+
+    def ollama_models(self) -> list[str] | None:
+        """The models Ollama has on this computer, or None when Ollama is not running."""
+        import urllib.request
+
+        try:
+            with urllib.request.urlopen(  # noqa: S310 - the host the user configured
+                f"{self.ollama_host.rstrip('/')}/api/tags", timeout=1.5
+            ) as r:
+                return [m["name"] for m in json.loads(r.read()).get("models", [])][:50]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def open_repo(self, text: str) -> dict:
+        """Map a repository named on the start screen: a GitHub URL or owner/name, or a folder
+        on this computer. The code is read, never run."""
+        from understanding.analyze import analyze, snapshot_from_dir
+        from understanding.ingest.github import IngestError, fetch_github, parse_repo_ref
+
+        text = text.strip()
+        if not text or len(text) > 500:
+            raise ex.ExplainError("name a repository: owner/name, a GitHub link or a folder")
+        folder = Path(text).expanduser()
+        try:
+            if folder.is_dir():
+                snap = snapshot_from_dir(folder)
+            else:
+                snap = fetch_github(parse_repo_ref(text))
+        except (IngestError, OSError) as e:
+            raise ex.ExplainError(str(e)) from e
+        data = analyze(snap).to_dict()
+        name = re.sub(r"[^A-Za-z0-9._-]+", "_", str(data.get("repo") or "repo"))[:80]
+        self.maps_dir.mkdir(parents=True, exist_ok=True)
+        path = self.maps_dir / f"{name}.json"
+        path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        self.load(data, path)
+        return {"repo": data.get("repo"), "path": str(path)}
+
     def explain(self, req: dict) -> dict:
+        if self.data is None:
+            raise ex.ExplainError("open a repository first")
         what = req.get("what")
         nid = str(req.get("id", ""))
         line = int(req.get("line") or 0)
@@ -271,9 +388,11 @@ def make_handler(helper: Helper, port_ref: list[int]) -> type[BaseHTTPRequestHan
             if urlsplit(self.path).path in ("/", "/index.html", "/spotify"):
                 html = render_html(helper.data, live_token=helper.token)
                 return self._send(200, html.encode(), "text/html; charset=utf-8")
-            if self.path == "/api/status":
+            if self.path in ("/api/status", "/api/options"):
                 if not self._allowed():
                     return self._json(403, {"error": "forbidden"})
+                if self.path == "/api/options":
+                    return self._json(200, helper.options())
                 return self._json(200, helper.status())
             self._send(404, b"not found", "text/plain")
 
@@ -294,6 +413,16 @@ def make_handler(helper: Helper, port_ref: list[int]) -> type[BaseHTTPRequestHan
                     return self._json(200, helper.set_key(str(req.get("key", ""))))
                 if self.path == "/api/explain":
                     return self._json(200, helper.explain(req))
+                if self.path == "/api/model":
+                    key = req.get("key")
+                    helper.configure(
+                        str(req.get("provider", "")),
+                        str(req["model"]) if req.get("model") else None,
+                        str(key) if key else None,
+                    )
+                    return self._json(200, helper.status())
+                if self.path == "/api/open":
+                    return self._json(200, helper.open_repo(str(req.get("repo", ""))))
             except NeedKey as e:
                 return self._json(401, {"error": str(e), "need_key": True})
             except OverBudget as e:
