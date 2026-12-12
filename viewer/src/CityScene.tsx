@@ -188,74 +188,70 @@ function findingIcon(kind: Category) {
   return tex;
 }
 
-/** A few soft flat-bottomed clouds on a clear canvas, wrapped at the sides so they can drift. */
-function cloudTexture() {
-  const c = document.createElement("canvas");
-  c.width = 2048;
-  c.height = 1024;
-  const g = c.getContext("2d")!;
-  let seed = 11; // the same sky every time
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const puff = (x: number, y: number, r: number, alpha: number) => {
-    for (const dx of [-c.width, 0, c.width]) {
-      const rg = g.createRadialGradient(x + dx, y, 0, x + dx, y, r);
-      rg.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
-      rg.addColorStop(0.55, `rgba(255, 255, 255, ${alpha * 0.6})`);
-      rg.addColorStop(1, "rgba(255, 255, 255, 0)");
-      g.fillStyle = rg;
-      g.fillRect(x + dx - r, y - r, r * 2, r * 2);
-    }
-  };
-  for (let i = 0; i < 9; i++) {
-    const cx = (i / 9 + rnd() * 0.08) * c.width;
-    const cy = c.height * (0.12 + rnd() * 0.36);
-    const size = 38 + rnd() * 46;
-    const wide = 2.2 + rnd() * 2;
-    for (let k = 0; k < 30; k++) {
-      const u = rnd() * 2 - 1;
-      const r = size * (0.8 + rnd() * 0.6) * (1 - 0.4 * Math.abs(u));
-      puff(cx + u * size * wide, cy - rnd() * size * 0.45 * (1 - Math.abs(u)), r, 0.07 + rnd() * 0.05);
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  return tex;
-}
-
 /** The sky, drawn behind everything by the GPU: an eased vertical fade computed for every
- *  pixel, with fresh per-pixel dither, so the dark night sky shows no bands or lines. By day a
- *  few soft clouds drift across it. */
-function skyMesh(top: string, horizon: string, clouds: boolean) {
+ *  pixel, under a slow, drifting fog of colour (Vanta.js's FOG effect, slowed right down and
+ *  tinted: soft cloud by day, a faint nebula behind the stars at night), with fresh per-pixel
+ *  dither so the dark sky shows no bands or lines. */
+const FOG = {
+  day: { low: "#ffffff", mid: "#e4eef6", high: "#c3dbeb", strength: 0.5 },
+  night: { low: "#1b2a52", mid: "#2a2150", high: "#12395e", strength: 0.42 },
+};
+function skyMesh(top: string, horizon: string, night: boolean) {
   const srgb = (hex: string) => {
     const c = new THREE.Color(hex).convertLinearToSRGB();
     return new THREE.Vector3(c.r, c.g, c.b);
   };
+  const fog = night ? FOG.night : FOG.day;
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       top: { value: srgb(top) },
       horizon: { value: srgb(horizon) },
-      clouds: { value: clouds ? cloudTexture() : null },
-      useClouds: { value: clouds ? 1 : 0 },
-      drift: { value: 0 },
+      lowlight: { value: srgb(fog.low) },
+      midtone: { value: srgb(fog.mid) },
+      highlight: { value: srgb(fog.high) },
+      strength: { value: fog.strength },
+      aspect: { value: 1.6 },
+      time: { value: 0 },
     },
     vertexShader: `
       varying vec2 vUv;
       void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }`,
+    // the fog: Vanta.js FOG (MIT, Teng Bao), after The Book of Shaders ch. 13 (Patricio Gonzalez
+    // Vivo); value noise after Morgan McGuire. Five octaves instead of six, to spare the GPU.
     fragmentShader: `
-      uniform vec3 top; uniform vec3 horizon; uniform sampler2D clouds; uniform float useClouds; uniform float drift;
+      uniform vec3 top; uniform vec3 horizon; uniform vec3 lowlight; uniform vec3 midtone; uniform vec3 highlight;
+      uniform float strength; uniform float aspect; uniform float time;
       varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float random(in vec2 st) { return fract(sin(dot(st.xy, vec2(0.129898, 0.78233))) * 437.585453123); }
+      float noise(in vec2 st) {
+        vec2 i = floor(st); vec2 f = fract(st);
+        float a = random(i); float b = random(i + vec2(1.0, 0.0));
+        float c = random(i + vec2(0.0, 1.0)); float d = random(i + vec2(1.0, 1.0));
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(a, b, u.x) + (c - a) * u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
+      }
+      float fbm(in vec2 st) {
+        float v = 0.0; float a = 0.6;
+        mat2 rot = mat2(cos(0.5), sin(0.5), -sin(0.5), cos(0.5));
+        for (int i = 0; i < 5; ++i) { v += a * noise(st); st = rot * st * 2.0 + vec2(100.0); a *= 0.4; }
+        return v;
+      }
       void main() {
         float t = smoothstep(0.0, 1.0, 1.0 - vUv.y);
-        vec3 col = mix(top, horizon, t);
-        if (useClouds > 0.5) {
-          float a = texture2D(clouds, vec2(vUv.x + drift, vUv.y)).a;
-          col = mix(col, vec3(1.0), a);
-        }
+        vec3 base = mix(top, horizon, t);
+        vec2 st = vec2(vUv.x * aspect * 0.7, vUv.y) * 3.0;
+        vec2 q = vec2(fbm(st), fbm(st + vec2(1.0)));
+        vec2 r = vec2(fbm(st + q + vec2(1.7, 9.2) + 0.15 * time), fbm(st + q + vec2(8.3, 2.8) + 0.126 * time));
+        float f = fbm(st + r);
+        vec3 col = mix(base, lowlight, clamp(f * f * 4.0, 0.0, 1.0));
+        col = mix(col, midtone, clamp(length(q), 0.0, 1.0) * 0.5);
+        col = mix(col, highlight, clamp(length(r.x), 0.0, 1.0) * 0.5);
+        float shape = f * f * f + 0.6 * f * f + 0.5 * f;
+        vec3 sky = mix(base, col, clamp(shape * strength, 0.0, 1.0));
         // triangular dither of about one 8-bit step: hides the steps of a slow, dark fade
         float n = hash(gl_FragCoord.xy) + hash(gl_FragCoord.yx + 17.17) - 1.0;
-        gl_FragColor = vec4(col + n / 255.0, 1.0);
+        gl_FragColor = vec4(sky + n / 255.0, 1.0);
       }`,
     depthTest: false,
     depthWrite: false,
@@ -263,7 +259,7 @@ function skyMesh(top: string, horizon: string, clouds: boolean) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = -1000;
-  return { mesh, drift: mat.uniforms.drift };
+  return { mesh, time: mat.uniforms.time, aspect: mat.uniforms.aspect };
 }
 
 /** Stars as crisp points at infinity (they follow the camera), not pixels in a stretched image. */
@@ -680,7 +676,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const shine = pmrem.fromScene(studio, 0.03).texture;
     studio.dispose();
     pmrem.dispose();
-    const sky = skyMesh(T.skyTop, T.skyHorizon, !T.station);
+    const sky = skyMesh(T.skyTop, T.skyHorizon, !!T.station);
     scene.add(sky.mesh);
     // the tool's name, high in the sky: out of sight until you tilt the view right up
     const skyWord = skyTitle("Understanding", theme === "dark" ? "#c9d6e6" : "#ffffff", theme === "dark" ? 0.32 : 0.6);
@@ -2209,8 +2205,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       applyZoom();
       // dashes run slowly from caller to callee
       for (const m of flowMats) m.dashOffset -= dt * 1.2;
-      // the clouds drift, very slowly; the stars stay at infinity
-      if (!T.station) sky.drift.value = (sky.drift.value + dt * 0.0025) % 1;
+      // the fog drifts, very slowly (still for readers who ask for less motion); the stars stay
+      // at infinity
+      if (!calm) sky.time.value += dt * 0.1;
+      sky.aspect.value = camera.aspect;
       if (stars) stars.position.copy(camera.position);
       {
         camera.getWorldDirection(skyFwd);
