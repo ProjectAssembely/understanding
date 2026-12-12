@@ -70,6 +70,7 @@ def sandbox_command(
     timeout: float,
     name: str,
     memory: str = "1g",
+    live: bool = False,
 ) -> list[str]:
     """A throwaway container for one recording: no network, the repo mounted read-only, no
     privileges, a read-only root with a small /tmp, capped memory, CPU and processes. Only
@@ -79,6 +80,7 @@ def sandbox_command(
         engine,
         "run",
         "--rm",
+        *(["-i"] if live else []),  # the sky monitor types into the program
         "--name",
         name,
         "--network",
@@ -103,6 +105,8 @@ def sandbox_command(
         "-e",
         "PYTHONDONTWRITEBYTECODE=1",
         "-e",
+        "PYTHONUNBUFFERED=1",
+        "-e",
         "PYTHONPATH=/opt/understanding-lib",
         "-v",
         f"{repo}:/repo:ro",
@@ -122,6 +126,7 @@ def sandbox_command(
         "/out/trace.json",
         "--timeout",
         str(timeout or SANDBOX_TIMEOUT),
+        *(["--live", "/out/live.jsonl"] if live else []),
         "--",
         *target,
     ]
@@ -183,53 +188,66 @@ def _paths(trace_files: set[str], sources: set[str]) -> dict[str, str]:
     return out
 
 
-def attach(data: dict[str, Any], raw: dict[str, Any]) -> dict[str, Any]:
-    """Name the map's node for each recorded call. Returns the trace to save in the analysis."""
-    by_path: dict[str, list[dict[str, Any]]] = {}
-    by_qual: dict[tuple[str, str], str] = {}
-    module_of: dict[str, str] = {}
-    for n in data.get("nodes", []):
-        path = n.get("path")
-        if not path:
-            continue
-        if n.get("kind") in MODULE_KINDS:
-            module_of.setdefault(path, n["id"])
-            continue
-        by_path.setdefault(path, []).append(n)
-        if ":" in n["id"]:
-            by_qual[(path, n["id"].split(":", 1)[1])] = n["id"]
-    calls = raw.get("calls", [])
-    paths = _paths({c["file"] for c in calls}, set(by_path) | set(module_of))
+class Namer:
+    """Names the map's node for a recorded call (file, qualified name, first line). Works one
+    call at a time, so a live run can be named as it streams in."""
 
-    def node_for(c: dict[str, Any]) -> str | None:
-        path = paths.get(c["file"])
+    def __init__(self, data: dict[str, Any]) -> None:
+        self.by_path: dict[str, list[dict[str, Any]]] = {}
+        self.by_qual: dict[tuple[str, str], str] = {}
+        self.module_of: dict[str, str] = {}
+        for n in data.get("nodes", []):
+            path = n.get("path")
+            if not path:
+                continue
+            if n.get("kind") in MODULE_KINDS:
+                self.module_of.setdefault(path, n["id"])
+                continue
+            self.by_path.setdefault(path, []).append(n)
+            if ":" in n["id"]:
+                self.by_qual[(path, n["id"].split(":", 1)[1])] = n["id"]
+        self.sources = set(self.by_path) | set(self.module_of)
+        self.paths: dict[str, str | None] = {}
+
+    def path(self, f: str) -> str | None:
+        if f not in self.paths:
+            self.paths[f] = _paths({f}, self.sources).get(f)
+        return self.paths[f]
+
+    def __call__(self, c: dict[str, Any]) -> str | None:
+        path = self.path(c["file"])
         if path is None:
             return None
         name = c["name"]
         if name == "<module>":
-            return module_of.get(path)
+            return self.module_of.get(path)
         qual = name.replace(".<locals>", "")
-        if (path, qual) in by_qual:
-            return by_qual[(path, qual)]
+        if (path, qual) in self.by_qual:
+            return self.by_qual[(path, qual)]
         # a decorated def starts at its first decorator; a lambda or comprehension belongs to
         # the function around it
         line, last = c["line"], qual.rsplit(".", 1)[-1]
         named = [
             n
-            for n in by_path.get(path, [])
+            for n in self.by_path.get(path, [])
             if n["name"] == last and line <= (n.get("line_start") or 0) <= line + 20
         ]
         if named:
             return min(named, key=lambda n: n["line_start"])["id"]
         around = [
             n
-            for n in by_path.get(path, [])
+            for n in self.by_path.get(path, [])
             if (n.get("line_start") or 0) <= line <= (n.get("line_end") or 0)
         ]
         if around:
             return max(around, key=lambda n: n["line_start"])["id"]
-        return module_of.get(path)
+        return self.module_of.get(path)
 
+
+def attach(data: dict[str, Any], raw: dict[str, Any]) -> dict[str, Any]:
+    """Name the map's node for each recorded call. Returns the trace to save in the analysis."""
+    calls = raw.get("calls", [])
+    node_for = Namer(data)
     out_calls = []
     unnamed = 0
     for c in calls:

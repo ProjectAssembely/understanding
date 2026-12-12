@@ -76,6 +76,17 @@ def build_parser() -> argparse.ArgumentParser:
     srv.add_argument("--model")
     srv.add_argument("--ollama-host", default="http://localhost:11434")
     srv.add_argument("--no-open", action="store_true", help="do not open a browser")
+    srv.add_argument(
+        "--repo",
+        metavar="FOLDER",
+        help="where the analysed repo's files are, so the sky monitor can run it",
+    )
+    srv.add_argument(
+        "--trust-runs",
+        action="store_true",
+        help="let the sky monitor run the repo directly on this computer instead of in a "
+        "Podman or Docker sandbox; only for code you trust",
+    )
     _budget_options(srv.add_argument_group("usage caps (0 = no cap)"))
 
     imp = sub.add_parser(
@@ -335,7 +346,16 @@ def _serve(args: argparse.Namespace) -> int:
             return 1
     try:
         budget = _budget(args)
-        helper = Helper(data, src, args.provider, args.model, args.ollama_host, budget=budget)
+        helper = Helper(
+            data,
+            src,
+            args.provider,
+            args.model,
+            args.ollama_host,
+            budget=budget,
+            repo_root=Path(args.repo).resolve() if args.repo else None,
+            trust_runs=args.trust_runs,
+        )
         httpd = serve(helper, args.port)
     except ex.ExplainError as e:
         print(f"error: {e}", file=sys.stderr)

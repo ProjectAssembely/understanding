@@ -74,6 +74,7 @@ class Recorder:
         self.mine: dict[CodeType, str | None] = {}
         self.lock = threading.Lock()
         self.tool = None
+        self.ended: list[int] = []  # finished calls, in order, for the live stream
 
     def rel(self, code: CodeType) -> str | None:
         """The code's file relative to ROOT, or None when it is not the repo's own code."""
@@ -131,6 +132,7 @@ class Recorder:
         call = self.calls[idx]
         call["dt"] = (time.perf_counter_ns() - self.t0) // 1000 - call["t"]
         call[key] = value
+        self.ended.append(idx)
 
     def returned(self, code: CodeType, _offset: int, value: Any) -> Any:
         if self.rel(code) is None:
@@ -196,6 +198,57 @@ class Recorder:
         }
 
 
+class Live:
+    """Streams calls as they start and end to a JSON-lines file, a few times a second, so a
+    viewer can follow the run while it happens (the sky monitor)."""
+
+    def __init__(self, rec: Recorder, path: str, every: float = 0.15) -> None:
+        self.rec, self.path, self.every = rec, path, every
+        self.sent_calls = self.sent_ends = 0
+        self.done = threading.Event()
+        self.fh = open(path, "a", encoding="utf-8")  # noqa: SIM115 - closed in stop()
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+
+    def start(self) -> None:
+        self.thread.start()
+
+    def _loop(self) -> None:
+        while not self.done.wait(self.every):
+            self.flush()
+
+    def flush(self) -> None:
+        rec = self.rec
+        with rec.lock:
+            new = rec.calls[self.sent_calls :]
+            ends = rec.ended[self.sent_ends :]
+            self.sent_calls += len(new)
+            self.sent_ends += len(ends)
+        start = self.sent_calls - len(new)
+        lines = []
+        for i, c in enumerate(new, start):
+            lines.append(
+                {"c": i, "file": c["file"], "name": c["name"], "line": c["line"]}
+                | {"parent": c["parent"], "t": c["t"], "args": c["args"]}
+            )
+        for i in ends:
+            c = rec.calls[i]
+            item: dict[str, Any] = {"e": i, "dt": c["dt"]}
+            if "error" in c:
+                item["error"] = c["error"]
+            lines.append(item)
+        if lines:
+            self.fh.write("".join(json.dumps(x) + "\n" for x in lines))
+            self.fh.flush()
+
+    def stop(self, outcome: str) -> None:
+        if self.done.is_set():
+            return
+        self.done.set()
+        self.flush()
+        self.fh.write(json.dumps({"outcome": outcome}) + "\n")
+        self.fh.close()
+
+
 def main(argv: list[str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     if "--" not in argv:
@@ -205,6 +258,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--root", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--timeout", type=float, default=0)
+    p.add_argument("--live", help="also stream calls to this JSON-lines file as they happen")
     opts = p.parse_args(argv[:cut])
     target = argv[cut + 1 :]
     if not target:
@@ -215,6 +269,7 @@ def main(argv: list[str] | None = None) -> None:
         if os.path.isdir(extra) and extra not in sys.path:
             sys.path.insert(0, extra)
     rec = Recorder(root)
+    live = Live(rec, opts.live) if opts.live else None
     written = threading.Event()
 
     def write(outcome: str) -> None:
@@ -222,6 +277,8 @@ def main(argv: list[str] | None = None) -> None:
             return
         written.set()
         rec.off()
+        if live:
+            live.stop(outcome)
         with open(opts.out, "w", encoding="utf-8") as fh:
             json.dump(rec.result(target, outcome), fh)
 
@@ -240,6 +297,8 @@ def main(argv: list[str] | None = None) -> None:
         signal.signal(signal.SIGTERM, lambda *_: stop("stopped"))
 
     outcome = "finished"
+    if live:
+        live.start()
     rec.on()
     try:
         if target[0] == "-m":
