@@ -6,7 +6,7 @@
 // The only lines out are two kept privately here: posting what happens to the local helper,
 // and asking it for what the reader typed.
 
-import { DRIVER } from "./sandboxDriver";
+import { DRIVER, FIND_IMPORTS } from "./sandboxDriver";
 
 export interface StartRun {
   type: "start";
@@ -27,6 +27,7 @@ interface Pyodide {
   setStderr(o: { write: (bytes: Uint8Array) => number }): void;
   setStdin(o: { stdin: () => string | null; isatty?: boolean }): void;
   loadPackage(names: string | string[]): Promise<unknown>;
+  loadPackagesFromImports(code: string): Promise<unknown>;
   pyimport(name: string): { install(name: string): Promise<unknown>; destroy?: () => void };
   toPy(o: unknown): unknown;
   runPython(code: string, opts?: { globals?: unknown }): unknown;
@@ -146,6 +147,16 @@ async function start(msg: StartRun) {
       } catch {
         failed.push(dep);
       }
+    }
+  }
+  // Packages the code imports without declaring them, when Pyodide has its own build of them
+  // (numpy, pandas, ...): found by reading the imports, never by running anything.
+  const imports = py.runPython(FIND_IMPORTS, { globals: py.toPy({ FILES: msg.files }) }) as string;
+  if (imports) {
+    try {
+      await py.loadPackagesFromImports(imports);
+    } catch {
+      /* not built for the browser: the run says so where it imports them */
     }
   }
   if (failed.length) tell({ type: "status", text: `could not install ${failed.join(", ")} in the browser (not on PyPI, or it needs native code); the run may fail where it uses them. The full-power sandbox (Podman or Docker) can run them.` } satisfies FromWorker);
