@@ -125,6 +125,34 @@ mean following what a user-supplied callable returns, which is the same limit as
 This is the same wall from the other side. Code that downloads and runs a program, or
 writes a shell command into a string, is sometimes an attack and sometimes a feature.
 
+## Size limits: part of a big repo is never read
+
+Everything above is about the files that were read. A big repo can be cut short before
+the analysis starts, because ingest keeps at most:
+
+| Limit | Default | What happens past it |
+|---|---|---|
+| Text files | **200** | every further text file is left out |
+| One file | 1 MB | that file is left out (and flagged, since hidden payloads are often huge) |
+| All files | 50 MB | reading stops there |
+
+**What gets cut.** The 200 counts every text file (source, docs, config, JSON), not only
+code. Binaries are listed and don't count. A local folder is walked in sorted path order;
+a GitHub download, in the order of the archive. So the first 200 text files by path are
+kept and the rest (often a whole package, or most of `src/`) are not on the map at all. A
+call into a file that was cut looks like a call that could not be named, and a finding in
+it is never seen. This is what cut axios short.
+
+**How to tell.** `understanding analyze` prints `N files skipped or unparsed`, and each cut
+file is listed in the analysis under `errors` as `path: file limit of 200 reached`. On the
+map, the right panel shows "N files skipped" just above the colour key; open it to see
+which.
+
+**Can it be raised?** Not from the command line yet: the limits are the defaults of
+`Limits` in `src/understanding/ingest/limits.py`, and changing `max_files` there raises
+it. The cost grows with the files read (parse time and the size of the page), so a higher
+default needs a timing check first.
+
 ## So how close can it get?
 
 For call names, the realistic ceiling is "every call the source settles", which is
