@@ -214,7 +214,7 @@ export function MonitorScreen({ run }: { run: LiveRunState }) {
         {run.err && <p className="mon-err">{run.err}</p>}
       </div>
       <p className="look look-down" title="Press below the screen and drag down to glide back to the board, where the run is traced">
-        <span aria-hidden>⌄</span> Drag down here to the board
+        <span aria-hidden>⌄</span> Swipe or scroll down to the board
       </p>
     </>
   );
