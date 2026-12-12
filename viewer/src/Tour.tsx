@@ -1,5 +1,5 @@
 // The tour card: one stop at a time, with the map flying to each.
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { AskBox } from "./Ask";
 import type { Index } from "./model";
 import { Rich } from "./Rich";
@@ -21,6 +21,10 @@ export function TourCard({
   onGo: (id: string) => void;
 }) {
   const stop = stops[at];
+  const textRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    textRef.current?.scrollTo({ top: 0 });
+  }, [at]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest("input, textarea")) return;
@@ -40,7 +44,13 @@ export function TourCard({
         <b>{stop.title}</b>
         <button className="icon" onClick={onClose} aria-label="End the tour" title="End the tour (Esc)">✕</button>
       </div>
-      <p><Rich text={stop.text} /></p>
+      <div className="tour-text" ref={textRef}>
+        {stop.text.split("\n\n").map((p, i) => (
+          <p key={i}>
+            <Rich text={p} />
+          </p>
+        ))}
+      </div>
       <AskBox
         key={at}
         index={index}
