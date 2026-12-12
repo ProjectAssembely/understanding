@@ -1007,3 +1007,10 @@ html[data-theme="light"] .radio {
 .radio.setup p { margin: 6px 0 0; }
 .radio-copy { flex: none; padding: 3px 10px; border: 1px solid var(--glass-line); border-radius: 7px; background: rgb(127 127 127 / 0.12); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
 .radio-copy:hover { background: rgb(127 127 127 / 0.22); }
+
+/* the sound button: a bare volume icon at the top right of the map, beside the side panel,
+   in the System button's style (white by day, light grey at night) */
+.stage > .nav-open.sound-btn { left: auto; right: 14px; top: 14px; }
+.sound-btn .burger path { stroke-width: 1.8; stroke-linejoin: round; }
+.sound-btn .burger .speaker { fill: currentColor; stroke-width: 1.4; }
+.sound-btn:not(.on) { opacity: 0.85; }
