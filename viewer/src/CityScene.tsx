@@ -8,6 +8,7 @@ import { impactView } from "./impact";
 import { traceView } from "./trace";
 import type { LiveTrace } from "./monitor";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
@@ -1767,11 +1768,18 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     screenTex.colorSpace = THREE.SRGBColorSpace;
     const monitor = new THREE.Group();
     // A floating desk-monitor screen: a very thin aluminium bezel and back, Apple silver.
+    // polished metal needs something to reflect: a soft studio room, used by the monitor only
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const studio = new RoomEnvironment();
+    const shine = pmrem.fromScene(studio, 0.03).texture;
+    studio.dispose();
+    pmrem.dispose();
     const backMat = new THREE.MeshStandardMaterial({
-      color: theme === "dark" ? "#c9cbcf" : "#e3e4e6",
-      roughness: 0.32,
-      metalness: 0.4,
-      emissive: theme === "dark" ? "#45474b" : "#86888c",
+      color: theme === "dark" ? "#d4d6da" : "#eceef1",
+      roughness: 0.18,
+      metalness: 1,
+      envMap: shine,
+      envMapIntensity: theme === "dark" ? 0.9 : 1.15,
     });
     const depth = span * 0.006;
     const frameBox = new THREE.Mesh(new THREE.BoxGeometry(monW * 1.014, monH * 1.022, depth), backMat);
@@ -2220,6 +2228,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         if (mat && "map" in mat && (mat as THREE.MeshBasicMaterial).map) (mat as THREE.MeshBasicMaterial).map!.dispose();
         mat?.dispose?.();
       });
+      shine.dispose();
       renderer.dispose();
       el.innerHTML = "";
       api.current = null;
