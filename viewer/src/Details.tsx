@@ -1269,7 +1269,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
           <h2>{a.repo}</h2>
           {explainButton("repo", "repo")}
         </div>
-        <p className="muted mono">commit {a.commit_sha.slice(0, 12)}</p>
+        <p className="muted mono repo-commit">commit {a.commit_sha.slice(0, 12)}</p>
         <RepoOverview index={index} map={map} onGo={go} onDistrict={goDistrict} onTour={onTour} />
         {level !== "simple" && (
         <details className="explain" open={level === "expert"}>
