@@ -1060,10 +1060,35 @@ def explain_one(
     return out
 
 
+SHORT_BODY = 3
+
+
+def body_lines(f: Facts, nid: str) -> int | None:
+    """How many source lines a function's body spans, docstring left out (None if unknown)."""
+    try:
+        tree = ast.parse(textwrap.dedent(f.source(nid)))
+    except SyntaxError:
+        return None
+    funcs = (ast.FunctionDef, ast.AsyncFunctionDef)
+    fn = next((x for x in tree.body if isinstance(x, funcs)), None)
+    if fn is None:
+        return None
+    body = list(fn.body)
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+        body = body[1:]
+    return sum((s.end_lineno or s.lineno) - s.lineno + 1 for s in body)
+
+
 def explain_lines(data: dict, provider: Provider, nid: str, audience: str = "familiar") -> dict:
     f = Facts(data)
     if f.by_id.get(nid, {}).get("kind") not in ("function", "class"):
         raise ExplainError("line by line works on functions and classes")
+    # short or trivial code needs no line notes: the summary already says it all
+    size = body_lines(f, nid) if f.by_id[nid]["kind"] == "function" else None
+    if (size is not None and size <= SHORT_BODY) or shortcut(f, nid):
+        quick = shortcut(f, nid)
+        overview = quick["summary"] if quick else "Short enough to read as it is."
+        return {"overview": overview, "lines": [], "model": NO_AI}
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
     prompt = for_reader(line_prompt(f, nid, data.get("explanations") or {}), audience)
     out = provider.complete(SYSTEM_PROMPT, cached, prompt, LINE_SCHEMA, "function")
