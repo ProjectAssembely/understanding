@@ -66,19 +66,20 @@ export class Ambient {
     this.mood = mood;
     const m = mood === "day" ? this.day() : this.night();
     m.out.gain.setValueAtTime(0, t);
-    m.out.gain.linearRampToValueAtTime(1, t + 4);
+    // a slow, eased fade in
+    m.out.gain.setTargetAtTime(1, t, 1.6);
     this.moods[mood] = m;
   }
 
   /** Fades everything out; the audio clock sleeps once it is quiet. */
   stop() {
     if (!this.ctx || !this.mood) return;
-    this.fadeOut(this.mood, 1.5);
+    this.fadeOut(this.mood, 3);
     this.mood = null;
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
       if (!this.mood) void this.ctx?.suspend();
-    }, 2000);
+    }, 3500);
   }
 
   private fadeOut(mood: Mood, secs: number) {
@@ -87,7 +88,7 @@ export class Ambient {
     const t = this.ctx.currentTime;
     m.out.gain.cancelScheduledValues(t);
     m.out.gain.setValueAtTime(m.out.gain.value, t);
-    m.out.gain.linearRampToValueAtTime(0, t + secs);
+    m.out.gain.setTargetAtTime(0, t, secs / 4);
     delete this.moods[mood];
     window.setTimeout(() => m.stop(), secs * 1000 + 200);
   }

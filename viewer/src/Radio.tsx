@@ -22,9 +22,17 @@ export function Radio({ dark, onPlaying, onClose }: Props) {
       const p = playingFrom(e.data);
       if (p !== null) onPlaying(p);
     };
+    // if the player stays quiet about it, a click into it is taken as "play"
+    const clicked = () => {
+      window.setTimeout(() => {
+        if (document.activeElement instanceof HTMLIFrameElement && document.activeElement.closest(".radio")) onPlaying(true);
+      }, 0);
+    };
     window.addEventListener("message", heard);
+    window.addEventListener("blur", clicked);
     return () => {
       window.removeEventListener("message", heard);
+      window.removeEventListener("blur", clicked);
       onPlaying(false);
     };
   }, [onPlaying]);
