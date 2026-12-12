@@ -1214,9 +1214,19 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
 
     // place labels: highest priority first, each at the first spot around its anchor that is free
     const tmp = new THREE.Vector3();
+    // while the view moves, signs follow at sub-pixel positions: snapping each to whole pixels made
+    // them shiver as they drifted (worst on the turning globe). Once it is still, they snap for crisp text.
+    const lastView = new THREE.Matrix4();
+    let stillFrames = 0;
     const layoutLabels = () => {
       const w = el.clientWidth;
       const h = el.clientHeight;
+      if (lastView.equals(camera.matrixWorld)) stillFrames++;
+      else {
+        stillFrames = 0;
+        lastView.copy(camera.matrixWorld);
+      }
+      const px = stillFrames > 2 ? Math.round : (v: number) => Math.round(v * 100) / 100;
       const taken: [number, number, number, number][] = [];
       const free = (x: number, y: number, lw: number, lh: number) =>
         x >= insetsRef.current.left && y >= 58 && x + lw <= w - insetsRef.current.right && y + lh <= h &&
@@ -1266,7 +1276,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           taken.push([sx - l.w / 2, sy - l.h - post, l.w, l.h]);
           l.el.style.display = "block";
           l.el.style.setProperty("--post", `${post}px`);
-          l.el.style.transform = `translate(${Math.round(sx - l.w / 2)}px, ${Math.round(sy - l.h - post)}px)`;
+          l.el.style.transform = `translate3d(${px(sx - l.w / 2)}px, ${px(sy - l.h - post)}px, 0)`;
           continue;
         }
         const spots: [number, number][] = [
@@ -1284,7 +1294,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         }
         taken.push([spot[0], spot[1], l.w, l.h]);
         l.el.style.display = "block";
-        l.el.style.transform = `translate(${Math.round(spot[0])}px, ${Math.round(spot[1])}px)`;
+        l.el.style.transform = `translate3d(${px(spot[0])}px, ${px(spot[1])}px, 0)`;
       }
     };
 
