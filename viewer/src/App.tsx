@@ -137,12 +137,22 @@ export function App({ analysis }: { analysis: Analysis }) {
   }, [radioOn]);
   const radio = useNowPlaying(radioOn);
 
+  // with Findings on, test files that have findings stay on the map in the Less view
+  const flaggedModules = useMemo(() => {
+    const out = new Set<string>();
+    for (const f of analysis.findings ?? []) {
+      let n = f.node ? index.byId.get(f.node) : undefined;
+      while (n && n.kind !== "module") n = n.parent ? index.byId.get(n.parent) : undefined;
+      if (n) out.add(n.id);
+    }
+    return out;
+  }, [analysis, index]);
   const map = useMemo(() => {
     const kinds = new Set<EdgeKind>(["calls"]);
     if (showImports) kinds.add("imports");
     // the globe always has room for the outside libraries: greyed out until switched on
-    return buildCityMap(index, { edgeKinds: kinds, showExternal: showExternal || shape === "sphere", wide: shape === "sphere", hideTests: less });
-  }, [index, showExternal, showImports, shape, less]);
+    return buildCityMap(index, { edgeKinds: kinds, showExternal: showExternal || shape === "sphere", wide: shape === "sphere", hideTests: less, keep: showFindings ? flaggedModules : undefined });
+  }, [index, showExternal, showImports, shape, less, showFindings, flaggedModules]);
 
   // a question in the search bar: matched on the map at once, from the analysis alone; the
   // AI is asked only when the reader presses Ask
