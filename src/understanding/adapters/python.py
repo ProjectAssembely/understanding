@@ -87,6 +87,8 @@ class ModuleInfo:
     bindings: dict[str, tuple] = field(default_factory=dict)
     aliases: dict[str, str] = field(default_factory=dict)  # name = other.callable at top level
     rebound: set[str] = field(default_factory=set)  # names imported more than one way
+    # every binding of a rebound name, e.g. both sides of a try/except ImportError fallback
+    alternatives: dict[str, list[tuple]] = field(default_factory=dict)
     var_types: dict[str, str] = field(default_factory=dict)  # top-level variable -> type
 
 
@@ -202,6 +204,25 @@ class _Project:
         if b and b[0] == "symbol" and b[1] in self.modules:
             return self.var_type(b[1], b[2], depth + 1)
         return None
+
+    def is_typevar(self, module: str, name: str) -> bool:
+        """``T = TypeVar("T")`` at the top of ``module``."""
+        mod = self.modules.get(module)
+        if mod is None:
+            return False
+        r = _NameResolver(self, mod, {})
+        for stmt in _top_level(mod.tree.body):
+            if (
+                isinstance(stmt, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == name for t in stmt.targets)
+                and isinstance(stmt.value, ast.Call)
+            ):
+                head = r.resolve(stmt.value.func)
+                return bool(head) and head[0] in (
+                    "ext:typing.TypeVar",
+                    "ext:typing_extensions.TypeVar",
+                )
+        return False
 
     def return_type(self, func_id: str) -> str | None:
         """The declared return type of a function, resolved where the function is defined."""
@@ -329,14 +350,78 @@ class _Project:
         if attr in mod.aliases:
             return mod.aliases[attr]
         b = mod.bindings.get(attr)
-        if b and b[0] == "symbol":
+        if b and attr in mod.rebound:
+            # bound more than one way there: known only when every way names the same thing
+            found = {self._lookup_binding(alt, depth) for alt in mod.alternatives.get(attr, [b])}
+            return found.pop() if len(found) == 1 else None
+        return self._lookup_binding(b, depth) if b else None
+
+    def _lookup_binding(self, b: tuple, depth: int) -> str | None:
+        if b[0] == "symbol":
             if b[1] in self.modules:
                 return self.lookup_symbol(b[1], b[2], depth + 1)
             if not self.is_internal_name(b[1]):
                 return self.add_external(f"{b[1]}.{b[2]}")
-        if b and b[0] == "module":
-            return b[1] if b[1] in self.modules else self.add_external(b[1])
-        return None
+            return None
+        return b[1] if b[1] in self.modules else self.add_external(b[1])
+
+    def symbol_options(self, module: str, attr: str, depth: int = 0) -> list[str]:
+        """Every thing ``from module import attr`` can name when it is bound more than one way."""
+        mod = self.modules.get(module)
+        if mod is None or depth > 4:
+            return []
+        if attr not in mod.rebound:
+            b = mod.bindings.get(attr)
+            if b and b[0] == "symbol" and b[1] in self.modules and attr not in mod.defs:
+                return self.symbol_options(b[1], b[2], depth + 1)
+            found = self.lookup_symbol(module, attr)
+            return [found] if found else []
+        out: list[str] = []
+        for alt in mod.alternatives.get(attr, []):
+            if alt[0] == "symbol" and alt[1] in self.modules:
+                opts = self.symbol_options(alt[1], alt[2], depth + 1)
+            else:
+                one = self._lookup_binding(alt, depth)
+                opts = [one] if one else []
+            if not opts:
+                return []
+            out += [o for o in opts if o not in out]
+        return out
+
+    def base_options(self, mod: ModuleInfo, base: ast.expr) -> list[str]:
+        """The classes a base we can't name for sure could be (a fallback import)."""
+        base = _unsubscript(base)
+        if not isinstance(base, ast.Name):
+            return []
+        if base.id in mod.rebound:
+            out: list[str] = []
+            for alt in mod.alternatives.get(base.id, []):
+                if alt[0] == "symbol" and alt[1] in self.modules:
+                    opts = self.symbol_options(alt[1], alt[2])
+                else:
+                    one = self._lookup_binding(alt, 0)
+                    opts = [one] if one else []
+                if not opts:
+                    return []
+                out += [o for o in opts if o not in out]
+            return out
+        b = mod.bindings.get(base.id)
+        if b and b[0] == "symbol" and b[1] in self.modules:
+            return self.symbol_options(b[1], b[2])
+        return []
+
+    def _method_in_options(
+        self, mod: ModuleInfo, base: ast.expr, name: str, seen: frozenset
+    ) -> tuple[bool, str | None]:
+        """For a base that may be one of several classes: (known, method). Known only when
+        every option is a class of this repo and they all agree on ``name``."""
+        opts = self.base_options(mod, base)
+        if not opts or any(o not in self.classes for o in opts):
+            return False, None
+        found = {self.find_method(o, name, seen) for o in opts}
+        if len(found) != 1:
+            return False, None
+        return True, found.pop()
 
     def is_internal_name(self, dotted: str) -> bool:
         return dotted.split(".")[0] in {m.split(".")[0] for m in self.modules}
@@ -368,6 +453,14 @@ class _Project:
         external_base = None
         for base in cls.bases:
             target = _NameResolver(self, mod, {}).resolve(_unsubscript(base))
+            if target is None and not _plain_base(base):
+                # a base we can't name may define it first, unless every class it can be agrees
+                known, found = self._method_in_options(mod, base, name, seen | {class_id})
+                if not known:
+                    return None
+                if found:
+                    return found
+                continue
             if target and target[0] in self.classes:
                 found = self.find_method(target[0], name, seen | {class_id})
                 if found:
@@ -402,6 +495,13 @@ class _Project:
         mod = self.modules[cls.module]
         for base in cls.bases:
             target = _NameResolver(self, mod, {}).resolve(_unsubscript(base))
+            if target is None and not _plain_base(base):
+                known, found = self._method_in_options(mod, base, name, frozenset({class_id}))
+                if not known:
+                    return None
+                if found:
+                    return found
+                continue
             if target and target[0] in self.classes:
                 found = self.find_method(target[0], name)
                 if found:
@@ -409,6 +509,16 @@ class _Project:
             elif target and target[0].startswith("ext:"):
                 return self.add_external(f"{target[0][4:]}.{name}")
         return None
+
+
+def _made_by(held: str) -> str:
+    """What calling a held class makes: that class, or ``builtin`` for ``dict`` and the like."""
+    return "builtin" if held.startswith("type:builtin:") else held[5:]
+
+
+def _plain_base(base: ast.expr) -> bool:
+    """``object`` (or another built-in type) as a base: nothing unknown comes before it."""
+    return isinstance(base, ast.Name) and (base.id == "object" or base.id in _BUILTIN_TYPES)
 
 
 # methods every class gets from ``object``; called on a class with no outside base they are
@@ -493,6 +603,9 @@ class _Imports(ast.NodeVisitor):
         old = self.mod.bindings.get(local)
         if old is not None and old != value:
             self.mod.rebound.add(local)
+            alts = self.mod.alternatives.setdefault(local, [old])
+            if value not in alts:
+                alts.append(value)
         self.mod.bindings[local] = value
 
     def _edge(self, dotted: str, node: ast.AST) -> None:
@@ -574,11 +687,24 @@ class _NameResolver:
         b = self.mod.bindings.get(name)
         if b is None:
             return None
+        if name in self.mod.rebound:
+            # bound more than one way (a fallback import, a run-time choice): known only when
+            # every way names the same thing
+            found = {self._binding(alt) for alt in self.mod.alternatives.get(name, [b])}
+            if len(found) != 1 or None in found:
+                return None
+            return found.pop(), Confidence.LIKELY
+        return self._binding_conf(b)
+
+    def _binding(self, b: tuple) -> str | None:
+        r = self._binding_conf(b)
+        return r[0] if r else None
+
+    def _binding_conf(self, b: tuple) -> tuple[str, Confidence] | None:
         if b[0] == "module":
-            conf = Confidence.LIKELY if name in self.mod.rebound else Confidence.EXACT
             if b[1] in self.proj.modules:
-                return b[1], conf
-            return self.proj.add_external(b[1]), conf
+                return b[1], Confidence.EXACT
+            return self.proj.add_external(b[1]), Confidence.EXACT
         _, module, attr = b
         found = self.proj.lookup_symbol(module, attr)
         if found:
@@ -598,7 +724,11 @@ class _NameResolver:
                     return m, Confidence.LIKELY
                 held = self.proj.attr_type(self.cls.id, attr)
                 if held and held.startswith("type:"):  # self.response_class(): makes an instance
-                    return held[5:], Confidence.LIKELY
+                    return _made_by(held), Confidence.LIKELY
+                if called and held in self.proj.classes:  # self.validator(x): its __call__
+                    m = self.proj.find_method(held, "__call__", allow_external=False)
+                    if m:
+                        return m, Confidence.LIKELY
                 if held is None and self.proj.builtin_base(self.cls.id):
                     return "builtin", Confidence.LIKELY
                 m = self.proj.find_method(self.cls.id, attr, allow_external=called)
@@ -671,10 +801,10 @@ class _NameResolver:
         """What ``value.attr`` names when ``value`` has type ``type_id``. ``called`` is False
         for the middle of a chain (``obj.form`` in ``obj.form.get()``): an attribute that isn't
         a known method is then a value, not something on an outside class."""
-        if type_id.startswith("builtin:"):
-            return ("builtin", Confidence.LIKELY) if called else None
         if type_id.startswith("type:"):  # Class.method on the class object
             type_id = type_id[5:]
+        if type_id.startswith("builtin:"):
+            return ("builtin", Confidence.LIKELY) if called else None
         if type_id.startswith("ext:"):
             if not called:
                 return None
@@ -684,7 +814,11 @@ class _NameResolver:
             return m, Confidence.LIKELY
         held = self.proj.attr_type(type_id, attr)
         if held and held.startswith("type:"):
-            return held[5:], Confidence.LIKELY
+            return _made_by(held), Confidence.LIKELY
+        if called and held in self.proj.classes:
+            m = self.proj.find_method(held, "__call__", allow_external=False)
+            if m:
+                return m, Confidence.LIKELY
         if held is None and called and self.proj.builtin_base(type_id):
             return "builtin", Confidence.LIKELY
         m = self.proj.find_method(type_id, attr, allow_external=called)
@@ -796,7 +930,41 @@ class _NameResolver:
         if tid.startswith("ext:"):
             return tid if _is_type(self.proj, tid) else None
         if tid in self.proj.returns:
-            return self.proj.return_type(tid)
+            return self.proj.return_type(tid) or self._generic_return(tid, func, depth)
+        return None
+
+    def _generic_return(self, tid: str, func: ast.expr, depth: int) -> str | None:
+        """``def get(self) -> T`` on ``class Box(Generic[T])``, called on a
+        ``class IntBox(Box[int])`` (or through ``super()`` in one): the result is an ``int``."""
+        module, ann, owner = self.proj.returns[tid]
+        if not (owner and isinstance(ann, ast.Name) and isinstance(func, ast.Attribute)):
+            return None
+        if not self.proj.is_typevar(module, ann.id):
+            return None
+        recv = func.value
+        is_super = isinstance(recv, ast.Call) and isinstance(recv.func, ast.Name)
+        if is_super and recv.func.id == "super":
+            start = self.cls.id if self.cls else None
+        else:
+            start = self.type_of(recv, depth + 1)
+        todo, seen = [start] if start in self.proj.classes else [], set()
+        while todo:
+            cid = todo.pop(0)
+            if cid in seen:
+                continue
+            seen.add(cid)
+            cls = self.proj.classes[cid]
+            r = _NameResolver(self.proj, self.proj.modules[cls.module], {})
+            for base in cls.bases:
+                head = r.resolve(_unsubscript(base), called=False)
+                if not head or head[0] not in self.proj.classes:
+                    continue
+                if head[0] == owner:
+                    # only a single type argument can be matched to the one type variable
+                    if isinstance(base, ast.Subscript) and not isinstance(base.slice, ast.Tuple):
+                        return r.annotation_type(base.slice)
+                    return None
+                todo.append(head[0])
         return None
 
     def _is_builtin(self, name: str) -> bool:
@@ -832,7 +1000,9 @@ class _NameResolver:
                 return self.annotation_type(args[0], d)
             if head in ("type", "Type"):
                 inner = self.annotation_type(args[0], d)
-                return f"type:{inner}" if inner and not inner.startswith("builtin:") else None
+                if inner and inner.startswith("builtin:") and "<" in inner:
+                    return None
+                return f"type:{inner}" if inner else None
             if head in ("list", "List"):
                 inner = self.annotation_type(args[0], d)
                 return f"builtin:list<{inner}>" if inner else "builtin:list"
@@ -1022,6 +1192,32 @@ _EXTERNAL_RESULTS = {
     },
     "ext:os.fsdecode": "builtin:str",
     "ext:os.fsencode": "builtin:bytes",
+    # datetime values: their methods return values of the same family
+    **{
+        f"ext:datetime.datetime.{f}": "ext:datetime.datetime"
+        for f in (
+            "now",
+            "utcnow",
+            "today",
+            "fromtimestamp",
+            "utcfromtimestamp",
+            "fromisoformat",
+            "strptime",
+            "combine",
+            "astimezone",
+            "replace",
+        )
+    },
+    "ext:datetime.datetime.date": "ext:datetime.date",
+    "ext:datetime.datetime.time": "ext:datetime.time",
+    "ext:datetime.datetime.isoformat": "builtin:str",
+    "ext:datetime.datetime.strftime": "builtin:str",
+    **{
+        f"ext:datetime.date.{f}": "ext:datetime.date"
+        for f in ("today", "fromtimestamp", "fromisoformat", "replace")
+    },
+    "ext:datetime.date.isoformat": "builtin:str",
+    "ext:datetime.date.strftime": "builtin:str",
 }
 
 
@@ -1053,11 +1249,28 @@ def _is_type(proj: _Project, target: str) -> bool:
         return True
     # an external name starting with a capital letter is treated as a class,
     # except typing helpers like Any and Optional, which say nothing about methods
-    return (
+    return target in _LOWERCASE_CLASSES or (
         target.startswith("ext:")
         and not target.startswith(_NOT_TYPES)
         and target.rsplit(".", 1)[-1][:1].isupper()
     )
+
+
+# standard-library classes whose names start with a small letter
+_LOWERCASE_CLASSES = frozenset(
+    f"ext:{n}"
+    for n in (
+        "datetime.datetime",
+        "datetime.date",
+        "datetime.time",
+        "datetime.timedelta",
+        "datetime.timezone",
+        "datetime.tzinfo",
+        "collections.defaultdict",
+        "collections.deque",
+        "array.array",
+    )
+)
 
 
 class _Scoped(ast.NodeVisitor):
@@ -1231,10 +1444,18 @@ class _Scoped(ast.NodeVisitor):
 
     def visit_Try(self, node: ast.Try) -> None:
         # any handler can start after any line of the body, so each path is a branch
-        handlers = [h.body for h in node.handlers]
+        handlers = []
         for h in node.handlers:
             if h.type is not None:
                 self.visit(h.type)
+            body = h.body
+            if h.name and h.type is not None and self.in_function():
+                # ``except ValueError as err``: err is a ValueError in the handler
+                caught = ast.AnnAssign(
+                    target=ast.Name(h.name, ast.Store()), annotation=h.type, value=None, simple=1
+                )
+                body = [ast.copy_location(caught, h), *body]
+            handlers.append(body)
         self.branches(node.body + node.orelse, *handlers)
         for stmt in node.finalbody:
             self.visit(stmt)
@@ -1319,6 +1540,12 @@ class _AttrTypes(_Scoped):
                     )
                     if held and held[0] in self.proj.classes:
                         _record(cls, target.id, f"type:{held[0]}", declared=False)
+                    elif (
+                        isinstance(node.value, ast.Name)
+                        and node.value.id in _BUILTIN_TYPES
+                        and r._is_builtin(node.value.id)
+                    ):  # dict_class = dict
+                        _record(cls, target.id, f"type:builtin:{node.value.id}", declared=False)
                     else:
                         _record(cls, target.id, r.type_of(node.value), declared=False)
             return

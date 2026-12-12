@@ -59,6 +59,15 @@ samples are small, so each number comes with a 95% range.
 | Same two numbers, dev split, after fixes | 36 of 36 (100%) and 36 of 37 (97.3%) | 90% to 100%, 86% to 99% |
 | Malicious packages flagged (60 new samples) | 55 of 60 (91.7%) | 82% to 96% |
 | Popular repos flagged (60 new repos) | 5 of 60 (8.3%), of which 2 are plain false alarms | 4% to 18% |
+| Second fresh set (sqlparse, cattrs, attrs), before the 2026-12-12 fixes: named correctly / could be named and were | 41 of 41 (100%) and 41 of 48 (85.4%) | 91% to 100%, 73% to 93% |
+| Same set, after the fixes (read once) | 42 of 42 (100%) and 42 of 48 (87.5%) | 92% to 100%, 75% to 94% |
+
+The six calls the second set still misses are all ones a reader can name but this analyzer
+can't yet: an `argparse` argument group's `add_argument`, a mixin calling a method only its
+partner class has, a method on `isinstance(x, (A, B))` that A and B share, `.append` on a
+list of tuples indexed twice, `.get` on a class's `__dict__`, and a variable whose type is
+fixed by an `isinstance` test above it. None of them names a wrong target; they are left
+unnamed. That set has now been read, so the next honest check needs a third fresh set.
 
 ## The gaps, with real examples
 
@@ -124,6 +133,34 @@ mean following what a user-supplied callable returns, which is the same limit as
 
 This is the same wall from the other side. Code that downloads and runs a program, or
 writes a shell command into a string, is sometimes an attack and sometimes a feature.
+
+## Size limits: part of a big repo is never read
+
+Everything above is about the files that were read. A big repo can be cut short before
+the analysis starts, because ingest keeps at most:
+
+| Limit | Default | What happens past it |
+|---|---|---|
+| Text files | **200** | every further text file is left out |
+| One file | 1 MB | that file is left out (and flagged, since hidden payloads are often huge) |
+| All files | 50 MB | reading stops there |
+
+**What gets cut.** The 200 counts every text file (source, docs, config, JSON), not only
+code. Binaries are listed and don't count. A local folder is walked in sorted path order;
+a GitHub download, in the order of the archive. So the first 200 text files by path are
+kept and the rest (often a whole package, or most of `src/`) are not on the map at all. A
+call into a file that was cut looks like a call that could not be named, and a finding in
+it is never seen. This is what cut axios short.
+
+**How to tell.** `understanding analyze` prints `N files skipped or unparsed`, and each cut
+file is listed in the analysis under `errors` as `path: file limit of 200 reached`. On the
+map, the right panel shows "N files skipped" just above the colour key; open it to see
+which.
+
+**Can it be raised?** Not from the command line yet: the limits are the defaults of
+`Limits` in `src/understanding/ingest/limits.py`, and changing `max_files` there raises
+it. The cost grows with the files read (parse time and the size of the page), so a higher
+default needs a timing check first.
 
 ## So how close can it get?
 

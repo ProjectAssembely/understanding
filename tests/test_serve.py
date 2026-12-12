@@ -58,12 +58,24 @@ def call(base, path, body=None, token=None, host=None):
         return e.code, e.read()
 
 
-def test_page_carries_token_and_may_only_reach_itself(running):
+def test_page_carries_token_and_may_only_reach_itself_and_spotify(running):
     helper, base, *_ = running
     code, html = call(base, "/")
     assert code == 200
     assert f'content="{helper.token}"'.encode() in html
-    assert b"connect-src 'self'" in html
+    csp = html.decode().split('http-equiv="Content-Security-Policy" content="')[1].split('"')[0]
+    connect = next(p for p in csp.split(";") if p.strip().startswith("connect-src")).split()[1:]
+    # itself, and the reader's own Spotify for the radio: nothing else
+    assert connect == ["'self'", "https://accounts.spotify.com", "https://api.spotify.com"]
+    assert "default-src 'none'" in csp
+
+
+def test_spotify_sign_in_comes_back_to_the_map(running):
+    helper, base, *_ = running
+    code, html = call(base, "/spotify?code=abc&state=xyz")
+    assert code == 200
+    assert f'content="{helper.token}"'.encode() in html
+    assert call(base, "/spotify/../api/status")[0] in (403, 404)
 
 
 def test_saved_maps_cannot_connect_anywhere():
