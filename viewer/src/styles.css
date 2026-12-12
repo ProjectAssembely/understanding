@@ -19,6 +19,8 @@ input { font: inherit; color: var(--text); background: var(--input); }
 .results button:hover { background: var(--hover); }
 main { flex: 1; display: flex; min-height: 0; }
 .scene { flex: 1; min-width: 0; position: relative; overflow: hidden; }
+/* the map is dragged and swiped, never text-selected: a drag must not highlight its signs */
+.scene, .scene * { -webkit-user-select: none; user-select: none; }
 .scene canvas { display: block; }
 
 /* screen labels, placed by the scene so they never overlap */
