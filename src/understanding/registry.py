@@ -1,12 +1,14 @@
-"""Online checks of a repo's dependencies against PyPI, npm and the OSV malware database.
+"""Online checks of a repo's dependencies against PyPI, npm and the OSV database.
 
 Run by ``understanding registry`` (or ``analyze --registry``), never by default: it asks
-pypi.org, registry.npmjs.org and api.osv.dev about each package the manifests name. Only
-package names are sent. Nothing is downloaded or installed.
+pypi.org, registry.npmjs.org and OSV (see osv.py) about each package the manifests name. Only
+package names and versions are sent. Nothing is installed or run.
 
 What it looks for:
 
 - **known malware**: an OSV advisory with a ``MAL-`` id (OpenSSF's malicious-packages data).
+- **known vulnerabilities**: OSV advisories (CVE, GHSA, PYSEC) for the exact version the repo
+  installs, where a pin or a lockfile says which version that is.
 - **missing from the registry**: a name an attacker can claim, so the next install gets their
   code instead of your internal package (dependency confusion).
 - **brand new**: first published days ago. Most new packages are fine; a new package whose
@@ -25,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
+from understanding import osv
 from understanding.deps import normalize
 from understanding.rules.common import not_shipped
 from understanding.rules.dependencies import look_alike
@@ -112,24 +115,20 @@ def npm_facts(name: str, fetch: Fetch, now: datetime) -> dict[str, Any]:
     }
 
 
-def osv_malicious(packages: list[tuple[str, str]], fetch: Fetch) -> dict[tuple[str, str], list]:
-    """(ecosystem, name) -> the MAL- advisory ids OSV holds for that package name."""
-    out: dict[tuple[str, str], list] = {}
-    eco = {"pypi": "PyPI", "npm": "npm"}
-    for i in range(0, len(packages), 500):
-        chunk = packages[i : i + 500]
-        body = {"queries": [{"package": {"name": n, "ecosystem": eco[e]}} for e, n in chunk]}
-        res = fetch("https://api.osv.dev/v1/querybatch", json.dumps(body).encode())
-        for (e, n), r in zip(chunk, (res or {}).get("results", []), strict=False):
-            ids = [
-                v["id"] for v in (r or {}).get("vulns", []) if v.get("id", "").startswith("MAL-")
-            ]
-            if ids:
-                out[(e, n)] = ids
-    return out
-
-
 _NOT_REGISTRY = ("file:", "link:", "workspace:", "git", "http:", "https:", "github:", "npm:")
+
+
+def _as_bytes(fetch: Fetch) -> osv.Fetch:
+    """A JSON fetcher (as tests give) turned into the raw one osv.py takes."""
+
+    def get(url: str, body: bytes | None) -> bytes | None:
+        got = fetch(url, body)
+        return None if got is None else json.dumps(got).encode()
+
+    return get
+
+
+_RANK = {"critical": 4, "high": 3, "medium": 2, "": 2, "low": 1}
 
 
 def check(
@@ -137,8 +136,12 @@ def check(
     fetch: Fetch = http_json,
     now: datetime | None = None,
     progress: Callable[[str], None] = lambda s: None,
-) -> dict[str, int]:
-    """Look up every dependency, record the facts under each one, and add findings."""
+    osv_fetch: osv.Fetch | None = None,
+    osv_root: Any = None,
+    offline: bool = False,
+) -> dict[str, Any]:
+    """Look up every dependency, record the facts under each one, and add findings.
+    ``offline`` skips PyPI and npm and asks only the offline OSV copy."""
     now = now or datetime.now(UTC)
     deps = data.get("dependencies") or []
     unique: dict[tuple[str, str], str] = {}
@@ -148,7 +151,14 @@ def check(
             continue  # fetched from a path, a git host or a URL, not the registry
         unique.setdefault((d["ecosystem"], normalize(d["ecosystem"], d["name"])), d["name"])
     keys = list(unique)[:MAX_PACKAGES]
-    progress(f"  asking PyPI, npm and OSV about {len(keys)} packages")
+    # the exact version installed, where the manifest pins it or a lockfile says it
+    version: dict[tuple[str, str], str] = {}
+    for d in deps:
+        key = (d["ecosystem"], normalize(d["ecosystem"], d["name"]))
+        if d.get("version") and key in unique:
+            version.setdefault(key, d["version"])
+    where = "OSV" if offline else "PyPI, npm and OSV"
+    progress(f"  asking {where} about {len(keys)} packages ({len(version)} with exact versions)")
 
     def one(key: tuple[str, str]) -> tuple[tuple[str, str], dict]:
         eco, _ = key
@@ -158,16 +168,27 @@ def check(
             facts = {"error": str(e)[:200]}
         return key, facts
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        facts = dict(pool.map(one, keys))
-    try:
-        mal = osv_malicious([(e, unique[(e, n)]) for e, n in keys], fetch)
-    except (OSError, ValueError) as e:
-        mal = {}
-        progress(f"  OSV could not be reached: {e}")
-    mal = {(e, normalize(e, n)): ids for (e, n), ids in mal.items()}
+    if offline:
+        facts = {k: {} for k in keys}
+    else:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            facts = dict(pool.map(one, keys))
+    if osv_fetch is None:
+        osv_fetch = osv.http_get if fetch is http_json else _as_bytes(fetch)
+    asked = [(e, unique[(e, n)], version.get((e, n), "")) for e, n in keys]
+    found, source = osv.check(asked, osv_fetch, osv_root, offline, progress)
+    advisories = {(e, normalize(e, n)): rows for (e, n, _), rows in found.items()}
 
-    counts = {"checked": len(keys), "malicious": 0, "missing": 0, "new": 0, "scripts": 0}
+    counts: dict[str, Any] = {
+        "checked": len(keys),
+        "malicious": 0,
+        "vulnerable": 0,
+        "missing": 0,
+        "new": 0,
+        "scripts": 0,
+        "unversioned": len(keys) - len(version),
+        "osv": source,
+    }
     findings = data.setdefault("findings", [])
     seen: set[tuple[str, str]] = set()
     for d in deps:
@@ -175,8 +196,21 @@ def check(
         f = facts.get(key)
         if f is None:
             continue
-        ids = mal.get(key, [])
-        d["registry"] = {**f, "malicious": ids}
+        rows = advisories.get(key, [])
+        ids = [r["id"] for r in rows if osv.is_malware(r)]
+        vulns = [r for r in rows if not osv.is_malware(r)]
+        d["registry"] = {
+            **f,
+            "malicious": ids,
+            "version": version.get(key, ""),
+            "safe_version": osv.first_safe(d["ecosystem"], version.get(key, ""), vulns)
+            if vulns
+            else "",
+            "vulnerabilities": [
+                {k: r.get(k) for k in ("id", "aliases", "severity", "summary", "fixed")}
+                for r in vulns
+            ],
+        }
         if key in seen:
             continue  # the same package in several manifests: one finding is enough
         seen.add(key)
@@ -209,6 +243,29 @@ def check(
             counts["malicious"] += 1
             add("high", f"depends on '{d['name']}', a known malicious {where} package ({ids[0]})")
             continue
+        if vulns:
+            counts["vulnerable"] += 1
+            worst = max(vulns, key=lambda r: _RANK.get(r.get("severity", ""), 2))
+            sev = {"critical": "high", "high": "high", "low": "low"}.get(
+                worst.get("severity", ""), "medium"
+            )
+            label = next((a for a in worst.get("aliases", []) if a.startswith("CVE-")), worst["id"])
+            safe = osv.first_safe(d["ecosystem"], version[key], vulns)
+            what = (
+                "a known vulnerability"
+                if len(vulns) == 1
+                else f"{len(vulns)} known vulnerabilities, the worst"
+            )
+            fix = (
+                f"; {safe} fixes {'it' if len(vulns) == 1 else 'all of them'}"
+                if safe
+                else "; no release fixes " + ("it" if len(vulns) == 1 else "all of them") + " yet"
+            )
+            summary = f": {worst['summary']}" if worst.get("summary") else ""
+            add(
+                sev,
+                f"uses '{d['name']}' {version[key]}, which has {what} {label}{summary}{fix}",
+            )
         if f.get("taken_down"):
             counts["malicious"] += 1
             add(

@@ -79,14 +79,16 @@ Only `git diff` runs (with external diff tools, textconv and fsmonitor turned of
 
 ### Dependencies
 
-The analysis lists every package the repo depends on, read from `requirements*.txt`, `pyproject.toml`, `setup.cfg`, `setup.py` and `package.json`, and notes (as low) any name one slip away from a popular package, such as `reqeusts` for `requests`. The lists of popular names ship with the tool, so this needs no network.
+The analysis lists every package the repo depends on, read from `requirements*.txt`, `pyproject.toml`, `setup.cfg`, `setup.py` and `package.json`, with the exact version installed where the repo says it (an exact pin, or a `package-lock.json`, `poetry.lock`, `uv.lock` or `Pipfile.lock`). It notes (as low) any name one slip away from a popular package, such as `reqeusts` for `requests`. The lists of popular names ship with the tool, so this needs no network.
 
 ```sh
-understanding analyze owner/repo --registry      # also ask PyPI and npm about each package
+understanding analyze owner/repo --registry      # also ask PyPI, npm and OSV about each package
 understanding registry analysis.json --open      # or check an analysis you already have
+understanding osv-sync                           # optional: keep an offline copy of OSV
+understanding registry analysis.json --offline   # use only that copy
 ```
 
-`--registry` asks pypi.org and registry.npmjs.org (and the OSV malware list) about each package, sending only package names. It flags known malicious packages and ones npm has taken down for malware (high), look-alikes first published in the last 30 days (high), names that aren't published at all, which anyone could claim (medium), look-alikes with three releases or fewer (medium), and new packages and npm install scripts (low). On the 38 held-out npm malware samples the code rules missed, it caught 8 more (most were already taken down by npm), and it flagged none of 55 popular repos.
+`--registry` asks pypi.org, registry.npmjs.org and the [OSV](https://osv.dev) database about each package, sending only package names and versions. **Known vulnerabilities**: for every package with an exact version it lists the published advisories (CVE, GHSA, PYSEC) for that version, folds duplicates of the same flaw, rates the finding by the worst one, and names the first release that fixes them all. Packages without a pin or lockfile are checked for malware only, and the summary says how many. All packages go in one batched request, answers are kept for a day and advisory details until OSV changes them, so a second look costs nothing. If api.osv.dev can't be reached (a firewall, no network), it falls back to the offline copy that `osv-sync` keeps: OSV's own published export, downloaded once (about 60 MB on disk for PyPI and npm), then refreshed by fetching only the advisories changed since. It flags known malicious packages and ones npm has taken down for malware (high), look-alikes first published in the last 30 days (high), names that aren't published at all, which anyone could claim (medium), look-alikes with three releases or fewer (medium), and new packages and npm install scripts (low). On the 38 held-out npm malware samples the code rules missed, it caught 8 more (most were already taken down by npm), and it flagged none of 55 popular repos.
 
 ### Watch a call
 
@@ -195,7 +197,7 @@ Done:
 - A false-alarm test on 300 popular Python repos, and the rules tuned on it.
 - JavaScript and TypeScript, through the same language-neutral adapter, with npm rules and a hand-labelled benchmark.
 - Change impact: a diff, git range or pull request lit up on the map with everything that depends on it.
-- Dependency checks: look-alike names, and PyPI, npm and OSV lookups with `--registry`.
+- Dependency checks: look-alike names, and PyPI, npm and OSV lookups with `--registry` (known vulnerabilities for pinned or locked versions, malware, missing and brand-new packages), with an offline OSV copy from `osv-sync`.
 - Watch a call: a recorded run played back on the map hop by hop (Python), optionally inside a locked-down container.
 
 Next:
