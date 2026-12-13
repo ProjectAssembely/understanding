@@ -117,17 +117,41 @@ def build_parser() -> argparse.ArgumentParser:
 
     reg = sub.add_parser(
         "registry",
-        help="Check the repo's dependencies with PyPI, npm and the OSV malware database.",
+        help="Check the repo's dependencies with PyPI, npm and the OSV database.",
         description=(
-            "Look up each package the manifests name: known malware (OSV MAL- advisories), "
+            "Look up each package the manifests name: known vulnerabilities for the exact "
+            "version installed (from a pin or a lockfile), known malware (OSV MAL- advisories), "
             "names missing from the registry (dependency confusion), packages published days "
             "ago, look-alikes of popular names and npm install scripts. Sends package names "
-            "only; downloads and installs nothing."
+            "and versions only; installs nothing. When api.osv.dev can't be reached it uses "
+            "the offline copy from `osv-sync`, if there is one."
         ),
     )
     reg.add_argument("analysis", nargs="?", default="analysis.json")
+    reg.add_argument(
+        "--offline",
+        action="store_true",
+        help="ask only the offline OSV copy (no PyPI, npm or api.osv.dev)",
+    )
     reg.add_argument("--html", metavar="FILE", help="also write the interactive map to FILE")
     reg.add_argument("--open", action="store_true", help="open the map in a browser")
+
+    sync = sub.add_parser(
+        "osv-sync",
+        help="Keep an offline copy of the OSV vulnerability database for the registry check.",
+        description=(
+            "Download OSV's published export (osv-vulnerabilities.storage.googleapis.com) for "
+            "PyPI and npm and keep a compact index on this machine; later runs fetch only "
+            "the advisories changed since. `registry` uses it when api.osv.dev can't be reached "
+            "(or always, with --offline). Free; the first run downloads a few hundred MB."
+        ),
+    )
+    sync.add_argument(
+        "--ecosystem",
+        choices=["pypi", "npm"],
+        action="append",
+        help="only this one (repeat for both; default: both)",
+    )
 
     rec = sub.add_parser(
         "record",
@@ -465,19 +489,38 @@ def _analyze(args: argparse.Namespace) -> int:
     return code
 
 
-def _registry_on(data: dict) -> None:
+def _registry_on(data: dict, offline: bool = False) -> None:
     from understanding import registry
 
     deps = data.get("dependencies") or []
     if not deps:
         print("  registry: no dependencies found in the manifests")
         return
-    counts = registry.check(data, progress=print)
+    counts = registry.check(data, progress=print, offline=offline)
+    osv = f" (OSV: {counts['osv']})" if counts["osv"] else " (OSV not checked)"
     print(
-        f"  registry: {counts['checked']} packages checked, {counts['malicious']} known "
-        f"malicious, {counts['missing']} missing from their registry, {counts['new']} published "
-        f"in the last {registry.NEW_DAYS} days, {counts['scripts']} with npm install scripts"
+        f"  registry: {counts['checked']} packages checked{osv}, {counts['vulnerable']} with "
+        f"known vulnerabilities, {counts['malicious']} known malicious, {counts['missing']} "
+        f"missing from their registry, {counts['new']} published in the last "
+        f"{registry.NEW_DAYS} days, {counts['scripts']} with npm install scripts"
     )
+    if counts["unversioned"]:
+        print(
+            f"  registry: {counts['unversioned']} packages have no exact version (no pin or "
+            "lockfile), so only malware was checked for them"
+        )
+
+
+def _osv_sync(args: argparse.Namespace) -> int:
+    from understanding import osv
+
+    for eco in args.ecosystem or ["pypi", "npm"]:
+        try:
+            osv.Mirror(eco).sync()
+        except (OSError, ValueError) as e:
+            print(f"error: {eco}: {e}", file=sys.stderr)
+            return 1
+    return 0
 
 
 def _registry(args: argparse.Namespace) -> int:
@@ -489,7 +532,9 @@ def _registry(args: argparse.Namespace) -> int:
         return 1
     # a second run replaces the first run's findings
     data["findings"] = [f for f in data.get("findings", []) if f.get("source") != "registry"]
-    _registry_on(data)
+    if any("version" not in d for d in data.get("dependencies") or []):
+        print("  note: this analysis predates exact versions; run `analyze` again to check them")
+    _registry_on(data, args.offline)
     path.write_text(json.dumps(data, indent=1), encoding="utf-8")
     if args.html or args.open:
         _write_html(data, Path(args.html) if args.html else path.with_suffix(".html"), args.open)
@@ -613,6 +658,8 @@ def main(argv: list[str] | None = None) -> int:
         return _impact(args)
     if args.command == "registry":
         return _registry(args)
+    if args.command == "osv-sync":
+        return _osv_sync(args)
     return _analyze(args)
 
 

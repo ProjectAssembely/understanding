@@ -58,7 +58,7 @@ def _fake(registry_data: dict, mal: dict):
     return fetch
 
 
-def test_registry_findings():
+def test_registry_findings(tmp_path):
     data = {
         "commit_sha": "c",
         "findings": [],
@@ -91,7 +91,9 @@ def test_registry_findings():
             "versions": {"1": {"scripts": {"postinstall": "node build.js"}}},
         },
     }
-    counts = registry.check(data, _fake(reg, {"evil-pkg": ["MAL-2025-1"]}), now=NOW)
+    counts = registry.check(
+        data, _fake(reg, {"evil-pkg": ["MAL-2025-1"]}), now=NOW, osv_root=tmp_path
+    )
     msgs = {(f["severity"], f["message"].split("'")[1]) for f in data["findings"]}
     assert ("high", "reqeusts") in msgs  # new and one slip from requests
     assert ("medium", "internal-lib") in msgs  # missing: dependency confusion

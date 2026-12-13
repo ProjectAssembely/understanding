@@ -2,6 +2,10 @@
 
 Python: requirements*.txt (and requirements/*.txt), pyproject.toml (PEP 621 and Poetry),
 setup.cfg and the literal ``install_requires`` of setup.py. npm: package.json.
+
+Each dependency's exact version is filled in where the repo says it: an exact pin in the
+manifest (``==1.2.3``, npm ``1.2.3``), or else a lockfile next to it (package-lock.json,
+poetry.lock, uv.lock, Pipfile.lock). Known vulnerabilities are looked up for that version.
 """
 
 from __future__ import annotations
@@ -11,7 +15,7 @@ import configparser
 import json
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 _REQ_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$")
 _NPM_NAME = re.compile(r"^(@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*$", re.IGNORECASE)
@@ -25,6 +29,7 @@ class Dependency:
     path: str  # the manifest
     line: int
     dev: bool = False  # only for development: tests, docs, tooling
+    version: str = ""  # the exact version installed, where a pin or a lockfile says it
 
 
 def normalize(ecosystem: str, name: str) -> str:
@@ -186,7 +191,81 @@ def collect(texts: dict[str, str]) -> list[Dependency]:
             out += _package_json(path, text)
     # a monorepo's own packages depend on each other: those come from the repo, not a registry
     own = _own_names(texts)
-    return [d for d in out if (d.ecosystem, normalize(d.ecosystem, d.name)) not in own]
+    out = [d for d in out if (d.ecosystem, normalize(d.ecosystem, d.name)) not in own]
+    locks = _locks(texts)
+    return [replace(d, version=pinned(d.ecosystem, d.spec) or _locked(d, locks)) for d in out]
+
+
+_PY_PIN = re.compile(r"^===?\s*v?([0-9][0-9A-Za-z.!+_-]*)$")
+_NPM_PIN = re.compile(r"^=?\s*v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$")
+
+
+def pinned(ecosystem: str, spec: str) -> str:
+    """The exact version a spec pins, or "" for a range (or a wildcard such as ``==1.*``)."""
+    spec = spec.strip()
+    if ecosystem == "pypi":
+        m = _PY_PIN.match(spec) or (
+            re.match(r"^([0-9][0-9A-Za-z.!+_-]*)$", spec) if spec[:1].isdigit() else None
+        )
+        return m.group(1) if m and "*" not in m.group(1) else ""
+    m = _NPM_PIN.match(spec)
+    return m.group(1) if m else ""
+
+
+Locks = dict[str, dict[tuple[str, str], str]]  # lockfile folder -> (ecosystem, name) -> version
+
+
+def _locks(texts: dict[str, str]) -> Locks:
+    """Exact versions from every lockfile in the repo, by the folder it sits in."""
+    out: Locks = {}
+    for path, text in texts.items():
+        if any(s in f"/{path}" or path.startswith(s) for s in _SKIP):
+            continue
+        name = path.rsplit("/", 1)[-1].lower()
+        folder = path.rsplit("/", 1)[0] if "/" in path else ""
+        got: dict[tuple[str, str], str] = {}
+        try:
+            if name == "package-lock.json" or name == "npm-shrinkwrap.json":
+                data = json.loads(text.lstrip("\ufeff"))
+                for key, info in (data.get("packages") or {}).items():
+                    # only the packages the project itself installs at the top level
+                    if key.count("node_modules/") == 1 and isinstance(info, dict):
+                        n = key.split("node_modules/", 1)[1]
+                        if isinstance(info.get("version"), str):
+                            got[("npm", normalize("npm", n))] = info["version"]
+                for n, info in (data.get("dependencies") or {}).items():  # lockfile v1
+                    if isinstance(info, dict) and isinstance(info.get("version"), str):
+                        got.setdefault(("npm", normalize("npm", n)), info["version"])
+            elif name in ("poetry.lock", "uv.lock"):
+                for pkg in tomllib.loads(text).get("package", []) or []:
+                    if isinstance(pkg.get("name"), str) and isinstance(pkg.get("version"), str):
+                        got[("pypi", normalize("pypi", pkg["name"]))] = pkg["version"]
+            elif name == "pipfile.lock":
+                data = json.loads(text)
+                for section in ("default", "develop"):
+                    for n, info in (data.get(section) or {}).items():
+                        v = pinned("pypi", str((info or {}).get("version", "")))
+                        if v:
+                            got.setdefault(("pypi", normalize("pypi", n)), v)
+            else:
+                continue
+        except (ValueError, AttributeError, tomllib.TOMLDecodeError):
+            continue
+        out.setdefault(folder, {}).update(got)
+    return out
+
+
+def _locked(d: Dependency, locks: Locks) -> str:
+    """The version a lockfile gives this dependency: the one nearest its manifest wins."""
+    key = (d.ecosystem, normalize(d.ecosystem, d.name))
+    folder = d.path.rsplit("/", 1)[0] if "/" in d.path else ""
+    while True:
+        v = locks.get(folder, {}).get(key)
+        if v:
+            return v
+        if not folder:
+            return ""
+        folder = folder.rsplit("/", 1)[0] if "/" in folder else ""
 
 
 def _own_names(texts: dict[str, str]) -> set[tuple[str, str]]:
