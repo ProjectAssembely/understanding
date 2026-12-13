@@ -915,23 +915,35 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       scene.add(globe);
     } else {
       // a narrow lip on the far side, so the sky (and the monitor floating there) shows above it
-      const board = plane(-20, -4, map.width + 40, map.depth + 24, Y.ground, new THREE.Color(T.ground));
-      if (T.glassBoard) see(board, 0.35);
-      if (T.station) {
-        // at night the base plate is the deepest black, glossy like black glass: only the
-        // studio's soft lights glance off it
-        (board.material as THREE.Material).dispose();
-        (board as THREE.Mesh<THREE.BufferGeometry, THREE.Material>).material = new THREE.MeshPhysicalMaterial({
-          color: "#000000",
-          roughness: 0.08,
+      const BW = map.width + 40;
+      const BD = map.depth + 24;
+      const board = plane(-20, -4, BW, BD, Y.ground, new THREE.Color(T.ground));
+      // Polished glass, day and night: a crisp, tight sheen (very smooth coat) but only a faint
+      // reflection of the surroundings, so it reads glossy without mirroring the sky.
+      const gloss = (color: THREE.ColorRepresentation, opacity = 1) =>
+        new THREE.MeshPhysicalMaterial({
+          color,
+          roughness: 0.03,
           metalness: 0,
           clearcoat: 1,
-          clearcoatRoughness: 0.06,
+          clearcoatRoughness: 0.02,
           envMap: shine,
-          envMapIntensity: 0.12,
-          specularIntensity: 0.35,
+          envMapIntensity: T.station ? 0.05 : 0.04,
+          specularIntensity: T.station ? 0.3 : 0.25,
+          transparent: opacity < 1,
+          opacity,
+          depthWrite: opacity >= 1,
         });
-      }
+      (board.material as THREE.Material).dispose();
+      // at night the base plate is the deepest black; by day see-through sky glass
+      (board as THREE.Mesh<THREE.BufferGeometry, THREE.Material>).material = T.station ? gloss("#000000") : gloss(T.ground, 0.35);
+      // a little thickness: the slab's edges below the top, a shade deeper than the top
+      const THICK = Math.max(0.6, span * 0.035);
+      const edgeMat = T.station ? gloss("#050506") : gloss(new THREE.Color(T.ground).multiplyScalar(0.72), 0.55);
+      const hidden = new THREE.MeshBasicMaterial({ visible: false });
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(BW, THICK, BD), [edgeMat, edgeMat, hidden, edgeMat, edgeMat, edgeMat]);
+      slab.position.set(-20 + BW / 2, Y.ground - 0.002 - THICK / 2, -4 + BD / 2);
+      world.add(slab);
       // the repo's name, cut into the board's bottom-right corner
       const boardC = new THREE.Color(T.ground);
       // on the black night glass the letters can't be cut darker: they are matte black, which
@@ -2378,9 +2390,14 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       scene.traverse((o) => {
         const m = o as THREE.Mesh;
         m.geometry?.dispose?.();
-        const mat = m.material as THREE.Material | undefined;
-        if (mat && "map" in mat && (mat as THREE.MeshBasicMaterial).map) (mat as THREE.MeshBasicMaterial).map!.dispose();
-        mat?.dispose?.();
+        // a mesh may have one material or one per face (the board's slab)
+        const mats = ([] as (THREE.Material | undefined)[]).concat(m.material as THREE.Material | THREE.Material[] | undefined);
+        for (const mat of mats) {
+          const map = mat && "map" in mat ? (mat as THREE.MeshBasicMaterial).map : null;
+          // the shared environment map is let go once, below
+          if (map && map !== shine) map.dispose();
+          mat?.dispose?.();
+        }
       });
       shine.dispose();
       renderer.dispose();
