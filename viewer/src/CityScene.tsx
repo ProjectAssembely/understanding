@@ -586,7 +586,7 @@ interface Part {
 
 /** How steeply the opening view looks down at the flat board, in degrees: flat enough that the
  *  sky monitor, well above the board, shows at the top. */
-const HOME_TILT = 30;
+const HOME_TILT = 22;
 const SIGN_POST = 16; // px from a sign to the ground it stands on
 
 /** A screen-space label: always the same size on screen, placed so labels never overlap. */
@@ -1778,8 +1778,11 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     // ---- the sky monitor: a big screen floating far out in the sky beyond the board ------------
     // Looking up glides the camera to face it; the program running in the sandbox shows on it.
     // Looking down glides back to the board, where each call lights the place it ran in.
-    const monW = span * 1.6;
-    const monH = monW * 0.62;
+    // the size it is built at; placeMonitor() scales it to fit the sky in the opening view
+    const MW0 = span * 1.6;
+    const MH0 = MW0 * 0.62;
+    let monW = MW0;
+    let monH = MH0;
     const monAt = new THREE.Vector3(cx, -span * 0.75, cz - span * 4.5);
     const screenCanvas = document.createElement("canvas");
     screenCanvas.width = 1024;
@@ -1796,10 +1799,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       envMapIntensity: theme === "dark" ? 0.9 : 1.15,
     });
     const depth = span * 0.006;
-    const frameBox = new THREE.Mesh(new THREE.BoxGeometry(monW * 1.014, monH * 1.022, depth), backMat);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(monW * 0.9, monH * 0.85, depth * 1.4), backMat);
+    const frameBox = new THREE.Mesh(new THREE.BoxGeometry(MW0 * 1.014, MH0 * 1.022, depth), backMat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(MW0 * 0.9, MH0 * 0.85, depth * 1.4), backMat);
     back.position.z = -depth * 1.1;
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(monW, monH), new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }));
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(MW0, MH0), new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }));
     screen.position.z = depth / 2 + span * 0.0002;
     monitor.add(back, frameBox, screen);
     monitor.position.copy(monAt);
@@ -1856,14 +1859,42 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       if (!stage) return;
       const w = el.clientWidth;
       const h = el.clientHeight;
-      const a = monAt.clone().add(new THREE.Vector3(-monW / 2, monH / 2, screen.position.z)).project(camera);
-      const b = monAt.clone().add(new THREE.Vector3(monW / 2, -monH / 2, screen.position.z)).project(camera);
+      const z = screen.position.z * monitor.scale.z;
+      const a = monAt.clone().add(new THREE.Vector3(-monW / 2, monH / 2, z)).project(camera);
+      const b = monAt.clone().add(new THREE.Vector3(monW / 2, -monH / 2, z)).project(camera);
       stage.style.setProperty("--mon-x", `${((a.x + 1) / 2) * w + el.offsetLeft}px`);
       stage.style.setProperty("--mon-y", `${((1 - a.y) / 2) * h + el.offsetTop}px`);
       stage.style.setProperty("--mon-w", `${((b.x - a.x) / 2) * w}px`);
       stage.style.setProperty("--mon-h", `${((a.y - b.y) / 2) * h}px`);
       stage.dataset.mon = "placed";
     };
+    /** Hang the monitor up in the sky above the board, as the opening view sees it: beyond the
+     *  board's far edge and above its level, with clear sky between them, its top a little under
+     *  the top of the screen. Worked out from this window's shape, so it sits the same on any. */
+    function placeMonitor() {
+      if (sphere) return;
+      const deg = THREE.MathUtils.degToRad;
+      const cam = centre.clone().addScaledVector(homeDir, fitDistance0);
+      const pitch = Math.asin(homeDir.y); // looking down by this much
+      const vf = deg(camera.fov) / 2;
+      const hf = Math.atan(Math.tan(vf) * camera.aspect);
+      const top = -pitch + vf - deg(3); // the monitor's top edge, a little under the screen's
+      const run = cam.z - (cz - map.depth / 2);
+      const edge = Math.atan2(-cam.y, run); // the board's far edge, as seen from there
+      const bottom = Math.max(edge + deg(4), top - deg(16)); // clear sky above the board
+      if (top - bottom < deg(5)) return; // a window too short for it: keep where it was
+      const mid = (top + bottom) / 2;
+      // hanging over the far part of the board, so it floats well above the board's level
+      const dist = run - map.depth * 0.35;
+      const h = 2 * dist * Math.tan((top - bottom) / 2);
+      const w = Math.min(h / 0.62, 2 * dist * Math.tan(hf) * 0.6);
+      monW = w;
+      monH = w * 0.62;
+      monitor.scale.setScalar(monW / MW0);
+      monAt.set(cx, cam.y + dist * Math.tan(mid), cam.z - dist);
+      monitor.position.copy(monAt);
+    }
+
     // the live trace: each call lights its place, fading over about a second; places on a
     // chain that reached flagged code stay red
     const LIVE = new THREE.Color(theme === "dark" ? "#7f9cff" : "#4f6bd8");
@@ -1897,7 +1928,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const swipeZone = (x: number, y: number) => {
       const top = Math.min(...[[0, 0], [map.width, 0], [0, map.depth], [map.width, map.depth]].map(([px, pz]) => toScreen(new THREE.Vector3(px, 0, pz)).y));
       monitor.updateMatrixWorld();
-      const corners = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sy]) => toScreen(new THREE.Vector3((sx * monW) / 2, (sy * monH) / 2, 0).applyMatrix4(monitor.matrixWorld)));
+      const corners = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sy]) => toScreen(new THREE.Vector3((sx * MW0) / 2, (sy * MH0) / 2, 0).applyMatrix4(monitor.matrixWorld)));
       const xs = corners.map((c) => c.x);
       const ys = corners.map((c) => c.y);
       const mon = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
@@ -2121,6 +2152,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     ro.observe(el);
     resize();
     const fitDistance0 = fitDistance();
+    placeMonitor();
     home();
     setSelection(selectionRef.current);
 
