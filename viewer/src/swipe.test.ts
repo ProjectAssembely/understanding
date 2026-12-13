@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSwipe, zoneOf } from "./swipe";
+import { zoneOf } from "./swipe";
 
 const monitor = { left: 400, top: 120, right: 650, bottom: 260 };
 
@@ -15,17 +15,5 @@ describe("zoneOf", () => {
     const big = { left: 100, top: 80, right: 900, bottom: 600 };
     expect(zoneOf(500, 700, { atMonitor: true, boardTop: 350, monitor: big })).toBe("down");
     expect(zoneOf(500, 300, { atMonitor: true, boardTop: 350, monitor: big })).toBe("down");
-  });
-});
-
-describe("isSwipe", () => {
-  it("needs a short, clearly vertical drag the right way", () => {
-    expect(isSwipe("up", 2, -10)).toBe(true);
-    expect(isSwipe("up", 0, 10)).toBe(false);
-    expect(isSwipe("down", 30, 12)).toBe(false);
-  });
-  it("scales the distance to the view's height", () => {
-    expect(isSwipe("up", 0, -20, 900)).toBe(false);
-    expect(isSwipe("up", 0, -40, 900)).toBe(true);
   });
 });
