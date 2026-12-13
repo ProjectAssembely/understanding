@@ -17,7 +17,7 @@ import { CELL, callPath, simplify, type City, type CityMap, type Pt, type Road }
 import type { Index } from "./model";
 import type { GEdge } from "./types";
 import { THEMES, type Shape, type ThemeName } from "./theme";
-import { SWIPE, isSwipe, zoneOf } from "./swipe";
+import { SWIPE, zoneOf } from "./swipe";
 
 export type Selection =
   | { kind: "node"; id: string }
@@ -1809,8 +1809,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const driftMonitor = (now: number) => {
       const dt = Math.min(0.1, lastDrift ? (now - lastDrift) / 1000 : 0);
       lastDrift = now;
-      // locked square and still while you face it, fly to it, or press to swipe
-      const settle = monitorMode || press !== null || performance.now() < quietUntil;
+      // locked square and still while you face it or glide to it
+      const settle = monitorMode || performance.now() < quietUntil;
       const toward = Math.atan2(camera.position.x - monAt.x, camera.position.z - monAt.z);
       const turn = settle ? 0 : Math.max(-0.5, Math.min(0.5, toward));
       // leaning back a little toward a camera above it, so from the board it reads as a screen
@@ -1903,11 +1903,9 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const mon = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
       return zoneOf(x, y, { atMonitor, boardTop: top, monitor: mon });
     };
-    // A swipe is a signal, not a handle: once a drag is clearly up (or down) by a little way,
-    // the camera makes one calm, predictable glide there on its own and the rest of the drag is
-    // ignored. The camera never follows the hand, so you can't lose your place halfway.
-    let press: { dir: "up" | "down"; x: number; y: number; id: number } | null = null;
-    /** No new swipe until this time: the glide's run, plus a moment for a scroll's coasting. */
+    // Scrolling is the only way between the board and the monitor: scroll up over the sky to make
+    // one calm glide up to it, scroll down while facing it to glide back. Drags only turn the board.
+    /** No new glide until this time: the glide's run, plus a moment for a scroll's coasting. */
     let quietUntil = 0;
     const look = (dir: "up" | "down") => {
       if (dir === "up") {
@@ -1915,44 +1913,20 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         api.current?.lookUp();
       } else api.current?.lookDown();
       quietUntil = performance.now() + 2000 + SWIPE.rest;
-      // a drag that began on the screen's text shouldn't leave it half selected
-      window.getSelection()?.removeAllRanges();
       onLookRef.current?.(atMonitor);
     };
-    const onPress = (e: PointerEvent) => {
-      press = null;
-      if (sphere || !onLookRef.current || e.button !== 0 || !e.isPrimary || flight || performance.now() < quietUntil) return;
-      const t = e.target as HTMLElement | null;
-      // the monitor's own screen counts too (it lies over the scene), but not its controls
-      if (!t?.closest(".scene, .monitor-screen") || t.closest("button, input, select, textarea, a, [contenteditable]") || !stage) return;
-      const r = stage.getBoundingClientRect();
-      const dir = swipeZone(e.clientX - r.left, e.clientY - r.top);
-      if (!dir) return;
-      press = { dir, x: e.clientX, y: e.clientY, id: e.pointerId };
-      // a press meant for swiping doesn't also turn the board under it
-      controls.enabled = false;
-    };
-    const release = () => {
-      press = null;
-      if (!monitorMode) controls.enabled = true;
-    };
-    const onDrag = (e: PointerEvent) => {
-      if (!press || e.pointerId !== press.id) return;
-      const dx = e.clientX - press.x;
-      const dy = e.clientY - press.y;
-      if (isSwipe(press.dir, dx, dy, el.clientHeight)) {
-        const dir = press.dir;
-        release();
-        look(dir);
-      } else if (Math.abs(dx) > SWIPE.intent * 5 && Math.abs(dx) > Math.abs(dy) * 1.5) release();
-    };
-    // A mouse wheel or two-finger scroll does the same: scroll up over the sky to glide up to the
-    // monitor, scroll down while facing it to glide back. Over the board the wheel still zooms.
+    // Over the board itself the wheel still zooms.
     let wheel: { dir: "up" | "down"; sum: number; at: number } | null = null;
     const onWheel = (e: WheelEvent) => {
       if (sphere || !onLookRef.current || !stage) return;
       const t = e.target as HTMLElement | null;
-      if (!t?.closest(".scene")) return;
+      if (!t?.closest(".scene, .monitor-screen")) return;
+      // over the monitor's output, a scroll that can still move the text moves the text
+      const box = t.closest<HTMLElement>(".monitor-screen pre, .monitor-screen textarea");
+      if (box && box.scrollHeight > box.clientHeight + 1) {
+        const more = e.deltaY > 0 ? box.scrollTop + box.clientHeight < box.scrollHeight - 1 : box.scrollTop > 0;
+        if (more) return;
+      }
       const now = performance.now();
       // while gliding, and while a scroll coasts on after it, the wheel does nothing at all
       if (flight || now < quietUntil) {
@@ -1977,14 +1951,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         look(dir);
       }
     };
-    const onLetGo = (e: PointerEvent) => {
-      if (press && e.pointerId === press.id) release();
-    };
-    stage?.addEventListener("pointerdown", onPress, true);
     stage?.addEventListener("wheel", onWheel, { capture: true, passive: false });
-    window.addEventListener("pointermove", onDrag, true);
-    window.addEventListener("pointerup", onLetGo, true);
-    window.addEventListener("pointercancel", onLetGo, true);
 
     api.current = {
       setSelection,
@@ -2353,11 +2320,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     loop();
 
     return () => {
-      stage?.removeEventListener("pointerdown", onPress, true);
       stage?.removeEventListener("wheel", onWheel, true);
-      window.removeEventListener("pointermove", onDrag, true);
-      window.removeEventListener("pointerup", onLetGo, true);
-      window.removeEventListener("pointercancel", onLetGo, true);
       cancelAnimationFrame(frame);
       ro.disconnect();
       controls.dispose();
