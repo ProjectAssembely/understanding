@@ -14,6 +14,7 @@ from understanding import __version__
 from understanding.analyze import analyze, snapshot_from_dir
 from understanding.explain import DEEP_MODEL, DEFAULT_MODEL, OLLAMA_MODEL, PROVIDERS
 from understanding.ingest.github import IngestError, fetch_github, parse_repo_ref
+from understanding.ingest.limits import Limits
 from understanding.report import render_html
 from understanding.schema import Confidence, EdgeKind
 
@@ -35,6 +36,13 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("-o", "--output", default="analysis.json")
     analyze.add_argument("--html", metavar="FILE", help="also write the interactive map to FILE")
     analyze.add_argument("--open", action="store_true", help="open the map in a browser")
+    analyze.add_argument(
+        "--max-files",
+        type=int,
+        default=Limits().max_files,
+        metavar="N",
+        help=f"read at most N text files (default {Limits().max_files}); bigger maps load slower",
+    )
     analyze.add_argument(
         "--summarize",
         action="store_true",
@@ -455,6 +463,17 @@ def _fetch(repo: str) -> int:
     return 0
 
 
+def _in_tests(path: str) -> bool:
+    """Whether a file is test code: under a tests folder, or named like a test."""
+    parts = path.lower().split("/")
+    name = parts[-1]
+    return (
+        any(p in ("test", "tests", "testing", "__tests__", "spec") for p in parts[:-1])
+        or name.startswith("test_")
+        or name.rsplit(".", 1)[0].endswith(("_test", ".test", ".spec"))
+    )
+
+
 def _analyze(args: argparse.Namespace) -> int:
     repo, local, output, html, open_it = (
         args.repo,
@@ -464,7 +483,12 @@ def _analyze(args: argparse.Namespace) -> int:
         args.open,
     )
     try:
-        snap = snapshot_from_dir(Path(repo)) if local else fetch_github(parse_repo_ref(repo))
+        limits = Limits(max_files=max(1, args.max_files))
+        snap = (
+            snapshot_from_dir(Path(repo), limits)
+            if local
+            else fetch_github(parse_repo_ref(repo), limits=limits)
+        )
     except (IngestError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
@@ -477,12 +501,23 @@ def _analyze(args: argparse.Namespace) -> int:
     conf = Counter(e.confidence for e in result.edges if e.kind == EdgeKind.CALLS)
     print(f"{result.repo} @ {result.commit_sha[:12]} -> {output}")
     print("  nodes: " + ", ".join(f"{v} {k}" for k, v in sorted(kinds.items())))
-    print(
-        f"  calls: {conf[Confidence.EXACT]} exact, {conf[Confidence.LIKELY]} likely, "
-        f"{len(result.unresolved)} unresolved"
-    )
-    if result.errors:
-        print(f"  {len(result.errors)} files skipped or unparsed (listed under 'errors')")
+    unnamed = len(result.unresolved)
+    in_tests = sum(_in_tests(u.evidence.path) for u in result.unresolved)
+    print(f"  calls: {conf[Confidence.EXACT]} exact, {conf[Confidence.LIKELY]} likely")
+    if unnamed:
+        print(
+            f"  {unnamed} more calls left unnamed rather than guessed "
+            f"({unnamed - in_tests} in the code, {in_tests} in tests): "
+            "a value whose type is only known when it runs, a callback, getattr and the like"
+        )
+    capped = sum("file limit of" in s for s in result.errors)
+    if capped:
+        print(
+            f"  stopped at {limits.max_files} files: {capped} more were not read. "
+            "Pass --max-files to read more (bigger maps load slower)"
+        )
+    if len(result.errors) > capped:
+        print(f"  {len(result.errors) - capped} files skipped or unparsed (listed under 'errors')")
     code = _explain(data, args, Path(output)) if args.summarize else 0
     if html or open_it:
         _write_html(data, Path(html) if html else Path(output).with_suffix(".html"), open_it)
