@@ -485,16 +485,15 @@ function skySun() {
   return group;
 }
 
-/** The name in the sky, made of cloud: a soft, rounded word built from many blurred layers
- *  (puffy edges, a lighter top and a faintly shaded underside), see-through so the sky shows
- *  through. Drawn again once the font has loaded. */
+/** The name in the sky, made of cloud: wisps smeared along the wind and torn in places, so it
+ *  reads as cloud first and as a word on a second look. Drawn again once the font has loaded. */
 const SKY_FONT = '900 170px "Nunito Variable", Nunito, ui-rounded, sans-serif';
 function skyTitle(word: string, color: string, opacity: number) {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d")!;
   const draw = () => {
     ctx.font = SKY_FONT;
-    const w = Math.ceil(ctx.measureText(word).width) + 220;
+    const w = Math.ceil(ctx.measureText(word).width) + 380;
     canvas.width = w;
     canvas.height = 340;
     const x = w / 2;
@@ -503,26 +502,45 @@ function skyTitle(word: string, color: string, opacity: number) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = color;
-    // the body: the word many times over, blurred and nudged a little each time, so its edges
-    // billow like cloud instead of reading as type
+    // wisps, not type: the word smeared sideways many times over, very soft, so it reads as a
+    // drift of cloud first and as a word only on a second look
     let seed = 11;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5);
-    ctx.filter = "blur(14px)";
-    ctx.globalAlpha = 0.28;
-    for (let i = 0; i < 14; i++) ctx.fillText(word, x + rnd() * 26, y + rnd() * 20);
-    ctx.filter = "blur(6px)";
-    ctx.globalAlpha = 0.45;
-    for (let i = 0; i < 6; i++) ctx.fillText(word, x + rnd() * 10, y + rnd() * 8);
-    // a soft, brighter core so the word still reads from far off
-    ctx.filter = "blur(2.5px)";
-    ctx.globalAlpha = 0.55;
-    ctx.fillText(word, x, y - 3);
+    ctx.filter = "blur(18px)";
+    ctx.globalAlpha = 0.13;
+    for (let i = 0; i < 22; i++) ctx.fillText(word, x + rnd() * 70, y + rnd() * 26);
+    // long thin streaks, stretched along the wind
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1.18, 0.55);
+    ctx.filter = "blur(12px)";
+    ctx.globalAlpha = 0.12;
+    for (let i = 0; i < 8; i++) ctx.fillText(word, rnd() * 90, rnd() * 40);
+    ctx.restore();
+    ctx.filter = "blur(7px)";
+    ctx.globalAlpha = 0.2;
+    for (let i = 0; i < 5; i++) ctx.fillText(word, x + rnd() * 16, y + rnd() * 10);
+    // torn here and there, so the sky shows through in patches
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.filter = "none";
+    for (let i = 0; i < 70; i++) {
+      const px = x + rnd() * canvas.width;
+      const py = y + rnd() * canvas.height * 0.8;
+      const r = 14 + (rnd() + 0.5) * 34;
+      const g = ctx.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, "rgba(0,0,0,0.45)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = g;
+      ctx.fillRect(px - r, py - r, r * 2, r * 2);
+    }
+    ctx.fillStyle = color;
     // a faint shade along the underside, like a cloud's belly
     ctx.globalCompositeOperation = "source-atop";
-    ctx.filter = "blur(10px)";
-    ctx.globalAlpha = 0.18;
+    ctx.filter = "blur(14px)";
+    ctx.globalAlpha = 0.14;
     ctx.fillStyle = "#7d8fa6";
-    ctx.fillText(word, x, y + 22);
+    ctx.fillText(word, x, y + 26);
     ctx.globalCompositeOperation = "source-over";
     ctx.filter = "none";
     ctx.globalAlpha = 1;
@@ -531,7 +549,8 @@ function skyTitle(word: string, color: string, opacity: number) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false });
+  // depth-tested so anything nearer, the monitor above all, hides it: it always passes behind
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthTest: true, depthWrite: false, fog: false });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, canvas.height / canvas.width), mat);
   mesh.userData.full = opacity;
   const redraw = () => {
@@ -679,7 +698,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const sky = skyMesh(T.skyTop, T.skyHorizon, !!T.station);
     scene.add(sky.mesh);
     // the tool's name, high in the sky: out of sight until you tilt the view right up
-    const skyWord = skyTitle("Understanding", theme === "dark" ? "#c9d6e6" : "#ffffff", theme === "dark" ? 0.32 : 0.6);
+    const skyWord = skyTitle("Understanding", theme === "dark" ? "#c9d6e6" : "#ffffff", theme === "dark" ? 0.5 : 0.9);
     // over the flat board the word drifts round a great loop high in the sky, once every four
     // minutes, passing behind you too; it starts on the far side, in view
     let ringAngle = 0;
@@ -2199,11 +2218,11 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         if (!calm) ringAngle = (ringAngle + (dt * Math.PI * 2) / 240) % (Math.PI * 2);
         const RING = span * 6;
         if (ringY === null) {
-          // the loop's height: seen from the opening view, its far side sits just under the top
-          // edge of the screen, in the sky above the board
+          // the loop's height: seen from the opening view, its far side rides along the very top
+          // of the screen, above and behind the monitor
           const home = centre.clone().addScaledVector(homeDir, fitDistance0);
           const flat = Math.hypot(home.x - cx, home.z - (cz - RING));
-          const down = THREE.MathUtils.degToRad(Math.asin(homeDir.y) * (180 / Math.PI) - camera.fov / 2 + 5);
+          const down = THREE.MathUtils.degToRad(Math.asin(homeDir.y) * (180 / Math.PI) - camera.fov / 2 + 3.5);
           ringY = home.y - flat * Math.tan(down);
         }
         skyWord.position.set(cx + Math.sin(ringAngle) * RING, ringY, cz - Math.cos(ringAngle) * RING);
