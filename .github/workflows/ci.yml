@@ -19,6 +19,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-node@v4  # the JavaScript recorder's tests run under Node
+        with:
+          node-version: 22
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
