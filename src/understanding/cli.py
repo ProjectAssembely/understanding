@@ -158,9 +158,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Watch a call: run the program and record every call into the repo's own code.",
         description=(
             "Run a Python or JavaScript program from the repo and record each call into its "
-            "own code: the order, who called whom, arguments, results, errors and timings. The recording is "
-            "saved into the analysis and plays back on the map. THIS RUNS THE REPO'S CODE: only "
-            "record code you trust, or inside a disposable sandbox."
+            "own code: the order, who called whom, arguments, results, errors and timings. The "
+            "recording is saved into the analysis and plays back on the map. THIS RUNS THE "
+            "REPO'S CODE: only record code you trust, or inside a disposable sandbox."
         ),
         usage=(
             "understanding record [analysis] [options] "
