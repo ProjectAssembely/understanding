@@ -286,6 +286,8 @@ interface Lab {
   h: number;
   /** A sign on a post (districts and cities): always sits above its spot, post down to it. */
   sign: boolean;
+  /** a module sign hidden because a bigger place's sign covers it (decided when the view rests) */
+  covered?: boolean;
 }
 
 export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin, marked = [], visited = [], atMonitor = false, onLook, screen = undefined, live = null }: Props) {
@@ -955,6 +957,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         lastView.copy(camera.matrixWorld);
       }
       const px = stillFrames > 2 ? Math.round : (v: number) => Math.round(v * 100) / 100;
+      const settle = stillFrames === 3;
       const taken: [number, number, number, number][] = [];
       const free = (x: number, y: number, lw: number, lh: number) =>
         x >= insetsRef.current.left && y >= 58 && x + lw <= w - insetsRef.current.right && y + lh <= h &&
@@ -989,12 +992,24 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
           continue;
         }
         if (l.sign) {
-          // a sign stands on a short post planted in its place. Signs never hop to a taller post or hide to dodge each other: that made them jump
-          // about while the view moved. They keep one short post and may overlap; the bigger
-          // place's sign sits on top, and a selected one above all
+          // a sign stands on a short post planted in its place. Signs never hop to a taller post to
+          // dodge each other: that made them jump about while the view moved. The bigger place's
+          // sign sits on top, and a selected one above all
           const post = SIGN_POST;
           l.el.style.zIndex = String(l.pri >= 3000 ? 300 : l.city ? 10 + Math.round(l.pri) : 200);
           if (l.city && l.pri < 3000) {
+            // a module sign that a bigger place's sign would cover stays down. This is decided
+            // only once the view comes to rest (and on the first frame), never while it moves,
+            // so signs don't blink in and out as you turn or zoom
+            if (settle || l.covered === undefined) {
+              const x = sx - l.w / 2;
+              const y = sy - l.h - post;
+              l.covered = taken.some(([tx, ty, tw, th]) => x < tx + tw + 2 && tx < x + l.w + 2 && y < ty + th + 2 && ty < y + l.h + 2);
+            }
+            if (l.covered) {
+              l.el.style.display = "none";
+              continue;
+            }
             if (citiesShown >= cityBudget) {
               l.el.style.display = "none";
               continue;
