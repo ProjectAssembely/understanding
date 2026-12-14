@@ -120,13 +120,10 @@ export interface RunInfo {
 }
 /** Where a run happens: the browser sandbox (no setup) or a Podman/Docker container. */
 export type RunWhere = "browser" | "container";
-export interface RunFiles {
-  files: Record<string, string>;
-  skipped: number;
-  deps: string[];
-  recorder: string;
-  target: string[];
-}
+/** What a browser run needs: Python (Pyodide) or JavaScript (the Node worker). */
+export type RunFiles =
+  | { kind?: "python"; files: Record<string, string>; skipped: number; deps: string[]; recorder: string; target: string[] }
+  | { kind: "node"; files: Record<string, string>; skipped: number; esm: Record<string, boolean>; runtime: string; target: string[]; worker: string; registry: string };
 /** One call as it streams in: where it ran (`node`, named on the map) and who called it. */
 export interface LiveCall {
   c: number;

@@ -4,6 +4,7 @@ import { CATEGORY_NAME, flaggedPlaces } from "./findings";
 import { liveToken, NeedKey, runEvents, runFiles, runInfo, runInput, runStart, runStop, type LiveCall, type RunInfo, type RunWhere } from "./live";
 import SandboxWorker from "./sandbox.worker.ts?worker&inline";
 import type { FromWorker, StartRun } from "./sandbox.worker";
+import type { StartNode } from "./node/node.worker";
 
 /** A browser run is stopped after this long, like a container run. */
 const BROWSER_TIMEOUT_MS = 600_000;
@@ -100,11 +101,12 @@ export function useLiveRun(index: Index, map: CityMap) {
       setErr(String((e as Error).message ?? e));
     }
   };
-  /** Hand the program to a worker running Python in the browser; it reports to the helper,
-   *  so the run is followed exactly like a container run. */
+  /** Hand the program to a worker running Python or JavaScript in the browser; it reports to
+   *  the helper, so the run is followed exactly like a container run. The JavaScript worker is
+   *  its own file from the helper, which gives it a stricter policy of its own. */
   const startInBrowser = async () => {
     const got = await runFiles();
-    const w = new SandboxWorker();
+    const w = got.kind === "node" ? new Worker(got.worker) : new SandboxWorker();
     worker.current = w;
     const limit = window.setTimeout(() => {
       if (worker.current !== w) return;
@@ -122,6 +124,11 @@ export function useLiveRun(index: Index, map: CityMap) {
       }
     };
     if (got.skipped) setLines((l) => [...l, `# ${got.skipped} file${got.skipped === 1 ? " was" : "s were"} left out (binary or too large)`]);
+    if (got.kind === "node") {
+      const msg: StartNode = { type: "start-node", base: location.origin, token: liveToken() ?? "", registry: got.registry, files: got.files, esm: got.esm, runtime: got.runtime, target: got.target };
+      w.postMessage(msg);
+      return;
+    }
     const msg: StartRun = { type: "start", base: location.origin, token: liveToken() ?? "", pyodide: new URL(info?.pyodide ?? "", location.href).href, files: got.files, deps: got.deps, recorder: got.recorder, target: got.target };
     w.postMessage(msg);
   };
@@ -174,7 +181,7 @@ export function MonitorScreen({ run }: { run: LiveRunState }) {
             ))}
           </select>
           <input value={args} onChange={(e) => setArgs(e.target.value)} placeholder="arguments (optional)" aria-label="Arguments" disabled={run.running} spellCheck={false} />
-          <select value={where} onChange={(e) => setWhere(e.target.value as RunWhere)} aria-label="Where to run it" disabled={run.running} title="In the browser needs no setup: Python runs inside this page, cut off from the network and your files. Full power runs real Python in a Podman or Docker container, for code with native parts.">
+          <select value={where} onChange={(e) => setWhere(e.target.value as RunWhere)} aria-label="Where to run it" disabled={run.running} title="In the browser needs no setup: Python or JavaScript runs inside this page, cut off from the network and your files, with packages installed from PyPI or npm first. Full power runs real Python or Node.js in a Podman or Docker container, for code with native parts or that starts other programs.">
             <option value="browser">in the browser</option>
             <option value="container" disabled={!canContainer}>
               full power{canContainer ? "" : " (needs Podman/Docker)"}
