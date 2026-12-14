@@ -37,9 +37,16 @@ def entry_target(data: dict[str, Any], choice: str) -> list[str]:
             "send it requests while it runs"
         )
     node = ep["node"]
-    langs = {n["id"]: n.get("language") for n in data.get("nodes", [])}
-    if langs.get(node) not in (None, "python"):
-        raise ValueError("recording works for Python code only, for now")
+    by_id = {n["id"]: n for n in data.get("nodes", [])}
+    lang = by_id.get(node, {}).get("language")
+    if lang == "javascript":
+        # a JavaScript program starts from its file: the module, or the file a function is in
+        path = by_id[node].get("path")
+        if not path:
+            raise ValueError(f"no file for {node!r}")
+        return [NODE_FLAG, path]
+    if lang not in (None, "python"):
+        raise ValueError(f"recording works for Python and JavaScript code, not {lang}, for now")
     if ":" in node:
         return ["--call", node]
     return ["-m", node.removesuffix(".__main__")]
@@ -52,7 +59,15 @@ def describe_entries(data: dict[str, Any]) -> list[str]:
     ]
 
 
+NODE_FLAG = "--node"  # a target that starts with it runs under Node: ["--node", file, args...]
+
+
+def is_node(target: list[str]) -> bool:
+    return bool(target) and target[0] == NODE_FLAG
+
+
 SANDBOX_IMAGE = "python:3.12-slim"
+NODE_IMAGE = "node:22-slim"
 SANDBOX_TIMEOUT = 300  # seconds, when no --timeout is given
 
 
@@ -71,11 +86,36 @@ def sandbox_command(
     name: str,
     memory: str = "1g",
     live: bool = False,
+    inst: Path | None = None,
+    deps: Path | None = None,
 ) -> list[str]:
     """A throwaway container for one recording: no network, the repo mounted read-only, no
     privileges, a read-only root with a small /tmp, capped memory, CPU and processes. Only
-    the folder the trace is written to can be written from inside."""
+    the folder the trace is written to can be written from inside. A Node target also gets
+    the marked copies of its files (INST) and its installed packages (DEPS), both read-only."""
     pkg = Path(__file__).resolve().parent
+    node = is_node(target)
+    if node and image == SANDBOX_IMAGE:
+        image = NODE_IMAGE
+    mounts = ["-v", f"{repo}:/repo:ro", "-v", f"{pkg}:/opt/understanding-lib/understanding:ro"]
+    mounts += ["-v", f"{out_dir}:/out:rw"]
+    if node and inst is not None:
+        mounts += ["-v", f"{inst}:/inst:ro"]
+    if node and deps is not None:
+        mounts += ["-v", f"{deps}:/deps:ro"]
+    limit = str(timeout or SANDBOX_TIMEOUT)
+    if node:
+        run = ["node", "/opt/understanding-lib/understanding/js_recorder/record.cjs"]
+        run += ["--root", "/repo", "--out", "/out/trace.json", "--timeout", limit]
+        run += ["--inst", "/inst"] if inst is not None else []
+        run += ["--deps", "/deps"] if deps is not None else []
+        run += ["--live", "/out/live.jsonl"] if live else []
+        run += ["--", *target[1:]]
+    else:
+        run = ["python", "-m", "understanding.recorder", "--root", "/repo"]
+        run += ["--out", "/out/trace.json", "--timeout", limit]
+        run += ["--live", "/out/live.jsonl"] if live else []
+        run += ["--", *target]
     return [
         engine,
         "run",
@@ -108,28 +148,93 @@ def sandbox_command(
         "PYTHONUNBUFFERED=1",
         "-e",
         "PYTHONPATH=/opt/understanding-lib",
-        "-v",
-        f"{repo}:/repo:ro",
-        "-v",
-        f"{pkg}:/opt/understanding-lib/understanding:ro",
-        "-v",
-        f"{out_dir}:/out:rw",
+        *mounts,
         "-w",
         "/repo",
         image,
-        "python",
-        "-m",
-        "understanding.recorder",
-        "--root",
-        "/repo",
-        "--out",
-        "/out/trace.json",
-        "--timeout",
-        str(timeout or SANDBOX_TIMEOUT),
-        *(["--live", "/out/live.jsonl"] if live else []),
-        "--",
-        *target,
+        *run,
     ]
+
+
+_MANIFESTS = ("package.json", "package-lock.json", "npm-shrinkwrap.json")
+
+
+def node_deps_needed(repo: Path) -> bool:
+    """The repo lists packages it needs and has not installed them."""
+    pj = repo / "package.json"
+    if not pj.is_file() or (repo / "node_modules").is_dir():
+        return False
+    try:
+        data = json.loads(pj.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and bool(data.get("dependencies"))
+
+
+def install_node_deps(engine: str, repo: Path, dest: Path, timeout: float = 300) -> str:
+    """Install the packages the repo needs to run into DEST/node_modules, in a throwaway
+    container that sees only the package lists (never the repo's code). Install scripts are
+    turned off, so nothing from a package runs. Returns npm's last words when it fails."""
+    work = dest
+    work.mkdir(parents=True, exist_ok=True)
+    for name in _MANIFESTS:
+        if (repo / name).is_file():
+            shutil.copyfile(repo / name, work / name)
+    os.chmod(work, 0o777)  # noqa: S103 - the container runs as nobody
+    cmd = [
+        engine, "run", "--rm", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--user", "65534:65534", "-e", "HOME=/tmp", "--tmpfs", "/tmp:rw,size=512m",  # noqa: S108 - inside the container
+        "-v", f"{work}:/work:rw", "-w", "/work", NODE_IMAGE,
+        "npm", "install", "--ignore-scripts", "--omit=dev", "--no-audit", "--no-fund",
+        "--no-update-notifier", "--loglevel=error",
+    ]  # fmt: skip
+    try:
+        done = subprocess.run(  # noqa: S603 - only installs, with scripts off
+            cmd, capture_output=True, text=True, timeout=timeout, check=False
+        )
+    except subprocess.TimeoutExpired:
+        return "installing the packages took too long"
+    if done.returncode == 0:
+        return ""
+    said = [
+        ln.removeprefix("npm error").strip()
+        for ln in (done.stderr or done.stdout or "").splitlines()
+        if ln.strip() and "complete log" not in ln
+    ]
+    best = next((ln for ln in said if "failed" in ln or "404" in ln), said[0] if said else "")
+    return best[:300] or f"npm exited with {done.returncode}"
+
+
+def node_command(
+    repo: Path,
+    target: list[str],
+    out: Path,
+    inst: Path | None,
+    timeout: float = 0,
+    live: Path | None = None,
+    deps: Path | None = None,
+) -> list[str]:
+    """The command that records a Node target on this machine (trusted code only)."""
+    node = shutil.which("node")
+    if not node:
+        raise RuntimeError("running JavaScript needs Node.js installed (22.15 or newer)")
+    rec = Path(__file__).resolve().parent / "js_recorder" / "record.cjs"
+    cmd = [node, str(rec), "--root", str(repo.resolve()), "--out", str(out)]
+    cmd += ["--inst", str(inst)] if inst is not None else []
+    cmd += ["--timeout", str(timeout)] if timeout else []
+    cmd += ["--live", str(live)] if live is not None else []
+    cmd += ["--deps", str(deps)] if deps is not None else []
+    return [*cmd, "--", *target[1:]]
+
+
+def prepare_node(data: dict[str, Any], repo: Path, where: Path) -> Path:
+    """Write the marked copies of the repo's JavaScript files under WHERE/inst."""
+    from understanding.js_instrument import instrument_repo
+
+    inst = where / "inst"
+    inst.mkdir(parents=True, exist_ok=True)
+    instrument_repo(repo, data, inst)
+    return inst
 
 
 def run(
@@ -139,32 +244,48 @@ def run(
     python: str | None = None,
     sandbox: bool = False,
     image: str = SANDBOX_IMAGE,
+    data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run TARGET in REPO under the recorder and return the raw trace. With SANDBOX it runs in
-    a throwaway container (podman or docker) instead of on this machine."""
+    a throwaway container (podman or docker) instead of on this machine. A Node target needs
+    the analysis (DATA) to know which functions to mark."""
     with tempfile.TemporaryDirectory(prefix="understanding-rec-") as tmp:
         out = Path(tmp) / "trace.json"
+        node = is_node(target)
+        inst = prepare_node(data or {}, repo, Path(tmp)) if node else None
         if sandbox:
             engine = sandbox_engine()
             if not engine:
                 raise RuntimeError("--sandbox needs podman or docker installed")
+            deps = None
+            if node and node_deps_needed(repo):
+                deps = Path(tmp) / "deps"
+                failed = install_node_deps(engine, repo, deps)
+                if failed:
+                    print(f"could not install the packages it needs: {failed}", file=sys.stderr)
+                deps = deps / "node_modules"
             os.chmod(tmp, 0o777)  # the container runs as nobody  # noqa: S103
             name = f"understanding-rec-{os.getpid()}"
-            cmd = sandbox_command(engine, image, repo, Path(tmp), target, timeout, name)
+            cmd = sandbox_command(
+                engine, image, repo, Path(tmp), target, timeout, name, inst=inst, deps=deps
+            )
             limit = (timeout or SANDBOX_TIMEOUT) + 60
             try:
                 subprocess.run(cmd, check=False, timeout=limit)  # noqa: S603 - asked for
             except (subprocess.TimeoutExpired, KeyboardInterrupt):
                 subprocess.run([engine, "kill", name], check=False, capture_output=True)  # noqa: S603
         else:
-            here = str(Path(__file__).resolve().parent.parent)
             env = dict(os.environ)
-            env["PYTHONPATH"] = here + os.pathsep + env.get("PYTHONPATH", "")
-            cmd = [python or sys.executable, "-m", "understanding.recorder", "--root", str(repo)]
-            cmd += ["--out", str(out)]
-            if timeout:
-                cmd += ["--timeout", str(timeout)]
-            cmd += ["--", *target]
+            if node:
+                cmd = node_command(repo, target, out, inst, timeout)
+            else:
+                here = str(Path(__file__).resolve().parent.parent)
+                env["PYTHONPATH"] = here + os.pathsep + env.get("PYTHONPATH", "")
+                cmd = [python or sys.executable, "-m", "understanding.recorder"]
+                cmd += ["--root", str(repo), "--out", str(out)]
+                if timeout:
+                    cmd += ["--timeout", str(timeout)]
+                cmd += ["--", *target]
             try:
                 subprocess.run(cmd, cwd=repo, env=env, check=False)  # noqa: S603 - asked for
             except KeyboardInterrupt:

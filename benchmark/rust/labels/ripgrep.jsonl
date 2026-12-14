@@ -1,0 +1,20 @@
+{"path": "crates/core/flags/complete/fish.rs", "line": 43, "col": 16, "call": "completion.push_str", "expected": "builtin", "checked": true}
+{"path": "crates/core/flags/hiargs.rs", "line": 898, "col": 20, "call": "self.paths.paths.iter", "expected": "builtin", "checked": true}
+{"path": "crates/core/flags/lowargs.rs", "line": 685, "col": 11, "call": "self.is_stdin", "expected": "ripgrep.flags.lowargs:InputSource.is_stdin", "checked": true}
+{"path": "crates/core/flags/parse.rs", "line": 300, "col": 19, "call": "u8::try_from", "expected": "builtin", "checked": true}
+{"path": "crates/core/search.rs", "line": 372, "col": 8, "call": "Ok", "expected": "builtin", "checked": true}
+{"path": "crates/grep/examples/simplegrep.rs", "line": 68, "col": 4, "call": "Ok", "expected": "builtin", "checked": true}
+{"path": "crates/ignore/src/dir.rs", "line": 1363, "col": 14, "call": "td.path().join", "expected": "builtin", "checked": true}
+{"path": "crates/ignore/src/incremental.rs", "line": 1022, "col": 20, "call": "builder", "expected": "ignore.incremental:tests.builder", "checked": true}
+{"path": "crates/ignore/src/walk.rs", "line": 1270, "col": 43, "call": "Some", "expected": "builtin", "checked": true}
+{"path": "crates/ignore/src/walk.rs", "line": 2236, "col": 4, "call": "Ok", "expected": "builtin", "checked": true}
+{"path": "crates/printer/src/color.rs", "line": 221, "col": 38, "call": "spec.merge_into", "expected": "grep_printer.color:UserColorSpec.merge_into", "checked": true}
+{"path": "crates/printer/src/json.rs", "line": 1039, "col": 26, "call": "JSONBuilder::new().build", "expected": "grep_printer.json:JSONBuilder.build", "checked": true}
+{"path": "crates/printer/src/standard.rs", "line": 1928, "col": 8, "call": "SearcherBuilder::new()\n            .line_number(false)\n            .before_context(1)\n            .after_context(1)\n            .build()\n            .search_reader(\n                &matcher,\n         ", "expected": "builtin", "checked": true}
+{"path": "crates/printer/src/standard.rs", "line": 2078, "col": 22, "call": "RegexMatcher::new", "expected": "grep_regex.matcher:RegexMatcher.new", "checked": true}
+{"path": "crates/printer/src/standard.rs", "line": 2183, "col": 12, "call": "StandardBuilder::new().heading(false).build", "expected": "grep_printer.standard:StandardBuilder.build", "checked": true}
+{"path": "crates/printer/src/standard.rs", "line": 2709, "col": 22, "call": "RegexMatcher::new", "expected": "grep_regex.matcher:RegexMatcher.new", "checked": true}
+{"path": "crates/printer/src/standard.rs", "line": 3176, "col": 26, "call": "StandardBuilder::new()\n            .only_matching(true)\n            .max_columns", "expected": "grep_printer.standard:StandardBuilder.max_columns", "checked": true}
+{"path": "crates/regex/src/matcher.rs", "line": 482, "col": 8, "call": "Some", "expected": "builtin", "checked": true}
+{"path": "crates/searcher/examples/search-stdin.rs", "line": 11, "col": 22, "call": "example", "expected": "grep_searcher.examples.search_stdin:example", "checked": true}
+{"path": "crates/searcher/src/searcher/core.rs", "line": 133, "col": 24, "call": "Ok", "expected": "builtin", "checked": true}

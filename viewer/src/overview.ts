@@ -2,6 +2,7 @@
 // and where to start reading. Built from the analysis alone; no model.
 import type { CityMap } from "./city";
 import type { Index } from "./model";
+import { firstSentence } from "./sentence";
 
 export interface Part {
   id: string;
@@ -26,7 +27,6 @@ const ENTRY_ORDER: Record<string, number> = { script: 0, cli: 1, main: 2, http: 
 const ENTRY_WORD: Record<string, string> = { script: "an installed command", cli: "a command-line command", main: "runs as a script", http: "a web route" };
 export const isTesty = (p: string | null | undefined) => !!p && (/(^|\/)(tests?|__tests__|benchmarks?|examples?|docs?)\//.test(p) || /(^|\/)test_[^/]*$|\.test\.[jt]sx?$/.test(p));
 
-const firstSentence = (s?: string | null) => (s ? (s.match(/^.*?[.!?](\s|$)/)?.[0] ?? s).trim() : undefined);
 
 export function overview(index: Index, map: CityMap): Overview {
   const a = index.analysis;

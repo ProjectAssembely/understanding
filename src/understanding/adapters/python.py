@@ -115,6 +115,8 @@ class _Project:
         # function id -> (module, return annotation, enclosing class id)
         self.returns: dict[str, tuple[str, ast.expr, str | None]] = {}
         self.return_cache: dict[str, str | None] = {}
+        # undeclared methods whose every return is ``return self`` (``__enter__`` mostly)
+        self.returns_self: set[str] = set()
         self.properties: set[str] = set()  # methods read as attributes (@property)
         # every call site and what it resolved to; read by the accuracy benchmark
         self.call_log: list[tuple[str, int, int, str, str | None]] = []
@@ -638,6 +640,8 @@ class _Indexer(ast.NodeVisitor):
         cls = self.stack[-1][2] if self.stack else None
         if node.returns is not None:
             self.proj.returns[node_id] = (self.mod.name, node.returns, cls.id if cls else None)
+        elif cls is not None and _returns_only_self(node):
+            self.proj.returns_self.add(node_id)
         if cls is not None and any(_decorator_name(d) in _PROPERTIES for d in node.decorator_list):
             self.proj.properties.add(node_id)
         qual = node_id.split(":", 1)[1]
@@ -1638,6 +1642,8 @@ class _Scoped(ast.NodeVisitor):
             enter = self.proj.find_method(t, "__enter__", allow_external=False)
             enter = enter or self.proj.find_method(t, "__aenter__", allow_external=False)
             if enter:
+                if enter in self.proj.returns_self:
+                    return t  # ``return self``: the instance itself, of the type entered
                 return self.proj.return_type(enter)
         return None
 
@@ -1889,3 +1895,24 @@ def _has_main_guard(tree: ast.Module) -> bool:
 def _short(expr: str, limit: int = 120) -> str:
     """Shorten an expression: drop argument lists past the first call, cap the length."""
     return expr if len(expr) <= limit else expr[: limit - 1] + "…"
+
+
+def _returns_only_self(func: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Whether a method returns ``self`` on every return, and has at least one."""
+    if not func.args.args:
+        return False
+    me = func.args.args[0].arg
+    found = False
+    todo: list[ast.AST] = list(func.body)
+    while todo:
+        n = todo.pop()
+        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
+            continue  # returns inside a nested function are its own
+        if isinstance(n, ast.Return):
+            if not (isinstance(n.value, ast.Name) and n.value.id == me):
+                return False
+            found = True
+        if isinstance(n, ast.Yield | ast.YieldFrom):
+            return False
+        todo.extend(ast.iter_child_nodes(n))
+    return found
