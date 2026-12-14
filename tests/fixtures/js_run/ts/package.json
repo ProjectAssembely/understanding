@@ -1,0 +1,1 @@
+{"name": "stats", "type": "module", "bin": {"stats": "src/cli.ts"}}

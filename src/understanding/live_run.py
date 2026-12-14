@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -56,48 +57,88 @@ class LiveRun:
 
     # ---- starting ---------------------------------------------------------------------------
     def command(self) -> list[str]:
+        tmp = Path(self.tmp.name)
+        node = watch.is_node(self.target)
+        inst = watch.prepare_node(self.data, self.repo, tmp) if node else None
         if self.sandbox:
-            self.engine = watch.sandbox_engine()
+            self.engine = self.engine or watch.sandbox_engine()
             if not self.engine:
                 raise RunError("running needs a sandbox: install Podman or Docker, then try again")
+            deps = None
+            if node and watch.node_deps_needed(self.repo):
+                self._note("installing the packages it needs from npm (install scripts off)")
+                failed = watch.install_node_deps(self.engine, self.repo, tmp / "deps")
+                if failed:
+                    self._note(f"could not install every package: {failed}")
+                deps = tmp / "deps" / "node_modules"
             os.chmod(self.tmp.name, 0o777)  # the container runs as nobody  # noqa: S103
             return watch.sandbox_command(
                 self.engine,
                 self.image,
                 self.repo,
-                Path(self.tmp.name),
+                tmp,
                 self.target,
                 self.timeout,
                 self.cname,
                 live=True,
+                inst=inst,
+                deps=deps if deps is not None and deps.is_dir() else None,
             )
+        self._env = dict(os.environ, PYTHONUNBUFFERED="1")
+        if node:
+            try:
+                return watch.node_command(
+                    self.repo, self.target, tmp / "trace.json", inst, self.timeout, self.live
+                )
+            except RuntimeError as e:
+                raise RunError(str(e)) from e
         here = str(Path(watch.__file__).resolve().parent.parent)
         cmd = [sys.executable, "-m", "understanding.recorder", "--root", str(self.repo)]
-        cmd += ["--out", str(Path(self.tmp.name) / "trace.json"), "--live", str(self.live)]
+        cmd += ["--out", str(tmp / "trace.json"), "--live", str(self.live)]
         cmd += ["--timeout", str(self.timeout), "--", *self.target]
-        self._env = dict(os.environ, PYTHONUNBUFFERED="1")
         self._env["PYTHONPATH"] = here + os.pathsep + self._env.get("PYTHONPATH", "")
         return cmd
 
+    def _note(self, text: str) -> None:
+        with self.lock:
+            self.output.append(f"# {text}")
+
     def start(self) -> None:
-        cmd = self.command()
+        """Check it can run, then get it going in the background: a JavaScript program may
+        first need its files marked and its packages installed, which takes a while."""
+        if self.sandbox:
+            self.engine = watch.sandbox_engine()
+            if not self.engine:
+                raise RunError("running needs a sandbox: install Podman or Docker, then try again")
+        elif watch.is_node(self.target) and not shutil.which("node"):
+            raise RunError("running JavaScript needs Node.js installed (22.15 or newer)")
         self.live.touch()
         os.chmod(self.live, 0o666)  # noqa: S103 - written from inside the container
+        threading.Thread(target=self._launch, daemon=True).start()
+
+    def _launch(self) -> None:
         try:
-            self.proc = subprocess.Popen(  # noqa: S603 - the person asked to run it
-                cmd,
-                cwd=self.repo,
-                env=None if self.sandbox else self._env,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                bufsize=1,
-            )
-        except OSError as e:
-            raise RunError(f"cannot start the run: {e}") from e
+            cmd = self.command()
+            with self.lock:
+                if self.outcome is not None:  # stopped while it was getting ready
+                    return
+                self.proc = subprocess.Popen(  # noqa: S603 - the person asked to run it
+                    cmd,
+                    cwd=self.repo,
+                    env=None if self.sandbox else self._env,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
+                )
+        except (OSError, RunError) as e:
+            with self.lock:
+                self.output.append(f"! cannot start the run: {e}")
+                self.outcome = self.outcome or "could not start"
+            return
         threading.Thread(target=self._read_output, daemon=True).start()
         threading.Thread(target=self._follow, daemon=True).start()
 
@@ -150,6 +191,8 @@ class LiveRun:
 
     # ---- talking to it ----------------------------------------------------------------------
     def send(self, text: str) -> None:
+        if self.proc is None and self.outcome is None:
+            raise RunError("the program is still getting ready")
         if not self.proc or self.proc.poll() is not None or not self.proc.stdin:
             raise RunError("the program is not running")
         try:
@@ -159,6 +202,10 @@ class LiveRun:
             raise RunError("the program stopped reading its input") from e
 
     def stop(self) -> None:
+        with self.lock:
+            if self.proc is None:
+                self.outcome = self.outcome or "stopped"
+                return
         if self.proc and self.proc.poll() is None:
             if self.engine:
                 subprocess.run(  # noqa: S603

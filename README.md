@@ -92,7 +92,7 @@ understanding registry analysis.json --offline   # use only that copy
 
 ### Watch a call
 
-`understanding record` runs a Python program from the repo and records every call into the repo's own code: the order, who called whom, the arguments, what came back or what was raised, and how long each took. On the map, the places the run went through keep their colour, tinted indigo by how much of the time they took; **Run** in the panel plays it one call at a time, drawing each hop, and lists where the time went, the errors that passed through and anything still running when it stopped (where a program hangs).
+`understanding record` runs a Python or JavaScript/TypeScript program from the repo and records every call into the repo's own code: the order, who called whom, the arguments, what came back or what was raised, and how long each took. On the map, the places the run went through keep their colour, tinted indigo by how much of the time they took; **Run** in the panel plays it one call at a time, drawing each hop, and lists where the time went, the errors that passed through and anything still running when it stopped (where a program hangs).
 
 ```sh
 understanding record analysis.json --entry list                    # the entry points the analysis found
@@ -110,7 +110,9 @@ understanding record analysis.json --sandbox --entry 1
 understanding record analysis.json --sandbox --image my-app-deps:latest -- -m myapp
 ```
 
-A container is a strong fence, not a perfect one. For code you think is malicious, run the whole thing inside a disposable VM. Recording only works for Python so far. To record a web route, record the server and send it requests.
+A container is a strong fence, not a perfect one. For code you think is malicious, run the whole thing inside a disposable VM. To record a web route, record the server and send it requests.
+
+**JavaScript and TypeScript** run under Node (22.15 or newer; the sandbox uses `node:22-slim`). Node has nothing like Python's call monitor, so before a run each function on the map gets a few words added around its body that report when it starts, what it was given, what it returned or threw and when it ended, including across `await`, `yield` and `for await`, so calls made after a pause are still credited to the function that made them. Only text is added, never a line break, so line numbers and error messages stay right, and the words go into copies kept outside the repo: Node loads the copies in place of the originals through its module hooks, and the repo is never changed. CommonJS, ES modules and TypeScript (through Node's own type stripping) all work; small anonymous callbacks count as part of the function around them. In the sandbox, a repo that lists packages but has no `node_modules` gets them installed first by `npm install --ignore-scripts --omit=dev` in a separate throwaway container that sees only `package.json` and the lockfile, so no package code runs while installing; the run itself still has no network. Checked on 15 popular JS/TS repos (express, axios, commander, execa, zod, mocha, prettier and others) without running them: 2,950 of their 2,957 mapped functions get marked, and all 1,071 marked files still compile (`benchmark/js/marks.py`).
 
 ### The sky monitor: run it and watch it on the board
 
@@ -118,7 +120,7 @@ Far out in the sky beyond the board floats a big monitor that drifts gently and 
 
 By default the program runs **in your browser**, with nothing to install: Python compiled to WebAssembly ([Pyodide](https://pyodide.org) 0.29, Python 3.13) runs inside a background worker of the map's page. The browser is the sandbox: the program can't touch your files or other programs. Before it starts, the worker installs the packages the repository's manifests ask for at run time (pure-Python wheels from PyPI, plus Pyodide's own builds such as numpy, also when the code imports them without declaring them; installing a wheel runs none of its code), then removes every way the worker has to reach the network (`fetch`, `XMLHttpRequest`, sockets, `importScripts`, nested workers, storage) and the page's security policy blocks `eval`. Pyodide (about 10 MB) comes from its CDN the first time and is cached by the browser after that; `serve --pyodide FOLDER` serves a local copy instead, for offline use. Limits: packages with native code that Pyodide hasn't built won't install, there are no threads, subprocesses or sockets, and it runs slower than native Python.
 
-For those, pick **full power** on the monitor: the program runs in a throwaway Podman or Docker container with no network, the repository read-only, no privileges, and capped memory and time. `serve --trust-runs` runs those directly on your computer instead, only for code you trust. Python entry points only for now. Either way a run stops after 10 minutes.
+For those, pick **full power** on the monitor: the program runs in a throwaway Podman or Docker container with no network, the repository read-only, no privileges, and capped memory and time. `serve --trust-runs` runs those directly on your computer instead, only for code you trust. JavaScript and TypeScript entry points (a `bin` command, a `require.main === module` script) run this way too, as described under Watch a call. Either way a run stops after 10 minutes.
 
 ### A first look and a guided tour
 

@@ -157,12 +157,15 @@ def build_parser() -> argparse.ArgumentParser:
         "record",
         help="Watch a call: run the program and record every call into the repo's own code.",
         description=(
-            "Run a Python program from the repo and record each call into its own code: the "
-            "order, who called whom, arguments, results, errors and timings. The recording is "
-            "saved into the analysis and plays back on the map. THIS RUNS THE REPO'S CODE: only "
-            "record code you trust, or inside a disposable sandbox."
+            "Run a Python or JavaScript program from the repo and record each call into its "
+            "own code: the order, who called whom, arguments, results, errors and timings. The "
+            "recording is saved into the analysis and plays back on the map. THIS RUNS THE "
+            "REPO'S CODE: only record code you trust, or inside a disposable sandbox."
         ),
-        usage="understanding record [analysis] [options] -- (script.py | -m module) [args ...]",
+        usage=(
+            "understanding record [analysis] [options] "
+            "-- (script.py | -m module | --node file.js) [args ...]"
+        ),
     )
     rec.add_argument("analysis", nargs="?", default="analysis.json")
     rec.add_argument("--repo", default=".", help="the local clone to run in (default: here)")
@@ -622,6 +625,7 @@ def _record(args: argparse.Namespace, target: list[str]) -> int:
             python=args.python,
             sandbox=args.sandbox,
             image=args.image,
+            data=data,
         )
     except (ValueError, RuntimeError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
