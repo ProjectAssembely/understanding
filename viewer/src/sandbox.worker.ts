@@ -7,6 +7,7 @@
 // and asking it for what the reader typed.
 
 import { DRIVER, FIND_IMPORTS } from "./sandboxDriver";
+import { lockdown } from "./sandboxLock";
 
 export interface StartRun {
   type: "start";
@@ -39,49 +40,6 @@ const scope = self as unknown as DedicatedWorkerGlobalScope;
 const Xhr = XMLHttpRequest;
 const tell = scope.postMessage.bind(scope);
 const load = scope.importScripts.bind(scope);
-
-/** Everything a program could use to reach the network or other pages from here. */
-const NETWORK = [
-  "fetch",
-  "fetchLater",
-  "XMLHttpRequest",
-  "WebSocket",
-  "WebSocketStream",
-  "WebTransport",
-  "EventSource",
-  "importScripts",
-  "Worker",
-  "SharedWorker",
-  "BroadcastChannel",
-  "MessageChannel",
-  "indexedDB",
-  "caches",
-  "FontFace",
-  "fonts",
-  "postMessage",
-  "navigator",
-];
-
-/** Take each name off the worker's global scope and every prototype behind it, then pin it to
- *  undefined so nothing can put it back. */
-function lockdown() {
-  for (const name of NETWORK) {
-    let o: object | null = scope;
-    while (o) {
-      try {
-        delete (o as Record<string, unknown>)[name];
-      } catch {
-        /* not removable: pinned below */
-      }
-      o = Object.getPrototypeOf(o);
-    }
-    try {
-      Object.defineProperty(scope, name, { value: undefined, writable: false, configurable: false });
-    } catch {
-      /* already gone for good */
-    }
-  }
-}
 
 let run: StartRun | null = null;
 let pending: unknown[] = [];
@@ -170,7 +128,7 @@ async function start(msg: StartRun) {
   py.setStdout({ write });
   py.setStderr({ write });
   py.setStdin({ stdin: readLine });
-  lockdown();
+  lockdown(scope);
   tell({ type: "status", text: "running (in your browser: no network, no access to your files)" } satisfies FromWorker);
   const ns = py.runPython("dict()") as { set(k: string, v: unknown): void };
   ns.set("TARGET", py.toPy(msg.target));

@@ -150,3 +150,22 @@ def test_browser_run_input_wait_ends_when_stopped(tmp_path: Path) -> None:
     assert run.wait_input(5) == {"line": None, "eof": True}
     run.push([{"o": "late"}])  # nothing more is taken once it is over
     assert run.events()["output"] == []
+
+
+def test_javascript_runs_in_the_browser_with_marked_files(tmp_path: Path) -> None:
+    fixture = Path(__file__).parent / "fixtures" / "js_run"
+    data = analyze(snapshot_from_dir(fixture)).to_dict()
+    h = Helper(data, tmp_path / "a.json", repo_root=fixture)
+    choice = next(e["choice"] for e in h.run_info()["entries"] if e["node"] == "ts.src.cli")
+    started = h.start_run(choice, "3 4")  # JavaScript runs in the browser too now
+    assert started["browser"] and started["command"] == ["--node", "ts/src/cli.ts", "3", "4"]
+    got = h.run_files()
+    assert got["kind"] == "node" and got["worker"] == "/sandbox/node-worker.js"
+    assert got["registry"] == "https://registry.npmjs.org"
+    # the analysed files come marked for the recorder; the rest as they are
+    assert "__understanding_rec" in got["files"]["ts/src/cli.ts"]
+    assert "__understanding_rec" not in got["files"]["package.json"]
+    assert got["esm"]["esm/main.js"] is True and got["esm"]["lib/tally.js"] is False
+    assert "makeRecorder" in got["runtime"]
+    # the repo itself is untouched
+    assert "__understanding_rec" not in (fixture / "ts" / "src" / "cli.ts").read_text()
