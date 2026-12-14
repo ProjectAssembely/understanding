@@ -20,6 +20,20 @@ export interface Stop {
   text: string;
   /** Where the camera goes: a place on the map, or the whole board. */
   at: Selection | "home";
+  /** Before moving on, the reader may guess where the work goes next (see guessFor). */
+  guess?: Guess;
+}
+
+/** A "where does the work go next?" question, built from the call graph alone. Guessing first
+ *  and then seeing the answer makes people think about the code instead of only reading about it,
+ *  which is what makes it stick. */
+export interface Guess {
+  /** The place the work goes next: the next stop. */
+  answer: string;
+  /** Up to three places to pick from, the answer among them, in a fixed shuffled order. */
+  options: string[];
+  /** The place the work is at now. */
+  from: string;
 }
 
 /** How the story starts: a way in the code declares, a front door other programs call, or,
@@ -87,6 +101,46 @@ export function runPath(index: Index, start: string, max = MAX_STEPS + 1, onMap:
     here = next;
   }
   return path;
+}
+
+/** Same order every time for the same places, but the answer isn't always first. */
+const mix = (ids: string[]) => {
+  const h = (x: string) => [...x].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return [...ids].sort((a, b) => h(a) - h(b) || a.localeCompare(b));
+};
+
+/** The question to ask at `from` when the trail goes on to `answer`: the other choices are other
+ *  places `from` calls (the plausible wrong answers), then, if it calls too few, neighbours in
+ *  the same file. No question when there is nothing real to choose between. */
+export function guessFor(index: Index, from: string, answer: string, taken: Set<string>, onMap: (id: string) => boolean = () => true): Guess | undefined {
+  const fine = (id: string) => id !== answer && id !== from && !taken.has(id) && onMap(id) && own(index, id);
+  const others = callees(index, from)
+    .filter(fine)
+    .sort((a, b) => reach(index, b) - reach(index, a))
+    .slice(0, 2);
+  if (others.length < 2) {
+    const parent = index.byId.get(from)?.parent;
+    const near = index.analysis.nodes
+      .filter((n) => n.kind === "function" && n.parent === parent && !others.includes(n.id) && fine(n.id))
+      .map((n) => n.id)
+      .sort((a, b) => reach(index, b) - reach(index, a));
+    others.push(...near.slice(0, 2 - others.length));
+  }
+  if (!others.length) return undefined;
+  return { answer, from, options: mix([answer, ...others]) };
+}
+
+/** What the reader is told after guessing `picked` (or skipping, when picked is null). */
+export function guessReply(index: Index, g: Guess, picked: string | null): { right: boolean; text: string } {
+  const name = (id: string) => `\`${index.byId.get(id)?.name ?? id}\``;
+  const why = `Of everything ${name(g.from)} calls, ${name(g.answer)} leads on to the most code, so that's where the main work goes.`;
+  if (picked === g.answer) return { right: true, text: `Yes, it's ${name(g.answer)}. ${why}` };
+  if (picked === null) return { right: false, text: `It's ${name(g.answer)}. ${why}` };
+  const called = callees(index, g.from).includes(picked);
+  const aside = called
+    ? `${name(g.from)} does call ${name(picked)} too, but it's a side trip: less work happens there.`
+    : `${name(g.from)} doesn't call ${name(picked)} directly.`;
+  return { right: false, text: `Not quite: it's ${name(g.answer)}. ${aside} ${why}` };
 }
 
 // ---- where the story starts -------------------------------------------------------------------
@@ -279,7 +333,14 @@ export function buildTour(index: Index, map: CityMap): Stop[] {
     const w = what(start.id);
     if (w) paras.push(`What it does: ${w}`);
     if (path.length > 1) paras.push("Next, let's follow what it does with the work.");
-    stops.push({ role: "start", chapter: "Where it starts", title: name(start.id), text: paras.join("\n\n"), at: { kind: "node", id: start.id } });
+    stops.push({
+      role: "start",
+      chapter: "Where it starts",
+      title: name(start.id),
+      text: paras.join("\n\n"),
+      at: { kind: "node", id: start.id },
+      guess: path.length > 1 ? guessFor(index, start.id, path[1], new Set(path.slice(0, 1)), onMap) : undefined,
+    });
   }
 
   // 4. follow the work, one step at a time
@@ -313,7 +374,15 @@ export function buildTour(index: Index, map: CityMap): Stop[] {
           : "This is the end of the line: it does its part without handing the work on.",
       );
     }
-    stops.push({ role: "step", chapter: `Following the work · step ${i + 1} of ${steps.length}`, title: name(id), text: paras.join("\n\n"), at: { kind: "node", id } });
+    const next = steps[i + 1];
+    stops.push({
+      role: "step",
+      chapter: `Following the work · step ${i + 1} of ${steps.length}`,
+      title: name(id),
+      text: paras.join("\n\n"),
+      at: { kind: "node", id },
+      guess: next ? guessFor(index, id, next, new Set(path.slice(0, i + 2)), onMap) : undefined,
+    });
   });
 
   // 5. where it touches the outside world, if the trail didn't show it
