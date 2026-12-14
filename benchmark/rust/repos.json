@@ -1,0 +1,4 @@
+[
+  {"name": "ripgrep", "url": "https://github.com/BurntSushi/ripgrep", "commit": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f", "kind": "workspace of crates", "sample": "crates/"},
+  {"name": "fd", "url": "https://github.com/sharkdp/fd", "commit": "d5e53849ce96ee1dd8a9a8daa50942bc820d7811", "kind": "CLI, one crate", "sample": "src/"}
+]
