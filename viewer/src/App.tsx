@@ -10,6 +10,7 @@ import { MonitorScreen, useLiveRun } from "./Monitor";
 import { TourCard } from "./Tour";
 import { Radio } from "./front-end/Radio";
 import { Ambient } from "./front-end/ambient";
+import { FOCUS_KEY, focusOn, readFocusChoice, type FocusChoice } from "./focus";
 import { LEVELS, LevelContext, savedLevel, storeLevel, type Level } from "./level";
 import { buildTour, startPlace } from "./tour";
 import { answerLocally, isQuestion } from "./question";
@@ -119,6 +120,9 @@ export function App({ analysis }: { analysis: Analysis }) {
   // the guided tour: a stop index while it runs
   const [tourAt, setTourAt] = useState<number | null>(null);
   const [level, setLevelState] = useState<Level>(savedLevel);
+  // Focus: the sky's decoration and background sound put away, the Less view kept (focus.ts)
+  const [focusChoice, setFocusChoice] = useState<FocusChoice>(() => readFocusChoice(saved(FOCUS_KEY, "")));
+  const focus = focusOn(focusChoice, level);
   const setLevel = (l: Level) => {
     setLevelState(l);
     storeLevel(l);
@@ -239,9 +243,17 @@ export function App({ analysis }: { analysis: Analysis }) {
     ambient.current ??= new Ambient();
     const a = ambient.current;
     a.setVolume(volume);
-    if (soundOn && !musicPlaying) a.start(theme === "dark" ? "night" : "day");
+    if (soundOn && !focus && !musicPlaying) a.start(theme === "dark" ? "night" : "day");
     else a.stop();
-  }, [soundOn, musicPlaying, theme]);
+  }, [soundOn, focus, musicPlaying, theme]);
+  const chooseFocus = (on: boolean) => {
+    setFocusChoice(on ? "on" : "off");
+    save(FOCUS_KEY, on ? "on" : "off");
+    if (on) setLess(true);
+  };
+  useEffect(() => {
+    if (focus) setLess(true);
+  }, [focus]);
   useEffect(() => {
     ambient.current?.setVolume(volume);
     save("understanding.volume", String(volume));
@@ -362,6 +374,7 @@ export function App({ analysis }: { analysis: Analysis }) {
           theme={theme}
           shape={shape}
           less={less}
+          focus={focus}
           libraries={showExternal}
           showFindings={showFindings}
           showImpact={showImpact}
@@ -399,24 +412,26 @@ export function App({ analysis }: { analysis: Analysis }) {
             </button>
           )}
           <button
-            className={`nav-open sound-btn${soundOn ? " on" : ""}`}
+            className={`nav-open sound-btn${soundOn && !focus ? " on" : ""}`}
             onClick={() => {
               // start or stop inside the click itself: some browsers only allow sound from there
               ambient.current ??= new Ambient();
-              if (soundOn) ambient.current.stop();
+              const on = soundOn && !focus;
+              if (on) ambient.current.stop();
               else if (!musicPlaying) ambient.current.start(theme === "dark" ? "night" : "day");
-              setSoundOn(!soundOn);
+              if (focus) chooseFocus(false);
+              setSoundOn(!on);
             }}
-            aria-pressed={soundOn}
-            title={soundOn ? "Sound off" : musicPlaying ? "Quiet nature sounds by day, soft jazz at night, when your music stops" : "Quiet nature sounds by day, soft jazz at night"}
-            aria-label={soundOn ? "Sound off" : "Sound on"}
+            aria-pressed={soundOn && !focus}
+            title={soundOn && !focus ? "Sound off" : focus ? "Focus is on, so the sound is off. Click to turn sound on (and focus off)" : musicPlaying ? "Quiet nature sounds by day, soft jazz at night, when your music stops" : "Quiet nature sounds by day, soft jazz at night"}
+            aria-label={soundOn && !focus ? "Sound off" : "Sound on"}
           >
             <svg className="burger" viewBox="0 0 20 20" aria-hidden>
               <path className="speaker" d="M3 7.5h3l4-3.5v12l-4-3.5H3z" />
-              {soundOn ? <path d="M13 7.2a4 4 0 0 1 0 5.6M15.4 5a7.2 7.2 0 0 1 0 10" /> : <path d="M13.5 8l4 4M17.5 8l-4 4" />}
+              {soundOn && !focus ? <path d="M13 7.2a4 4 0 0 1 0 5.6M15.4 5a7.2 7.2 0 0 1 0 10" /> : <path d="M13.5 8l4 4M17.5 8l-4 4" />}
             </svg>
           </button>
-          <label className={`sound-slider${soundOn ? "" : " off"}`} title="Background sound volume">
+          <label className={`sound-slider${soundOn && !focus ? "" : " off"}`} title="Background sound volume">
             <input
               type="range"
               min={0}
@@ -424,7 +439,8 @@ export function App({ analysis }: { analysis: Analysis }) {
               value={Math.round(volume * 100)}
               onChange={(e) => {
                 setVolume(Number(e.target.value) / 100);
-                if (!soundOn) {
+                if (!soundOn || focus) {
+                  if (focus) chooseFocus(false);
                   ambient.current ??= new Ambient();
                   if (!musicPlaying) ambient.current.start(theme === "dark" ? "night" : "day");
                   setSoundOn(true);
@@ -508,6 +524,20 @@ export function App({ analysis }: { analysis: Analysis }) {
             {barShown.level && <select className="level" value={level} onChange={(e) => setLevel(e.target.value as Level)} aria-label="How much you know about code" title={LEVELS.find((l) => l.id === level)?.hint}>
               {LEVELS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
             </select>}
+            {barShown.focus && <div className="seg" role="group" aria-label="Focus">
+              <button
+                className={focus ? "on" : ""}
+                aria-pressed={focus}
+                onClick={() => chooseFocus(!focus)}
+                title={
+                  focus
+                    ? "Focus is on: the sky's decoration and the background sound are put away, so only the code catches your eye. Click to bring them back."
+                    : "Focus: put away the sky's decoration and the background sound while you learn the code."
+                }
+              >
+                Focus
+              </button>
+            </div>}
             {barShown.less && <div className="seg" role="group" aria-label="How much to show">
               <button
                 className="on"
