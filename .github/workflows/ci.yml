@@ -42,6 +42,6 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit -p .
       - run: npx vitest run
-      - run: npx vite build
+      - run: npx vite build && npx vite build -c vite.worker.config.ts
       - name: Built viewer is committed and up to date
         run: git diff --exit-code -- ../src/understanding/viewer_dist
