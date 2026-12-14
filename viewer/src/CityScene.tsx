@@ -18,6 +18,7 @@ import type { Index } from "./model";
 import type { GEdge } from "./types";
 import { THEMES, type Shape, type ThemeName } from "./theme";
 import { SWIPE, zoneOf } from "./swipe";
+import { isLive } from "./live";
 import { SUN_AT, skyMesh, skySun, skyTitle, skyVisitor, starField } from "./front-end/sky";
 
 export type Selection =
@@ -1516,7 +1517,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       monitor.rotation.x += (lean - monitor.rotation.x) * k;
       monitor.position.y += (monAt.y + bob - monitor.position.y) * k;
     };
-    if (!sphere) scene.add(monitor);
+    // only a live map (`understanding serve`) can run anything, so a saved file shows no screen
+    if (!sphere && isLive) scene.add(monitor);
     const drawScreen = (lines: string[], status: string) => {
       const g = screenCanvas.getContext("2d");
       if (!g) return;
