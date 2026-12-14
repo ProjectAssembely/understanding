@@ -18,11 +18,8 @@ import type { Index } from "./model";
 import type { GEdge } from "./types";
 import { THEMES, type Shape, type ThemeName } from "./theme";
 import { SWIPE, zoneOf } from "./swipe";
-<<<<<<< HEAD
 import { isLive } from "./live";
-=======
 import { SUN_AT, skyMesh, skySun, skyTitle, skyVisitor, starField } from "./front-end/sky";
->>>>>>> origin/main
 
 export type Selection =
   | { kind: "node"; id: string }
