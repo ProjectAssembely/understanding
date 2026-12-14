@@ -136,7 +136,7 @@ While you explore, press **Save** on any place to keep it as something to fix, a
 
 ### Accuracy of the map
 
-On a hand-labelled benchmark of 180 call sites across six real repos (requests, flask, click, httpx, starlette, httpie), the Python adapter named the right function every time it named one, and named 95.6% of the calls a reader could name. The JavaScript and TypeScript adapter, on 90 hand-labelled call sites in express, axios and ky, was also never wrong and named 91.3%. See [docs/ACCURACY.md](docs/ACCURACY.md). When the analyzer can't prove where a call goes, it leaves the call unnamed rather than guess.
+On a hand-labelled benchmark of 180 call sites across six real repos (requests, flask, click, httpx, starlette, httpie), the Python adapter named the right function every time it named one, and named 95.6% of the calls a reader could name. The JavaScript and TypeScript adapter, on 90 hand-labelled call sites in express, axios and ky, was also never wrong and named 91.3%. Go, Rust and Java, on 40 call sites each from two real repos per language (cobra and fzf, ripgrep and fd, gson and jsoup), were never wrong either and named 100%, 85% and 97.5%. See [docs/ACCURACY.md](docs/ACCURACY.md). When the analyzer can't prove where a call goes, it leaves the call unnamed rather than guess.
 
 ## Install and use
 
@@ -198,6 +198,7 @@ Done:
 - Effects, entry points, security rules and bug rules, shown on the map and measured against DataDog's dataset.
 - A false-alarm test on 300 popular Python repos, and the rules tuned on it.
 - JavaScript and TypeScript, through the same language-neutral adapter, with npm rules and a hand-labelled benchmark.
+- Go, Rust and Java maps: packages, crates and classes, imports and `use` paths, calls through declared types, effects and entry points, each with a hand-checked benchmark on real repos.
 - Change impact: a diff, git range or pull request lit up on the map with everything that depends on it.
 - Dependency checks: look-alike names, and PyPI, npm and OSV lookups with `--registry` (known vulnerabilities for pinned or locked versions, malware, missing and brand-new packages), with an offline OSV copy from `osv-sync`.
 - Watch a call: a recorded run played back on the map hop by hop (Python), optionally inside a locked-down container.

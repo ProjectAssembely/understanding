@@ -3,6 +3,59 @@
 Each entry records a hand audit of the Python adapter's output on a real repo. Results are
 from random samples, so they are estimates, not proofs.
 
+## 2026-12-13: Go, Rust and Java adapters
+
+Three new adapters read `.go`, `.rs` and `.java` with tree-sitter and write the same graph, so
+the map, the rules and the explanations work unchanged:
+
+- **Go**: one module per file, named by its path; a folder is one package, so names defined in
+  one file are found from the others. Imports of the repo's own packages are matched through
+  `go.mod`. Method calls are named from the receiver, parameters, named results, composite
+  literals, constructors' result types, type assertions, struct fields (embedded ones too) and
+  `range` over typed slices and maps. Calls through an interface stay unnamed. Files built for
+  one platform (`x_windows.go`, `x_unix.go`) call the definitions built for the same platform.
+- **Rust**: modules named after the crate (from `Cargo.toml`, including `[lib]`/`[[bin]]`
+  paths and `src/bin/`) and the module path. Paths are followed through `use` (lists, `as`,
+  re-exports), `crate::`, `self::`, `super::`, `Self::`, inline `mod` blocks and the other crates
+  of a workspace. Method calls are named from `self`, typed parameters and `let`s, `Type::new()`
+  and other constructors' return types (through `Result`/`Option`/`Box`), struct fields and
+  `for` loops over typed slices and `Vec`s. A method of a standard type (`push`, `iter`,
+  `unwrap`, ...) counts as built-in when no type in the repo has a method of that name.
+- **Java**: modules named by package and file, with the package prefix nearly every file
+  shares cut to its last part (`gson.internal.Excluder`). Calls are named from declared types:
+  fields, parameters, locals and `var` with `new`, `this`, `super`, static calls on imported or
+  same-package classes, static imports (single and `*`), nested classes, return types of the
+  repo's own methods and inherited methods through superclasses in the repo; a method inherited
+  from a library class (`Elements extends ArrayList`) is named on that class.
+
+Entry points: Go `func main` in `package main`, `net/http`/gin/echo routes, cobra commands and
+`flag.Parse`; Rust `fn main` of each binary, `#[derive(Parser)]` (clap) and route attributes
+and `.route()`; Java `public static void main`, Spring `@GetMapping`-style routes and picocli.
+Effects cover files, network, processes, environment and standard input for each language.
+
+Benchmark: `python benchmark/run.py --suite go|rust|java`, two repos per language pinned to
+commits, 20 call sites drawn at random from each repo's library code. The drafts carried the
+analyzer's answer and every one was then checked by hand against the code; 29 were corrected
+(most were calls the analyzer named correctly after the first round of fixes, or methods of
+standard types).
+
+| Language | Repo | Call sites | Named | Built-in | Unnamed | Labelled: right | wrong | missed |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Go | cobra | 548 | 422 | 60 | 66 | 19 (+1 unknown) | 0 | 0 |
+| Go | fzf | 9,164 | 4,730 | 1,927 | 2,507 | 16 (+4 unknown) | 0 | 0 |
+| Rust | ripgrep | 13,920 | 7,114 | 3,882 | 2,924 | 20 | 0 | 0 |
+| Rust | fd | 1,232 | 348 | 519 | 365 | 14 | 0 | 6 |
+| Java | gson | 2,787 | 2,567 | 0 | 220 | 19 | 0 | 1 |
+| Java | jsoup | 6,722 | 6,288 | 0 | 434 | 20 | 0 | 0 |
+
+Precision 100% in all three; recall 100% (Go), 85.0% (Rust), 97.5% (Java). The sample is small
+(40 sites per language), so read these as a first check, not a final number. Known limits:
+Rust methods of outside crates' types (`regex::Regex`, `ignore::WalkBuilder`) and standard
+types whose method names the repo reuses; Java methods on the result of a library call
+(`StringBuilder.append(..).append`); Go and Rust calls through interfaces and traits, which
+stay unnamed. Analysis is fast: fzf (90 files) maps in 0.5 s, ripgrep (105 files) in 0.6 s,
+jsoup (207 files) in 1.7 s.
+
 ## 2026-12-12 (later): third fresh held-out set, and the second set's gaps
 
 The second set's mistakes had been read, so a third held-out set was made before any change:
