@@ -6,6 +6,7 @@ import type { CityMap } from "./city";
 import type { Selection } from "./CityScene";
 import type { Index } from "./model";
 import { isTesty, overview } from "./overview";
+import { firstSentence } from "./sentence";
 
 /** What a stop does in the story (the chapter is the words shown for it). */
 export type Role = "intro" | "parts" | "start" | "step" | "outside" | "hub" | "recap";
@@ -127,7 +128,6 @@ export function startPlace(index: Index, map: CityMap): string | null {
 
 // ---- words ------------------------------------------------------------------------------------
 
-const firstSentence = (s: string) => (s.match(/^.*?[.!?](\s|$)/)?.[0] ?? s).trim();
 const clip = (s: string, n = 180) => (s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : s);
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const plural = (n: number, w: string) => `${n} ${n === 1 ? w : `${w}s`}`;
