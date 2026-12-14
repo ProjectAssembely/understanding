@@ -4,8 +4,8 @@ import type { CityMap } from "./city";
 import type { Index } from "./model";
 import { overview } from "./overview";
 import { startOf } from "./tour";
+import { firstSentence } from "./sentence";
 
-const firstSentence = (s: string) => (s.match(/^.*?[.!?](\s|$)/)?.[0] ?? s).trim();
 const clip = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : s);
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 

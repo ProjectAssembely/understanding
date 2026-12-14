@@ -511,3 +511,49 @@ def test_mixin_partner_left_unknown_when_partners_differ():
         )
     )
     assert got["self.step"] is None
+
+
+def test_with_on_a_class_whose_enter_returns_self():
+    got = calls(
+        (
+            "m.py",
+            """
+            class Session:
+                def __enter__(self):
+                    return self
+                def __exit__(self, *a):
+                    self.close()
+                def close(self): ...
+                def request(self): ...
+            class Pooled(Session):
+                def fetch(self): ...
+            def main():
+                with Session() as s:
+                    s.request()
+                with Pooled() as p:
+                    p.fetch()
+            """,
+        )
+    )
+    assert got["s.request"] == "m:Session.request"
+    assert got["p.fetch"] == "m:Pooled.fetch"
+
+
+def test_with_on_an_enter_that_may_return_something_else_stays_unnamed():
+    got = calls(
+        (
+            "m.py",
+            """
+            class Lock:
+                def __enter__(self):
+                    if self.ready:
+                        return self
+                    return None
+                def acquire(self): ...
+            def main():
+                with Lock() as k:
+                    k.acquire()
+            """,
+        )
+    )
+    assert got["k.acquire"] is None
