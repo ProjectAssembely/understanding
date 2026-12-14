@@ -46,6 +46,23 @@ def test_layers_run_bottom_up_and_skip_tests(data):
     assert not any(f.is_test(i) for i in layers[0])
 
 
+def test_test_code_in_go_rust_and_java():
+    def node(i, path):
+        name = i.rsplit(".", 1)[-1]
+        return {"id": i, "name": name, "kind": "module", "path": path, "parent": None}
+
+    nodes = [
+        node("command_test", "command_test.go"),
+        node("bench.walk", "crates/x/benches/walk.rs"),
+        node("jsoup.JsoupTest", "src/test/java/org/jsoup/JsoupTest.java"),
+        node("x.ParserIT", "src/it/x/ParserIT.java"),
+        node("command", "command.go"),
+        node("gson.Contest", "src/main/java/gson/Contest.java"),
+    ]
+    f = ex.Facts({"nodes": nodes, "edges": []})
+    assert [f.is_test(n["id"]) for n in nodes] == [True, True, True, True, False, False]
+
+
 def test_every_layer_gets_its_own_reading_order(data):
     fake = FakeProvider()
     counts = ex.explain(data, fake, workers=2)

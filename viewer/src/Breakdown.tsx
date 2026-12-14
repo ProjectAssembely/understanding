@@ -136,7 +136,7 @@ export function Breakdown({ index, node, onClose }: { index: Index; node: GNode;
   const text = node.path ? index.analysis.sources?.[node.path] : undefined;
   const start = node.line_start ?? 1;
   const src = useMemo(() => (text ? text.split("\n").slice(start - 1, node.line_end ?? start) : []), [text, start, node.line_end]);
-  const toks = useMemo(() => highlight(src), [src]);
+  const toks = useMemo(() => highlight(src, node.language), [src, node.language]);
   const flow = useMemo(() => (src.length ? readFlow(src, start) : null), [src, start]);
   const noteAt = useMemo(() => new Map((lines?.lines ?? []).map((l) => [l.line, l.text])), [lines]);
   // what the analyzer knows about the names this code calls

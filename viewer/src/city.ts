@@ -119,12 +119,16 @@ export interface CityOptions {
   keep?: ReadonlySet<string>;
 }
 
-/** Is this module or package test code: under a tests/ or spec/ folder, or named like a test file? */
+/**
+ * Is this module or package test code: under a tests/ or spec/ folder (Java's src/test/, Rust's
+ * tests/ and benches/), or named like a test file (test_x.py, x.test.ts, x_test.go, XTest.java)?
+ */
 export function isTestModule(n: Pick<GNode, "id" | "path">): boolean {
   const path = (n.path ?? "").replace(/\\/g, "/");
-  if (/(^|\/)(tests?|__tests__|specs?|testing)\//.test(path)) return true;
+  if (/(^|\/)(tests?|__tests__|specs?|testing|benches)\//.test(path)) return true;
   const file = path.split("/").pop() ?? "";
   if (/^test_.*\.py$|_tests?\.py$|^conftest\.py$|\.(test|spec)\.[cm]?[jt]sx?$/.test(file)) return true;
+  if (/_test\.go$|^[A-Z]\w*(Tests?|IT)\.java$/.test(file)) return true;
   const parts = n.id.split(".");
   return parts.some((p) => p === "tests" || p === "test" || p === "__tests__" || p === "testing") || /^test_/.test(parts[parts.length - 1]);
 }

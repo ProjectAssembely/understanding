@@ -607,7 +607,7 @@ function Code({ index, node }: { index: Index; node: GNode }) {
         Code <span className="tcount">{node.path}:{node.line_start}-{end}</span>
       </summary>
       <pre className="code">
-        {highlight(lines).map((toks, i) => (
+        {highlight(lines, node.language).map((toks, i) => (
           <div key={i}>
             <span className="ln">{node.line_start! + i}</span>
             {toks.map((t, j) => (t.k ? <span key={j} className={`tk-${t.k}`}>{t.t}</span> : t.t))}
