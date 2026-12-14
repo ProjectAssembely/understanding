@@ -7,13 +7,22 @@ from pathlib import Path
 
 from understanding.about import about
 from understanding.adapters.base import LanguageAdapter, SourceFile
+from understanding.adapters.go import GoAdapter
+from understanding.adapters.java import JavaAdapter
 from understanding.adapters.javascript import JavaScriptAdapter
 from understanding.adapters.python import PythonAdapter
+from understanding.adapters.rust import RustAdapter
 from understanding.ingest.limits import Limits, Snapshot, looks_binary
 from understanding.rules import detect
 from understanding.schema import Analysis, Node, NodeKind
 
-ADAPTERS: tuple[LanguageAdapter, ...] = (PythonAdapter(), JavaScriptAdapter())
+ADAPTERS: tuple[LanguageAdapter, ...] = (
+    PythonAdapter(),
+    JavaScriptAdapter(),
+    GoAdapter(),
+    RustAdapter(),
+    JavaAdapter(),
+)
 REPO_NODE = "repo"
 _SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".tox", "build", "dist"}
 

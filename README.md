@@ -1,6 +1,6 @@
 # Understanding
 
-Understanding reads a software project and draws it as a city you can walk through, so you can learn how it works before you read it line by line. Modules are cities, functions are buildings, and calls run on roads between them. Pick any place to see what it does, what it calls, what calls it and what it touches outside the program. Every claim points back to a file and line.
+Understanding reads a software project (Python, JavaScript, TypeScript, Go, Rust or Java) and draws it as a city you can walk through, so you can learn how it works before you read it line by line. Modules are cities, functions are buildings, and calls run on roads between them. Pick any place to see what it does, what it calls, what calls it and what it touches outside the program. Every claim points back to a file and line.
 
 ![psf/requests as a city on a glass board: each module is a city, each function a building](docs/img/light-overview.jpg)
 
@@ -22,14 +22,14 @@ Nothing from the analyzed repo is installed or run unless you ask for a run.
 - **Security findings and likely bugs**, each with its rule, severity and exact line.
 - **Change impact.** Point it at a diff, a git range or a pull request and the map lights what the change reaches.
 - **Dependencies.** Look-alike package names offline; with `--registry`, known vulnerabilities, malware and brand-new packages from PyPI, npm and OSV.
-- **Watch it run.** Record a Python run and play it back on the map hop by hop, or run it from the map's sky monitor, in your browser's sandbox or a locked-down container.
+- **Watch it run.** Record a Python or JavaScript/TypeScript run and play it back on the map hop by hop, or run it from the map's sky monitor, in your browser's sandbox or a locked-down container.
 - **Saved for later.** Keep places to fix, ideas and questions, and copy them as one ordered work list for an agent.
 
 The [full guide](docs/GUIDE.md) covers each of these in detail, with screenshots and commands.
 
 ## How far to trust it
 
-- **Calls.** On three fresh sets of Python code held out until the end (eight repos, each read once), the analyzer named the right function 118 of 122 times (96.7%) and named 86% of the calls a reader could name. On the benchmark it was tuned on, it scores 100% and 95.6%. When it can't prove where a call goes, it leaves the call unnamed rather than guess. JavaScript and TypeScript score 100% and 91.3% on their tuning benchmark and have no held-out set yet. See [docs/ACCURACY.md](docs/ACCURACY.md).
+- **Calls.** On three fresh sets of Python code held out until the end (eight repos, each read once), the analyzer named the right function 118 of 122 times (96.7%) and named 86% of the calls a reader could name. On the benchmark it was tuned on, it scores 100% and 95.6%. When it can't prove where a call goes, it leaves the call unnamed rather than guess. JavaScript and TypeScript score 100% and 91.3% on their tuning benchmark, and Go, Rust and Java 100% precision with 85% to 100% recall on 40 call sites each; none of these has a held-out set yet. See [docs/ACCURACY.md](docs/ACCURACY.md).
 - **Malware.** On held-out sets from [DataDog's malicious-package dataset](https://github.com/DataDog/malicious-software-packages-dataset), it flagged 92 of 100 malicious PyPI packages (GuardDog: 82) and 0 of 15 good repos (GuardDog: 8); on a later fresh set, 55 of 60 and 5 of 60 popular repos. npm: 62 of 100, most misses being registry spam with no harmful code. See [docs/SECURITY_EVAL.md](docs/SECURITY_EVAL.md).
 - **Limits.** No static tool can be right about every call or catch every piece of malware; [docs/LIMITS.md](docs/LIMITS.md) explains why and lists the measured gaps. Findings are reasons to read the code, not verdicts. Repos are capped at 200 text files for now.
 
@@ -61,13 +61,13 @@ Requests are capped per run and per day, answers are cached, and secrets in the 
 
 ## Roadmap
 
-Done: the Python and JS/TS adapters with accuracy benchmarks; the city map; explanations at three reader levels; the breakdown view; security and bug rules measured against DataDog's dataset; change impact; dependency and vulnerability checks; recorded and live runs; the first look, guided tour, neighbour mini-map, word meanings and saved tray.
+Done: the Python, JS/TS, Go, Rust and Java adapters with accuracy benchmarks; the city map; explanations at three reader levels; the breakdown view; security and bug rules measured against DataDog's dataset; change impact; dependency and vulnerability checks; recorded and live runs; the first look, guided tour, neighbour mini-map, word meanings and saved tray.
 
 Next:
 
 1. **Test the map on people.** Time a few readers on concrete questions ("where does requests send the request?") with and without the map, and fix what slows them down.
 2. **Bigger repos.** Lift the 200-file cap without losing accuracy or speed.
-3. **A held-out JS/TS benchmark**, measured the same way as Python's.
+3. **Held-out benchmarks for the other languages**, measured the same way as Python's.
 
 Ideas for later: traces of a whole use case from input to output, other map styles, and branches shown as construction sites. The full plan is in [docs/PLAN.md](docs/PLAN.md).
 
