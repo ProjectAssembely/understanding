@@ -244,6 +244,7 @@ class Helper:
         import shlex
 
         from understanding.watch import entry_target
+        from understanding.watch import is_node as watch_is_node
 
         if self.data is None:
             raise ex.ExplainError("open a repository first")
@@ -258,6 +259,10 @@ class Helper:
         except ValueError as e:
             raise ex.ExplainError(str(e)) from e
         self.stop_run()
+        if where == "browser" and watch_is_node(target):
+            raise ex.ExplainError(
+                "JavaScript can't run in the browser yet: choose full power (Podman or Docker)"
+            )
         if where == "browser":
             self.run = BrowserRun(self.data, target)
             return {"started": True, "command": target, "sandbox": True, "browser": True}

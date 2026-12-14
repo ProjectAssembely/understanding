@@ -1,0 +1,1 @@
+{"name": "greeter", "type": "module", "bin": {"greet": "main.js"}}

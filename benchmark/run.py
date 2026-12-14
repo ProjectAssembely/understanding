@@ -1,7 +1,8 @@
 """Accuracy benchmark for the language adapters' call resolution.
 
 ``python benchmark/run.py`` scores the Python adapter on ``repos.json`` and ``labels/``;
-``--suite js`` scores the JavaScript/TypeScript adapter on ``js/repos.json`` and ``js/labels/``.
+``--suite js`` scores the JavaScript/TypeScript adapter on ``js/repos.json`` and ``js/labels/``;
+``--suite go``, ``rust`` and ``java`` score those adapters the same way.
 
 Each repo in ``repos.json`` is pinned to a commit. ``labels/<name>.jsonl`` holds hand-checked
 call sites, drawn at random from the repo's own package code: where the call is and what it
@@ -21,6 +22,7 @@ The analyzer only reads the cloned files; nothing from them is imported or run.
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import random
 import subprocess
@@ -30,9 +32,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent / "src"))
 
+from understanding.adapters.go import GoAdapter  # noqa: E402
+from understanding.adapters.java import JavaAdapter  # noqa: E402
 from understanding.adapters.javascript import JavaScriptAdapter  # noqa: E402
 from understanding.adapters.javascript import _Project as _JsProject  # noqa: E402
 from understanding.adapters.python import _Project  # noqa: E402
+from understanding.adapters.rust import RustAdapter  # noqa: E402
 from understanding.analyze import snapshot_from_dir  # noqa: E402
 from understanding.ingest.limits import Limits  # noqa: E402
 
@@ -56,6 +61,7 @@ def checkout(repo: dict, cache: Path) -> Path:
 
 
 SUITE = ROOT  # the folder holding repos.json and labels/; js/ for --suite js
+OTHER = {"go": GoAdapter, "rust": RustAdapter, "java": JavaAdapter}
 
 
 def run_project(root: Path):
@@ -63,6 +69,13 @@ def run_project(root: Path):
     if SUITE.name == "js":  # "fresh" and the default suite are Python
         js = JavaScriptAdapter()
         proj = _JsProject([f for f in snap.files if js.handles(f.path)])
+    elif SUITE.name in OTHER:
+        mod = importlib.import_module(f"understanding.adapters.{SUITE.name}")
+        adapter = OTHER[SUITE.name]()
+        proj = mod._Project([f for f in snap.files if adapter.handles(f.path)])
+        proj.run()
+        proj.call_log = proj.g.call_log
+        return proj
     else:
         proj = _Project([f for f in snap.files if f.path.endswith(".py")])
     proj.run()
@@ -131,8 +144,12 @@ def draft(repo: dict, proj: _Project, n: int, blind: bool = False) -> None:
     path = SUITE / "labels" / f"{repo['name']}.jsonl"
     if path.exists():
         return
-    in_pkg = sorted(s for s in proj.call_log if s[0].startswith(repo["sample"]))
-    pick = sorted(random.Random(repo["commit"]).sample(in_pkg, min(n, len(in_pkg))))
+    in_pkg = sorted(
+        (s for s in proj.call_log if s[0].startswith(repo["sample"])), key=lambda s: s[:4]
+    )
+    pick = sorted(
+        random.Random(repo["commit"]).sample(in_pkg, min(n, len(in_pkg))), key=lambda s: s[:4]
+    )
     path.parent.mkdir(exist_ok=True)
     with path.open("w") as f:
         for p, ln, col, expr, t in pick:
@@ -148,7 +165,9 @@ def main() -> None:
     ap.add_argument("--only", default="")
     ap.add_argument("--json", action="store_true")
     ap.add_argument(
-        "--suite", choices=("python", "js", "fresh", "fresh2", "fresh3"), default="python"
+        "--suite",
+        choices=("python", "js", "go", "rust", "java", "fresh", "fresh2", "fresh3"),
+        default="python",
     )
     ap.add_argument("--blind", action="store_true", help="draft without the analyzer's answers")
     ap.add_argument(

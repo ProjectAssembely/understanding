@@ -233,6 +233,7 @@ class Facts:
             or "tests" in parts
             or "test" in parts
             or path.rsplit("/", 1)[-1].startswith("test_")
+            or path.endswith("_test.go")
         )
 
     def source(self, nid: str) -> str:
