@@ -214,6 +214,16 @@ describe("Less view: tests off the map", () => {
     expect(isTestModule({ id: "pkg.contest", path: "pkg/contest.py" })).toBe(false);
     expect(isTestModule({ id: "pkg.latest", path: "pkg/latest.py" })).toBe(false);
   });
+  it("knows Go, Rust and Java test code", () => {
+    expect(isTestModule({ id: "command_test", path: "command_test.go" })).toBe(true);
+    expect(isTestModule({ id: "fd_find.tests.tests", path: "tests/tests.rs" })).toBe(true);
+    expect(isTestModule({ id: "bench.walk", path: "crates/x/benches/walk.rs" })).toBe(true);
+    expect(isTestModule({ id: "jsoup.JsoupTest", path: "src/test/java/org/jsoup/JsoupTest.java" })).toBe(true);
+    expect(isTestModule({ id: "x.ParserIT", path: "src/it/x/ParserIT.java" })).toBe(true);
+    expect(isTestModule({ id: "command", path: "command.go" })).toBe(false);
+    expect(isTestModule({ id: "gson.Contest", path: "src/main/java/gson/Contest.java" })).toBe(false);
+    expect(isTestModule({ id: "grep.latest", path: "src/latest.rs" })).toBe(false);
+  });
 
   it("hides the test modules and remembers which", () => {
     const index = buildIndex(synthetic(5, 40));

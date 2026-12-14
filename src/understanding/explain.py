@@ -233,7 +233,9 @@ class Facts:
             or "tests" in parts
             or "test" in parts
             or path.rsplit("/", 1)[-1].startswith("test_")
+            or "benches" in parts
             or path.endswith("_test.go")
+            or re.search(r"(^|/)[A-Z]\w*(Tests?|IT)\.java$", path) is not None
         )
 
     def source(self, nid: str) -> str:
