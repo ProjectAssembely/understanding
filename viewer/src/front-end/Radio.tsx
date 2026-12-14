@@ -1,7 +1,7 @@
 // The radio: Spotify's own player for the reader's chosen playlist, in a small frosted card at
 // the foot of the map. Turning the radio off (the top bar's Radio button) stops the music.
 import { useEffect, useState } from "react";
-import { isLive } from "./live";
+import { isLive } from "../live";
 import { embedUrl, loadStation, parseStation, playingFrom, storeStation, type Station } from "./station";
 
 interface Props {

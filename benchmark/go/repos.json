@@ -1,0 +1,4 @@
+[
+  {"name": "cobra", "url": "https://github.com/spf13/cobra", "commit": "27be41434d8149d6d08273b751ec070ad9bf6479", "kind": "CLI library, one package", "sample": "command.go"},
+  {"name": "fzf", "url": "https://github.com/junegunn/fzf", "commit": "6307f4dd36e7dcc942df3e51749c198259a2c9c7", "kind": "terminal app, several packages", "sample": "src/"}
+]

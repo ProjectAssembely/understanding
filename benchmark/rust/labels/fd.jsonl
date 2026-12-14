@@ -1,0 +1,20 @@
+{"path": "src/dir_entry.rs", "line": 95, "col": 61, "call": "path.symlink_metadata", "expected": "builtin", "checked": true}
+{"path": "src/dir_entry.rs", "line": 115, "col": 4, "call": "path.as_os_str().as_encoded_bytes", "expected": "builtin", "checked": true}
+{"path": "src/dir_entry.rs", "line": 130, "col": 8, "call": "Some", "expected": "builtin", "checked": true}
+{"path": "src/filetypes.rs", "line": 70, "col": 23, "call": "entry_type.is_symlink", "expected": "builtin", "checked": true}
+{"path": "src/filter/size.rs", "line": 40, "col": 23, "call": "pattern.captures", "expected": "ext:regex.Regex.captures", "checked": true}
+{"path": "src/filter/time.rs", "line": 30, "col": 10, "call": "s.parse::<Span>", "expected": "builtin", "checked": true}
+{"path": "src/filter/time.rs", "line": 69, "col": 16, "call": "Err", "expected": "builtin", "checked": true}
+{"path": "src/fmt/mod.rs", "line": 64, "col": 27, "call": "PLACEHOLDERS.get_or_init", "expected": "builtin", "checked": true}
+{"path": "src/fmt/mod.rs", "line": 155, "col": 29, "call": "Path::new(path).components().peekable", "expected": "builtin", "checked": true}
+{"path": "src/fmt/mod.rs", "line": 172, "col": 24, "call": "out.push", "expected": "builtin", "checked": true}
+{"path": "src/hyperlink.rs", "line": 9, "col": 18, "call": "absolute_path", "expected": "fd_find.filesystem:absolute_path", "checked": true}
+{"path": "src/main.rs", "line": 365, "col": 4, "call": "opts.exec\n        .command\n        .take()\n        .map(Ok)\n        .or_else", "expected": "builtin", "checked": true}
+{"path": "src/main.rs", "line": 375, "col": 27, "call": "CommandSet::new_batch([cmd]).unwrap", "expected": "builtin", "checked": true}
+{"path": "src/output.rs", "line": 145, "col": 20, "call": "ls_colors\n            .style_for_indicator", "expected": "ext:lscolors.LsColors.style_for_indicator", "checked": true}
+{"path": "src/output.rs", "line": 174, "col": 4, "call": "print_trailing_slash", "expected": "fd_find.output:print_trailing_slash", "checked": true}
+{"path": "src/regex_helper.rs", "line": 40, "col": 48, "call": "range.end.c.is_uppercase", "expected": "builtin", "checked": true}
+{"path": "src/sanitize.rs", "line": 30, "col": 13, "call": "raw.chars", "expected": "builtin", "checked": true}
+{"path": "src/walk.rs", "line": 197, "col": 14, "call": "self.recv", "expected": "fd_find.walk:ReceiverBuffer.recv", "checked": true}
+{"path": "src/walk.rs", "line": 397, "col": 12, "call": "builder.add", "expected": "ext:ignore.WalkBuilder.add", "checked": true}
+{"path": "src/walk.rs", "line": 698, "col": 30, "call": "Cow::Borrowed", "expected": "ext:std.borrow.Cow.Borrowed", "checked": true}

@@ -1,0 +1,4 @@
+[
+  {"name": "gson", "url": "https://github.com/google/gson", "commit": "b222bd63834fe33649c621ecf25b8b1d1f9b0640", "kind": "library, Maven modules", "sample": "gson/src/main/"},
+  {"name": "jsoup", "url": "https://github.com/jhy/jsoup", "commit": "d90d57521d931db7bf7ee464a4c0a1a9293db088", "kind": "library", "sample": "src/main/"}
+]

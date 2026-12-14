@@ -1,0 +1,20 @@
+{"path": "src/main/java/org/jsoup/examples/ListLinks.java", "line": 56, "col": 19, "call": "s.substring", "expected": "ext:java.lang.String.substring", "checked": true}
+{"path": "src/main/java/org/jsoup/helper/DataUtil.java", "line": 193, "col": 32, "call": "ControllableInputStream.wrap", "expected": "jsoup.internal.ControllableInputStream:ControllableInputStream.wrap", "checked": true}
+{"path": "src/main/java/org/jsoup/helper/HttpConnection.java", "line": 1150, "col": 66, "call": "byteData.limit", "expected": "ext:java.nio.ByteBuffer.limit", "checked": true}
+{"path": "src/main/java/org/jsoup/internal/QuietAppendable.java", "line": 35, "col": 22, "call": "new SerializationException", "expected": "jsoup.SerializationException:SerializationException.constructor", "checked": true}
+{"path": "src/main/java/org/jsoup/internal/StringUtil.java", "line": 368, "col": 48, "call": "Pattern.compile", "expected": "ext:java.util.regex.Pattern.compile", "checked": true}
+{"path": "src/main/java/org/jsoup/nodes/Attributes.java", "line": 92, "col": 8, "call": "Validate.notNull", "expected": "jsoup.helper.Validate:Validate.notNull", "checked": true}
+{"path": "src/main/java/org/jsoup/nodes/Document.java", "line": 174, "col": 15, "call": "select", "expected": "jsoup.nodes.Element:Element.select", "checked": true}
+{"path": "src/main/java/org/jsoup/nodes/Element.java", "line": 721, "col": 12, "call": "parent", "expected": "jsoup.nodes.Element:Element.parent", "checked": true}
+{"path": "src/main/java/org/jsoup/nodes/Element.java", "line": 1102, "col": 20, "call": "els.size", "expected": "ext:java.util.ArrayList.size", "checked": true}
+{"path": "src/main/java/org/jsoup/nodes/Element.java", "line": 2107, "col": 8, "call": "clone.userData", "expected": "jsoup.nodes.Attributes:Attributes.userData", "checked": true}
+{"path": "src/main/java/org/jsoup/nodes/Node.java", "line": 1051, "col": 16, "call": "childNodes.set", "expected": "ext:java.util.List.set", "checked": true}
+{"path": "src/main/java/org/jsoup/parser/HtmlTreeBuilder.java", "line": 97, "col": 12, "call": "contextElement.attributes().addAll", "expected": "jsoup.nodes.Attributes:Attributes.addAll", "checked": true}
+{"path": "src/main/java/org/jsoup/parser/HtmlTreeBuilder.java", "line": 220, "col": 35, "call": "tagFor(start).textState", "expected": "jsoup.parser.Tag:Tag.textState", "checked": true}
+{"path": "src/main/java/org/jsoup/parser/HtmlTreeBuilder.java", "line": 227, "col": 16, "call": "tokeniser.transition", "expected": "jsoup.parser.Tokeniser:Tokeniser.transition", "checked": true}
+{"path": "src/main/java/org/jsoup/parser/HtmlTreeBuilder.java", "line": 1102, "col": 38, "call": "currentElement", "expected": "jsoup.parser.TreeBuilder:TreeBuilder.currentElement", "checked": true}
+{"path": "src/main/java/org/jsoup/safety/Safelist.java", "line": 466, "col": 12, "call": "Validate.notEmpty", "expected": "jsoup.helper.Validate:Validate.notEmpty", "checked": true}
+{"path": "src/main/java/org/jsoup/safety/Safelist.java", "line": 595, "col": 36, "call": "allowedAttrs.contains", "expected": "ext:java.util.Set.contains", "checked": true}
+{"path": "src/main/java/org/jsoup/select/LegacyQueryParser.java", "line": 72, "col": 8, "call": "cq.consumeWhitespace", "expected": "jsoup.parser.TokenQueue:TokenQueue.consumeWhitespace", "checked": true}
+{"path": "src/main/java/org/jsoup/select/StructuralEvaluator.java", "line": 119, "col": 19, "call": "evaluator.matches", "expected": "jsoup.select.Evaluator:Evaluator.matches", "checked": true}
+{"path": "src/main/java11/org/jsoup/helper/HttpClientExecutor.java", "line": 92, "col": 15, "call": "builder.build", "expected": "ext:java.net.http.HttpClient.Builder.build", "checked": true}
