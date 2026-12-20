@@ -39,6 +39,9 @@ interface Props {
   /** Less view: signs ranked by how much the rest of the repo uses them (fewer at once), and a
    *  selection fades everything it doesn't touch and drops the unrelated signs. */
   less: boolean;
+  /** Focus: the sky's decoration (the cloud word, the sun's visits, the rare visitor, the
+   *  drifting fog) is put away, so nothing moves or catches the eye but the code. */
+  focus?: boolean;
   /** Outside libraries are on the map (the globe always shows them, greyed until this is on). */
   libraries: boolean;
   /** Icons over the places with security findings (red) and likely bugs (orange). */
@@ -290,7 +293,7 @@ interface Lab {
   covered?: boolean;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin, marked = [], visited = [], atMonitor = false, onLook, screen = undefined, live = null }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, focus = false, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin, marked = [], visited = [], atMonitor = false, onLook, screen = undefined, live = null }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
@@ -318,6 +321,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   visitedRef.current = visited; // read on the next selection, which always comes with a new visit
   const lessRef = useRef(less);
   lessRef.current = less;
+  const focusRef = useRef(focus);
+  focusRef.current = focus;
   const impactRef = useRef(showImpact);
   impactRef.current = showImpact;
   const onPeekRef = useRef(onPeek);
@@ -1898,7 +1903,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       for (const m of flowMats) m.dashOffset -= dt * 1.2;
       // the fog drifts, very slowly (still for readers who ask for less motion); the stars stay
       // at infinity
-      if (!calm) sky.time.value += dt * 0.1;
+      if (!calm && !focusRef.current) sky.time.value += dt * 0.1;
       sky.aspect.value = camera.aspect;
       if (stars) stars.position.copy(camera.position);
       {
@@ -1947,6 +1952,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         // (over the flat board it is a see-through cloud high in the loop, so it may drift over anything)
         const clear = sphere ? THREE.MathUtils.smoothstep(low, floor, floor + 0.12) : 1;
         (skyWord.material as THREE.MeshBasicMaterial).opacity = (skyWord.userData.full as number) * k * clear;
+        skyWord.visible = !focusRef.current;
 
         if (daySun) {
           // the sun only visits now and then: it fades into the very top right of the view,
@@ -1961,7 +1967,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
             }
           }
           sunFade = THREE.MathUtils.clamp(sunFade + (sunShow > 0 ? dt : -dt) / 6, 0, 1);
-          daySun.visible = sunFade > 0;
+          daySun.visible = sunFade > 0 && !focusRef.current;
           if (daySun.visible) {
             if (sphere) {
               // on the globe: pinned to a spot near the top right corner, far behind everything
@@ -2005,13 +2011,15 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         if (!calm) {
           if (!visit) {
             visitIn -= dt;
-            if (visitIn <= 0) {
+            if (visitIn <= 0 && focusRef.current) visitIn = nextVisit();
+            else if (visitIn <= 0) {
               const dir = Math.random() < 0.5 ? 1 : -1;
               visit = { t: 0, dur: 30 + Math.random() * 10, from: yaw - dir * 0.45, dir, el: THREE.MathUtils.degToRad(3 + Math.random() * 5) };
               visitor.visible = true;
             }
           } else {
             visit.t += dt;
+            if (focusRef.current) visit.t = Math.max(visit.t, visit.dur);
             const u = visit.t / visit.dur;
             if (u >= 1) {
               visit = null;
