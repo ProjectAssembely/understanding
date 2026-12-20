@@ -8,7 +8,59 @@ import { LevelContext } from "./level";
 import { isLive, NeedKey, OverBudget, type Turn } from "./live";
 import type { Index } from "./model";
 import { Rich } from "./Rich";
-import { storySoFar, type Stop } from "./tour";
+import { guessReply, storySoFar, type Guess, type Stop } from "./tour";
+
+const GUESS_KEY = "understanding.guess";
+const guessingSaved = () => {
+  try {
+    return localStorage.getItem(GUESS_KEY) !== "off";
+  } catch {
+    return true;
+  }
+};
+
+/** "Where does the work go next?": pick a place on the card or click a building on the map, then
+ *  see the answer and why. Never graded, always skippable. */
+function GuessBox({
+  index,
+  g,
+  picked,
+  onPick,
+  onStop,
+}: {
+  index: Index;
+  g: Guess;
+  picked: string | null | undefined;
+  onPick: (id: string | null) => void;
+  onStop: () => void;
+}) {
+  const name = (id: string) => index.byId.get(id)?.name ?? id;
+  const reply = picked === undefined ? null : guessReply(index, g, picked);
+  return (
+    <div className={`tour-guess${reply ? (reply.right ? " right" : " wrong") : ""}`} aria-live="polite">
+      {!reply ? (
+        <>
+          <p className="q">Before you go on: where do you think the work goes next? Pick one, or click a building on the map.</p>
+          <div className="chips">
+            {g.options.map((id) => (
+              <button key={id} onClick={() => onPick(id)}>
+                {name(id)}
+              </button>
+            ))}
+          </div>
+          <div className="guess-foot">
+            <button className="link small" onClick={() => onPick(null)}>Just show me</button>
+            <button className="link small muted" onClick={onStop} title="You can turn guessing back on from any tour">Don't ask me to guess</button>
+          </div>
+        </>
+      ) : (
+        <p className="a">
+          <Rich text={reply.text} /> Press Next to go there.
+        </p>
+      )}
+    </div>
+  );
+}
 
 interface Talk {
   /** The stop it was asked at. */
@@ -95,6 +147,8 @@ export function TourCard({
   onAt,
   onClose,
   onGo,
+  mapPick,
+  same = (a, b) => a === b,
 }: {
   index: Index;
   stops: Stop[];
@@ -102,8 +156,37 @@ export function TourCard({
   onAt: (i: number) => void;
   onClose: () => void;
   onGo: (id: string) => void;
+  /** The last building clicked on the map while the tour runs (n counts clicks). */
+  mapPick?: { id: string; n: number } | null;
+  /** Do two places stand for the same building on the map? */
+  same?: (a: string, b: string) => boolean;
 }) {
   const stop = stops[at];
+  const level = useContext(LevelContext);
+  // guessing helps people learning the code; experts skip it (help they don't need slows them)
+  const [guessing, setGuessing] = useState(() => level !== "expert" && guessingSaved());
+  const [picks, setPicks] = useState<Record<number, string | null>>({});
+  const g = guessing ? stop?.guess : undefined;
+  const pick = (id: string | null) => {
+    if (!g || at in picks) return;
+    // a click on the answer's building counts as the answer
+    const chosen = id !== null && id !== g.answer && same(id, g.answer) ? g.answer : id;
+    setPicks((p) => ({ ...p, [at]: chosen }));
+  };
+  const seenPick = useRef(mapPick?.n ?? 0);
+  useEffect(() => {
+    if (!mapPick || mapPick.n === seenPick.current) return;
+    seenPick.current = mapPick.n;
+    if (g && !(at in picks) && mapPick.id !== g.from) pick(mapPick.id);
+  }, [mapPick?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stopGuessing = () => {
+    setGuessing(false);
+    try {
+      localStorage.setItem(GUESS_KEY, "off");
+    } catch {
+      /* this visit only */
+    }
+  };
   const textRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     textRef.current?.scrollTo({ top: 0 });
@@ -134,6 +217,7 @@ export function TourCard({
           </p>
         ))}
       </div>
+      {g && <GuessBox index={index} g={g} picked={at in picks ? picks[at] : undefined} onPick={pick} onStop={stopGuessing} />}
       <TourAsk index={index} stops={stops} at={at} onGo={onGo} />
       <div className="tour-actions">
         <button className="link small" disabled={at === 0} onClick={() => onAt(at - 1)}>← Back</button>

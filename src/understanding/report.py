@@ -53,6 +53,8 @@ def render_html(
                 f"script-src 'unsafe-inline' 'wasm-unsafe-eval' {src}",
                 1,
             )
+            # the JavaScript sandbox worker, served by the helper with its own stricter policy
+            csp = csp.replace("worker-src blob:", "worker-src blob: 'self'")
         html = html.replace(CSP_STATIC, csp, 1)
         html = html.replace(
             "</head>", f'<meta name="understanding-live" content="{live_token}" />\n</head>', 1

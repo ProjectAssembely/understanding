@@ -119,6 +119,8 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [musicPlaying, setMusicPlaying] = useState(false);
   // the guided tour: a stop index while it runs
   const [tourAt, setTourAt] = useState<number | null>(null);
+  // a building clicked on the map during the tour: it can answer "where does the work go next?"
+  const [tourPick, setTourPick] = useState<{ id: string; n: number } | null>(null);
   const [level, setLevelState] = useState<Level>(savedLevel);
   // Focus: the sky's decoration and background sound put away, the Less view kept (focus.ts)
   const [focusChoice, setFocusChoice] = useState<FocusChoice>(() => readFocusChoice(saved(FOCUS_KEY, "")));
@@ -370,7 +372,10 @@ export function App({ analysis }: { analysis: Analysis }) {
           index={index}
           selection={selection}
           fly={fly}
-          onSelect={(s) => select(s)}
+          onSelect={(s) => {
+            if (tourAt !== null && s?.kind === "node") setTourPick((p) => ({ id: s.id, n: (p?.n ?? 0) + 1 }));
+            select(s);
+          }}
           theme={theme}
           shape={shape}
           less={less}
@@ -641,7 +646,7 @@ export function App({ analysis }: { analysis: Analysis }) {
             <p key={i}>{l}</p>
           ))}
         </div>
-        {tourAt !== null && tour.length > 0 && <TourCard index={index} stops={tour} at={tourAt} onAt={(i) => tourGo(i)} onClose={() => setTourAt(null)} onGo={(id) => select({ kind: "node", id }, true)} />}
+        {tourAt !== null && tour.length > 0 && <TourCard index={index} stops={tour} at={tourAt} onAt={(i) => tourGo(i)} onClose={() => setTourAt(null)} onGo={(id) => select({ kind: "node", id }, true)} mapPick={tourPick} same={(a, b) => a === b || (!!map.buildingOf.get(a) && map.buildingOf.get(a) === map.buildingOf.get(b))} />}
         {peek && <MiniMap index={index} id={peek.id} x={peek.x} y={peek.y} theme={theme} />}
         {navOpen && (
           <div className="resizer" style={{ left: navW - 4 }} onPointerDown={dragEdge("nav")} onDoubleClick={() => setNavW(NAV_W)} title="Drag to make the panel wider or narrower (double-click resets)" role="separator" aria-orientation="vertical" aria-label="Resize the system panel" />
