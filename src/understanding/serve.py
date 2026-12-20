@@ -19,6 +19,7 @@ import shutil
 import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -35,6 +36,14 @@ from understanding.live_run import (
     run_requirements,
 )
 from understanding.report import render_html
+
+# The browser sandbox's JavaScript worker: served as a file of its own so it can carry its own
+# policy. It may compile the program's code ('unsafe-eval'), talk to this helper and download
+# packages from the npm registry; it may load no script from anywhere. Its worker removes its own
+# network access before the program starts.
+NODE_WORKER_PATH = "/sandbox/node-worker.js"
+NPM_REGISTRY = "https://registry.npmjs.org"
+NODE_WORKER_CSP = f"default-src 'none'; script-src 'unsafe-eval'; connect-src 'self' {NPM_REGISTRY}"
 
 MAX_BODY = 16_384
 MAX_PUSH = 2_000_000  # a batch of calls and output from a run in the browser
@@ -244,7 +253,6 @@ class Helper:
         import shlex
 
         from understanding.watch import entry_target
-        from understanding.watch import is_node as watch_is_node
 
         if self.data is None:
             raise ex.ExplainError("open a repository first")
@@ -259,10 +267,6 @@ class Helper:
         except ValueError as e:
             raise ex.ExplainError(str(e)) from e
         self.stop_run()
-        if where == "browser" and watch_is_node(target):
-            raise ex.ExplainError(
-                "JavaScript can't run in the browser yet: choose full power (Podman or Docker)"
-            )
         if where == "browser":
             self.run = BrowserRun(self.data, target)
             return {"started": True, "command": target, "sandbox": True, "browser": True}
@@ -299,7 +303,11 @@ class Helper:
         run = self._browser_run()
         if self.repo_root is None:
             raise ex.ExplainError("the repository's files are not on this computer")
+        from understanding.watch import is_node
+
         files, skipped = repo_files(self.repo_root)
+        if is_node(run.target):
+            return self._node_files(run, files, skipped)
         recorder = Path(__file__).with_name("recorder.py").read_text("utf-8")
         return {
             "files": files,
@@ -307,6 +315,35 @@ class Helper:
             "deps": run_requirements(files),
             "recorder": recorder,
             "target": run.target,
+        }
+
+    def _node_files(self, run: BrowserRun, files: dict[str, str], skipped: int) -> dict:
+        """A JavaScript run in the browser: the repo's files with the recorder's marked copies
+        in place of the analysed ones, the recorder's runtime, and the worker that runs them.
+        Packages come from the npm registry, installed by the worker (no install scripts)."""
+        import tempfile
+
+        from understanding.js_instrument import instrument_repo
+
+        with tempfile.TemporaryDirectory(prefix="understanding-js-") as tmp:
+            out = Path(tmp)
+            manifest = instrument_repo(self.repo_root or out, self.data or {}, out, files=files)
+            esm = {}
+            for rel, info in manifest["files"].items():
+                marked = out / rel
+                if marked.is_file():
+                    files[rel] = marked.read_text("utf-8")
+                    esm[rel] = bool(info.get("esm"))
+        runtime = Path(__file__).with_name("js_recorder").joinpath("runtime.js")
+        return {
+            "kind": "node",
+            "files": files,
+            "skipped": skipped,
+            "esm": esm,
+            "runtime": runtime.read_text("utf-8"),
+            "target": run.target,
+            "worker": NODE_WORKER_PATH,
+            "registry": NPM_REGISTRY,
         }
 
     def run_push(self, items: list) -> dict:
@@ -518,6 +555,8 @@ def make_handler(helper: Helper, port_ref: list[int]) -> type[BaseHTTPRequestHan
                 html = render_html(helper.data, live_token=helper.token, pyodide=helper.pyodide_url)
                 return self._send(200, html.encode(), "text/html; charset=utf-8")
             url = urlsplit(self.path)
+            if url.path == NODE_WORKER_PATH:
+                return self._node_worker()
             if url.path.startswith("/pyodide/") and helper.pyodide_dir:
                 return self._pyodide(url.path.removeprefix("/pyodide/"))
             if url.path in ("/api/run/files", "/api/run/stdin"):
@@ -542,6 +581,22 @@ def make_handler(helper: Helper, port_ref: list[int]) -> type[BaseHTTPRequestHan
                     return self._json(200, helper.run_events(n("out"), n("calls"), n("ends")))
                 return self._json(200, helper.status())
             self._send(404, b"not found", "text/plain")
+
+        def _node_worker(self) -> None:
+            """The browser sandbox's JavaScript worker, under a policy of its own: it may compile
+            the program's code, talk to this helper and fetch packages from the npm registry,
+            and load nothing else. The map page never gets to compile code itself."""
+            body = (
+                resources.files("understanding").joinpath("viewer_dist/node-worker.js").read_bytes()
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", NODE_WORKER_CSP)
+            self.end_headers()
+            self.wfile.write(body)
 
         def _pyodide(self, name: str) -> None:
             """A file of the local Pyodide copy (``serve --pyodide DIR``), for offline runs."""

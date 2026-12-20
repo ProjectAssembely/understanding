@@ -176,8 +176,6 @@ def _wait(cond, seconds: float = 20) -> bool:
 def test_the_monitor_runs_a_trusted_javascript_program_live(tmp_path: Path, data: dict) -> None:
     h = Helper(data, tmp_path / "a.json", repo_root=FIXTURE, trust_runs=True)
     choice = next(e["choice"] for e in h.run_info()["entries"] if e["node"] == "bin.tally")
-    with pytest.raises(Exception, match="browser"):
-        h.start_run(choice, where="browser")
     h.start_run(choice, args="1", where="container")
     _wait(lambda: h.run.proc is not None)
     h.run_input("apple pear apple")
