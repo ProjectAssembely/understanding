@@ -6,8 +6,8 @@ Everything the tool does, in detail. The [README](../README.md) is the short ver
 
 - **Cities and buildings.** Each package is a district, each module a city, each function or method a building. Taller buildings are called more. Class blocks sit inside their city.
 - **Roads are calls.** Select anything to light up what it calls (outgoing) and what calls it (incoming), with slow dashes running from caller to callee. Roads that are used more are drawn heavier, and quiet ones fade when you zoom out.
-- **Two shapes.** A flat board, or a globe that spins and glides each place you pick to the centre.
-- **Two looks.** A calm day map of glass and cream, and a night map styled as a space station.
+- **View.** The View menu in the top bar holds the map's shape and its look. Shape: a flat board, or a globe that spins and glides each place you pick to the centre. Look: the **Original** (the default) or **Quiet editorial**, a modern one of warm paper and stone, one clean typeface, flat surfaces, plain labels and no sky decoration. The choice of look is remembered in your browser.
+- **Day and night.** In the original look, a calm day map of glass and cream and a night map styled as a space station; in the quiet editorial look, paper by day and warm charcoal at night.
 - **Layers.** Imports, outside libraries and findings can each be switched on from the bottom left.
 - **System panel.** A searchable tree of the whole repo, grouped by package and module.
 - **Details panel.** For the selected place: a summary from the analyzer, its code, what it calls and what uses it, its effects and its findings.

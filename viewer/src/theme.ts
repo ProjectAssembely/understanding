@@ -1,5 +1,6 @@
 // Colours for the two looks of the map. Everything the scene paints comes from here, so the
 // dark and light maps stay consistent.
+import { LOOK_THEMES, type LookName } from "./looks";
 
 export type ThemeName = "dark" | "light";
 export type Shape = "flat" | "sphere";
@@ -106,3 +107,9 @@ export const THEMES: Record<ThemeName, Theme> = {
     trenchLight: "#5fb6ec",
   },
 };
+
+/** The theme with a look's colours laid over it (looks.ts). */
+export function themeFor(name: ThemeName, look: LookName = "original"): Theme {
+  const over = LOOK_THEMES[look][name];
+  return Object.keys(over).length ? { ...THEMES[name], ...over } : THEMES[name];
+}

@@ -11,12 +11,13 @@ export const FOG = {
   day: { low: "#ffffff", mid: "#e4eef6", high: "#c3dbeb", strength: 0.5 },
   night: { low: "#1b2a52", mid: "#2a2150", high: "#12395e", strength: 0.42 },
 };
-export function skyMesh(top: string, horizon: string, night: boolean) {
+/** `fog` replaces the drifting fog for a look (looks.ts); strength 0 leaves a plain gradient. */
+export function skyMesh(top: string, horizon: string, night: boolean, look?: { low: string; mid: string; high: string; strength: number }) {
   const srgb = (hex: string) => {
     const c = new THREE.Color(hex).convertLinearToSRGB();
     return new THREE.Vector3(c.r, c.g, c.b);
   };
-  const fog = night ? FOG.night : FOG.day;
+  const fog = look ?? (night ? FOG.night : FOG.day);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       top: { value: srgb(top) },

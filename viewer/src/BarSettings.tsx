@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 /** The top bar's features, each of which can be shown or hidden from the settings button. */
 export const BAR_FEATURES = [
@@ -10,7 +10,7 @@ export const BAR_FEATURES = [
   { id: "focus", label: "Focus" },
   { id: "lesson", label: "Lesson" },
   { id: "less", label: "Less / More" },
-  { id: "shape", label: "Flat / Sphere" },
+  { id: "shape", label: "View (shape and look)" },
   { id: "camera", label: "Reset / Top" },
   { id: "theme", label: "Light / dark" },
 ] as const;
@@ -42,8 +42,9 @@ export function useBarShown(): [BarShown, (id: BarFeature, on: boolean) => void]
   return [shown, set];
 }
 
-/** A gear at the end of the top bar: a small panel of switches, one per feature. */
-export function BarSettings({ shown, onChange }: { shown: BarShown; onChange: (id: BarFeature, on: boolean) => void }) {
+/** A small pop-up from the top bar: open state, and a box that closes it on a click outside it
+ *  or on Escape. */
+export function usePopover(): [boolean, (open: boolean) => void, RefObject<HTMLDivElement | null>] {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -59,6 +60,12 @@ export function BarSettings({ shown, onChange }: { shown: BarShown; onChange: (i
       window.removeEventListener("keydown", esc);
     };
   }, [open]);
+  return [open, setOpen, box];
+}
+
+/** A gear at the end of the top bar: a small panel of switches, one per feature. */
+export function BarSettings({ shown, onChange }: { shown: BarShown; onChange: (id: BarFeature, on: boolean) => void }) {
+  const [open, setOpen, box] = usePopover();
   return (
     <div className="bar-settings" ref={box}>
       <button className={`icon round${open ? " on" : ""}`} onClick={() => setOpen(!open)} title="Choose what the top bar shows" aria-label="Top bar settings" aria-expanded={open}>

@@ -1282,3 +1282,20 @@ html[data-theme="dark"] .bar-settings-title { color: #aab6c3; }
 }
 .details .overview .tour-lesson { display: block; margin: -14px 0 18px; }
 .lesson-board .sub.past { fill: rgb(235 230 220 / 0.22); }
+
+/* View in the top bar: the map's shape, then its look (ViewMenu.tsx) */
+.view-menu { position: relative; display: flex; }
+.toolbar .view-btn { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 8px; color: var(--text); }
+.toolbar .view-btn:hover, .toolbar .view-btn.on { background: var(--seg-bg); }
+.view-pop { left: 50%; right: auto; transform: translateX(-50%); min-width: 240px; padding: 10px; }
+.view-pop .seg.view-shape { display: flex; margin-bottom: 10px; background: rgb(120 120 128 / 0.14); }
+.view-pop .seg.view-shape button { flex: 1; color: inherit; opacity: 0.75; }
+.view-pop .seg.view-shape button.on { opacity: 1; background: #fff; color: #1d1d1f; }
+html[data-theme="dark"] .view-pop .seg.view-shape button.on { background: rgb(255 255 255 / 0.18); color: #fff; }
+.toolbar .look-row, .look-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 6px 4px; border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; text-shadow: none; }
+.toolbar .look-row.on { color: inherit; background: none; }
+.toolbar .look-row:hover { background: rgb(120 120 128 / 0.1); }
+.look-dot { flex: none; width: 12px; height: 12px; margin-top: 3px; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0.7; }
+.look-row.on .look-dot { background: currentColor; opacity: 1; }
+.look-text { display: flex; flex-direction: column; gap: 1px; white-space: normal; }
+.look-hint { font-size: 12px; opacity: 0.65; }
