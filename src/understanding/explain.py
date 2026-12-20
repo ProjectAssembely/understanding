@@ -408,12 +408,15 @@ class Facts:
 
 def outline(f: Facts) -> str:
     """A short map of the repo, shared by every request (and cached)."""
+    if "_outline" in f.__dict__:
+        return f.__dict__["_outline"]
     rows = []
     for n in f.data["nodes"]:
         if n["kind"] in ("module", "package"):
             doc = f" - {n['doc'][:140]}" if n.get("doc") else ""
             rows.append(f"{n['id']} ({n.get('path')}){doc}")
-    return f"Repository: {f.data['repo']}\n" + "\n".join(rows[:400])
+    f.__dict__["_outline"] = f"Repository: {f.data['repo']}\n" + "\n".join(rows[:400])
+    return f.__dict__["_outline"]
 
 
 NEAR_ROWS = 40
@@ -455,11 +458,22 @@ def nearby_outline(f: Facts, nid: str) -> str:
     return head + note + "\n" + "\n".join(rows)
 
 
-def repo_map(f: Facts, nid: str) -> str:
-    """The repo outline sent with a request: the nearby part for a function or class, the
-    whole outline for anything wider."""
+# Up to this size (about 4,000 tokens) the whole outline is cheaper than the nearby part for a
+# provider that caches it: every request of the session then starts with the same system
+# prompt and outline, re-read from the cache at a tenth of the price, where each nearby part
+# is written to the cache afresh for its own module. Above it, a cache miss after a pause
+# would cost more than the nearby part saves, so function requests keep the nearby part.
+SHARED_OUTLINE_CHARS = 14_000
+
+
+def repo_map(f: Facts, nid: str, shared: bool = False) -> str:
+    """The repo outline sent with a request: the whole outline for anything wider than a
+    function or class, and for those too when ``shared`` (the provider caches the outline)
+    and the outline is small enough; otherwise the nearby part."""
     kind = f.by_id.get(nid, {}).get("kind")
-    body = nearby_outline(f, nid) if kind in ("function", "class") else outline(f)
+    body = outline(f)
+    if kind in ("function", "class") and not (shared and len(body) <= SHARED_OUTLINE_CHARS):
+        body = nearby_outline(f, nid)
     return f"<repo_outline>\n{body}\n</repo_outline>"
 
 
@@ -610,11 +624,19 @@ class Provider:
         provider has no cheaper way than one at a time."""
         return None
 
+    def caches(self, level: str) -> bool:
+        """Whether a request at ``level`` re-reads an unchanged system prompt and outline from
+        a cache, so sending the same one every time is cheaper than a smaller one per piece."""
+        return False
+
 
 class ClaudeProvider(Provider):
     """Claude through the user's own credentials (``ant auth login`` or ``ANTHROPIC_API_KEY``)."""
 
     name = "claude"
+
+    def caches(self, level: str) -> bool:
+        return True
 
     def __init__(
         self, model: str = DEFAULT_MODEL, client: Any = None, deep_model: str | None = None
@@ -747,6 +769,9 @@ class HybridProvider(Provider):
     def _pick(self, level: str) -> Provider:
         return self.local if level in self.LOCAL_LEVELS else self.cloud
 
+    def caches(self, level: str) -> bool:
+        return self._pick(level).caches(level)
+
     def complete(self, system: str, cached: str, prompt: str, schema: dict, level: str) -> dict:
         return self._pick(level).complete(system, cached, prompt, schema, level)
 
@@ -828,6 +853,9 @@ class ClaudeCodeProvider(Provider):
     """
 
     name = "claude-code"
+
+    def caches(self, level: str) -> bool:
+        return True
 
     def __init__(
         self,
@@ -1022,7 +1050,6 @@ def explain(
     offers it."""
     f = Facts(data)
     done: dict[str, dict] = data.setdefault("explanations", {})
-    cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
     memo = memo if memo is not None else {}
     layers = layers if layers is not None else plan(data)
     free = prefill(data, layers, memo if reuse else {}, shortcuts)
@@ -1037,7 +1064,7 @@ def explain(
         def args(nid: str, level: str = level) -> tuple:
             # modules and packages read the explanations of their own parts
             prompt = for_reader(build_prompt(f, nid, done), "familiar", _task(level))
-            ctx = repo_map(f, nid) if level in ("function", "class") else cached
+            ctx = repo_map(f, nid, provider.caches(level))
             return SYSTEM_PROMPT, ctx, prompt, SCHEMAS[level], level
 
         def one(nid: str, level: str = level) -> tuple[str, dict | None, str]:
@@ -1298,7 +1325,7 @@ def explain_one(
             done[nid] = quick
         return quick
     level = _level(f.by_id[nid]["kind"]) or "function"
-    cached = repo_map(f, nid)
+    cached = repo_map(f, nid, provider.caches(level))
     out = provider.complete(
         SYSTEM_PROMPT,
         cached,
@@ -1344,7 +1371,7 @@ def explain_lines(data: dict, provider: Provider, nid: str, audience: str = "fam
         quick = shortcut(f, nid)
         overview = quick["summary"] if quick else "Short enough to read as it is."
         return {"overview": overview, "lines": [], "model": NO_AI}
-    cached = repo_map(f, nid)
+    cached = repo_map(f, nid, provider.caches("function"))
     prompt = for_reader(line_prompt(f, nid, data.get("explanations") or {}), audience, "lines")
     out = provider.complete(SYSTEM_PROMPT, cached, prompt, LINE_SCHEMA, "function")
     out.pop("_tokens", None)
@@ -1384,7 +1411,7 @@ def explain_range(
         raise ExplainError("those lines are not inside this code")
     if end - start + 1 > MAX_RANGE_LINES:
         raise ExplainError(f"pick at most {MAX_RANGE_LINES} lines at once")
-    cached = repo_map(f, nid)
+    cached = repo_map(f, nid, provider.caches("function"))
     out = provider.complete(
         SYSTEM_PROMPT,
         cached,
@@ -1542,7 +1569,7 @@ def explain_token(
         raise ExplainError(f"unknown node {nid!r}")
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,80}", token):
         raise ExplainError("only names can be explained")
-    cached = repo_map(f, nid)
+    cached = repo_map(f, nid, provider.caches("function"))
     out = provider.complete(
         SYSTEM_PROMPT,
         cached,

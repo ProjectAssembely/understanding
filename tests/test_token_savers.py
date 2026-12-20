@@ -133,7 +133,36 @@ def test_function_requests_send_the_nearby_map_only():
     near = ex.repo_map(f, fn)
     assert f.module_of(fn) in near and "Top-level parts" in near
     mod = f.module_of(fn)
-    assert ex.repo_map(f, mod) == f"<repo_outline>\n{ex.outline(f)}\n</repo_outline>"
+    whole = f"<repo_outline>\n{ex.outline(f)}\n</repo_outline>"
+    assert ex.repo_map(f, mod) == whole
+
+
+def test_caching_providers_share_one_outline_while_it_is_small(monkeypatch):
+    """With a provider that caches the prompt prefix, every request of a small repo sends the
+    same system prompt and outline (re-read at a tenth of the price) instead of a nearby part
+    that is written to the cache afresh for each module."""
+    data = fresh()
+    f = ex.Facts(data)
+    fn = next(n["id"] for n in data["nodes"] if n["kind"] == "function")
+    whole = f"<repo_outline>\n{ex.outline(f)}\n</repo_outline>"
+    assert ex.repo_map(f, fn, shared=True) == whole
+    monkeypatch.setattr(ex, "SHARED_OUTLINE_CHARS", 10)  # a big repo keeps the nearby part
+    assert ex.repo_map(f, fn, shared=True) == ex.repo_map(f, fn)
+
+    class Caching(FakeProvider):
+        def caches(self, level):
+            return True
+
+    monkeypatch.setattr(ex, "SHARED_OUTLINE_CHARS", 14_000)
+    fake = Caching()
+    ex.explain_one(data, fake, fn, force=True)
+    assert {c[1] for c in fake.calls} == {whole}
+    # a local model or the hybrid's local half has no such cache: it keeps the small part
+    local = FakeProvider()
+    ex.explain_one(fresh(), local, fn, force=True)
+    assert local.calls[0][1] != whole
+    hybrid = ex.HybridProvider(local, Caching())
+    assert not hybrid.caches("function") and hybrid.caches("module")
 
 
 class FakeBatches:

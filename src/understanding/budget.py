@@ -143,6 +143,9 @@ class Budgeted(Provider):
         self.budget.record(tokens)
         return out
 
+    def caches(self, level: str) -> bool:
+        return self.inner.caches(level)
+
     def complete_many(self, items: list[tuple]) -> list | None:
         self.budget.check()
         items = [(it[0], outgoing(it[1]), outgoing(it[2]), *it[3:]) for it in items]
