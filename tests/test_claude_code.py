@@ -22,8 +22,11 @@ def fake_claude(tmp_path: Path, reply: dict | str, code: int = 0) -> Path:
     exe.write_text(
         f"#!{sys.executable}\n"
         "import json, os, sys\n"
-        f"json.dump({{'argv': sys.argv[1:], 'stdin': sys.stdin.read(), 'cwd': os.getcwd(),"
-        f" 'env': dict(os.environ)}}, open({str(log)!r}, 'w'))\n"
+        "a = sys.argv[1:]\n"
+        "f = a[a.index('--system-prompt-file') + 1] if '--system-prompt-file' in a else None\n"
+        "system = open(f, encoding='utf-8').read() if f else None\n"
+        f"json.dump({{'argv': a, 'stdin': sys.stdin.read(), 'cwd': os.getcwd(),"
+        f" 'system': system, 'env': dict(os.environ)}}, open({str(log)!r}, 'w'))\n"
         f"sys.stdout.write({out!r})\n"
         f"sys.exit({code})\n"
     )
@@ -59,12 +62,22 @@ def test_runs_headless_with_no_tools_and_the_users_own_sign_in(tmp_path, monkeyp
     assert argv[argv.index("--tools") + 1] == ""
     assert "--strict-mcp-config" in argv and "--no-session-persistence" in argv
     assert json.loads(argv[argv.index("--json-schema") + 1]) == SCHEMA
-    assert argv[argv.index("--system-prompt") + 1] == "SYSTEM"
     assert argv[argv.index("--model") + 1] == "opus"
-    assert c["stdin"] == "OUTLINE\n\nEXPLAIN THIS"
-    # an empty folder (no CLAUDE.md), and the plan login rather than an API key
+    # the system prompt and the outline stay the same from request to request, so Claude Code
+    # caches them; only the request itself goes on stdin
+    assert c["system"] == "SYSTEM\n\nOUTLINE"
+    assert c["stdin"] == "EXPLAIN THIS"
+    # thinking kept as short as with an API key
+    assert argv[argv.index("--effort") + 1] == "low"
+    # an empty folder, no CLAUDE.md at all, no extra calls, and the plan login, not an API key
     assert Path(c["cwd"]).name.startswith("understanding-cc-")
+    assert c["env"]["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1"
+    assert c["env"]["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
     assert "ANTHROPIC_API_KEY" not in c["env"]
+    with pytest.raises(ex.ExplainError, match="missing"):  # the stand-in's answer is short
+        p.complete("SYSTEM", "OUTLINE", "THE WHOLE REPO", ex.SCHEMAS["system"], "system")
+    argv = calls(tmp_path)["argv"]
+    assert argv[argv.index("--effort") + 1] == "medium"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in is a shebang script")
