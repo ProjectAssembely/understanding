@@ -215,3 +215,23 @@ def test_hybrid_sends_everyday_pieces_to_the_local_model():
         h.complete("s", "o", "p", ex.SCHEMAS["module"], level)
     assert [c[3] for c in local.calls] == ["function", "class"]
     assert [c[3] for c in cloud.calls] == ["module", "system", "more", "question"]
+
+
+def test_a_docstring_already_in_the_code_is_not_sent_twice():
+    code = '   10 def f():\n   11     """Add one\n   12     to x."""\n   13     return 1'
+    assert ex.doc_block("Add one to x.", code) == []
+    assert ex.doc_block("Add one\nto x.", "") != []  # no code: the docstring is all there is
+    kept = ex.doc_block("Written somewhere else.", code)
+    assert kept and kept[0].startswith("<docstring>")
+
+
+def test_picked_lines_are_not_sent_twice():
+    data = fresh()
+    f = ex.Facts(data)
+    fn = max(
+        (n for n in data["nodes"] if n["kind"] == "function"),
+        key=lambda n: n["line_end"] - n["line_start"],
+    )
+    a = fn["line_start"]
+    prompt = ex.range_prompt(f, fn["id"], a + 1, a + 2)
+    assert prompt.count("<code>") == 1
