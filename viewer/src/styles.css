@@ -1219,3 +1219,66 @@ html[data-theme="dark"] .bar-settings-title { color: #aab6c3; }
 .toolbar .switch.on, .switch.on { background: #34c759; }
 .switch .knob { position: absolute; top: 2px; left: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); transition: transform 0.2s ease; }
 .switch.on .knob { transform: translateX(15px); }
+
+/* the lesson: a plain dark board, one idea drawn at a time (Lesson.tsx) */
+.lesson {
+  --board: #141517; --chalk: #ebe6dc; --chalk-dim: rgb(235 230 220 / 0.32); --now: #e6c27e; --pulse: #93c4e4;
+  position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; outline: none;
+  background: radial-gradient(ellipse at 50% 40%, #1b1c1f 0%, var(--board) 70%); color: var(--chalk);
+  font: 19px/1.6 "Nunito Variable", Nunito, ui-rounded, system-ui, sans-serif;
+  animation: lesson-in 0.35s ease-out;
+}
+@keyframes lesson-in { from { opacity: 0; } to { opacity: 1; } }
+.lesson-top { display: flex; align-items: center; gap: 18px; padding: 18px 28px 0; }
+.lesson-chapter { margin-right: auto; font-family: var(--font-deco); text-transform: uppercase; letter-spacing: 0.12em; font-size: 13px; color: var(--chalk-dim); }
+.lesson-link { background: none; border: 0; padding: 4px 2px; color: var(--chalk-dim); font: inherit; font-size: 14px; cursor: pointer; }
+.lesson-link:hover:not(:disabled) { color: var(--chalk); }
+.lesson-link:disabled { opacity: 0.3; cursor: default; }
+.lesson-link.small { font-size: 13px; margin-top: 6px; }
+.lesson-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; padding: 8px 28px 0; }
+.lesson-board { width: min(1100px, 100%); max-height: 52vh; flex-shrink: 0; overflow: visible; }
+.lesson-board .stroke { fill: none; stroke: var(--chalk); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.lesson-board .stroke.ghost { stroke: var(--chalk-dim); stroke-width: 1.6; }
+.lesson-board .stroke.past { stroke: var(--chalk-dim); }
+.lesson-board .stroke.now { stroke-dasharray: 1; stroke-dashoffset: 1; animation: lesson-draw 0.9s ease-in-out var(--d) forwards; }
+.lesson-board circle.stroke.now { stroke: var(--now); }
+.lesson-board .stroke.ghost { stroke-dasharray: 1; stroke-dashoffset: 1; animation: lesson-draw 0.7s ease-in-out var(--d) forwards; }
+.lesson-board .line.now { stroke: var(--chalk); }
+.lesson-board .fill { fill: var(--now); opacity: 0; animation: lesson-glow 1.2s ease-out calc(var(--d) + 0.6s) forwards; }
+.lesson-board .head { fill: none; stroke: var(--chalk); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.lesson-board .head.past { stroke: var(--chalk-dim); }
+.lesson-board .head.now, .lesson-board .head.ghost, .lesson-board .label.now, .lesson-board .label.ghost, .lesson-board .sub.now, .lesson-board .sub.ghost { opacity: 0; animation: lesson-fade 0.6s ease-out var(--d) forwards; }
+.lesson-board text { text-anchor: middle; fill: var(--chalk); font: 600 16px "Nunito Variable", Nunito, ui-rounded, system-ui, sans-serif; }
+.lesson-board .label.past, .lesson-board .label.ghost { fill: var(--chalk-dim); font-weight: 500; }
+.lesson-board .sub { font-size: 13.5px; font-weight: 400; fill: var(--chalk-dim); }
+.lesson-board .pulse { fill: var(--pulse); opacity: 0; animation: lesson-fade 0.8s ease-out var(--d) forwards; }
+@keyframes lesson-draw { to { stroke-dashoffset: 0; } }
+@keyframes lesson-glow { 0% { opacity: 0; } 40% { opacity: 0.22; } 100% { opacity: 0.1; } }
+@keyframes lesson-fade { to { opacity: 1; } }
+.lesson-words { width: min(720px, 100%); padding: 6px 0 24px; }
+.lesson-words > * { opacity: 0; animation: lesson-rise 0.7s ease-out var(--d) forwards; }
+@keyframes lesson-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.lesson-title { margin: 0 0 10px; font: 500 34px/1.2 Fraunces, Georgia, serif; color: var(--chalk); }
+.lesson-words p { margin: 0 0 14px; }
+.lesson-words code.nm { background: rgb(255 255 255 / 0.08); color: var(--now); padding: 0 5px; border-radius: 4px; font-size: 0.88em; }
+.lesson-guess { margin-top: 8px; padding: 12px 16px; border-left: 2px solid var(--pulse); background: rgb(255 255 255 / 0.03); }
+.lesson-guess .q { margin: 0 0 10px; }
+.lesson-guess .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.lesson-guess .chips button { font: 15px "Nunito Variable", Nunito, system-ui, sans-serif; color: var(--chalk); background: transparent; border: 1.5px solid var(--chalk-dim); border-radius: 999px; padding: 4px 14px; cursor: pointer; }
+.lesson-guess .chips button:hover { border-color: var(--chalk); }
+.lesson-guess .chips button.plain { border-color: transparent; color: var(--chalk-dim); }
+.lesson-guess .a { margin: 0; }
+.lesson-guess .a.right { color: #c9dfb4; }
+.lesson-nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 28px 22px; }
+.lesson-dots { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.lesson-dots button { width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; background: var(--chalk); opacity: 0.18; cursor: pointer; }
+.lesson-dots button.seen { opacity: 0.4; }
+.lesson-dots button.on { opacity: 0.9; background: var(--now); }
+.lesson-next { font: 600 16px "Nunito Variable", Nunito, system-ui, sans-serif; color: var(--board); background: var(--chalk); border: 0; border-radius: 999px; padding: 8px 22px; cursor: pointer; }
+.lesson-next:hover { background: #fff; }
+@media (prefers-reduced-motion: reduce) {
+  .lesson *, .lesson { animation-duration: 0.01s !important; animation-delay: 0s !important; }
+  .lesson-board .pulse { display: none; }
+}
+.details .overview .tour-lesson { display: block; margin: -14px 0 18px; }
+.lesson-board .sub.past { fill: rgb(235 230 220 / 0.22); }

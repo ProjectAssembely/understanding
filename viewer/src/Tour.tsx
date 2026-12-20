@@ -10,8 +10,8 @@ import type { Index } from "./model";
 import { Rich } from "./Rich";
 import { guessReply, storySoFar, type Guess, type Stop } from "./tour";
 
-const GUESS_KEY = "understanding.guess";
-const guessingSaved = () => {
+export const GUESS_KEY = "understanding.guess";
+export const guessingSaved = () => {
   try {
     return localStorage.getItem(GUESS_KEY) !== "off";
   } catch {
@@ -147,6 +147,7 @@ export function TourCard({
   onAt,
   onClose,
   onGo,
+  onFullScreen,
   mapPick,
   same = (a, b) => a === b,
 }: {
@@ -156,6 +157,8 @@ export function TourCard({
   onAt: (i: number) => void;
   onClose: () => void;
   onGo: (id: string) => void;
+  /** Show this stop on the plain, full-screen board instead (the lesson). */
+  onFullScreen?: (at: number) => void;
   /** The last building clicked on the map while the tour runs (n counts clicks). */
   mapPick?: { id: string; n: number } | null;
   /** Do two places stand for the same building on the map? */
@@ -208,6 +211,11 @@ export function TourCard({
       <div className="tour-head">
         <span className="tour-step">{at + 1} / {stops.length}</span>
         <b>{stop.title}</b>
+        {onFullScreen && (
+          <button className="icon" onClick={() => onFullScreen(at)} aria-label="Full screen" title="Full screen: the map put away, the story drawn on a plain board">
+            ⛶
+          </button>
+        )}
         <button className="icon" onClick={onClose} aria-label="End the tour" title="End the tour (Esc)">✕</button>
       </div>
       <div className="tour-text" ref={textRef}>

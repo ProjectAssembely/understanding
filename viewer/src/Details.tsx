@@ -34,10 +34,11 @@ interface Props {
   tray?: TrayItem[];
   onTrayAdd?: (t: TrayItem) => void;
   onTour?: () => void;
+  onLesson?: () => void;
 }
 
 /** With nothing selected: what the repo is for, its main parts and where to start reading. */
-function RepoOverview({ index, map, onGo, onDistrict, onTour }: { index: Index; map: CityMap; onGo: (id: string) => void; onDistrict: (id: string) => void; onTour?: () => void }) {
+function RepoOverview({ index, map, onGo, onDistrict, onTour, onLesson }: { index: Index; map: CityMap; onGo: (id: string) => void; onDistrict: (id: string) => void; onTour?: () => void; onLesson?: () => void }) {
   const ov = useMemo(() => overview(index, map), [index, map]);
   const level = useLevel();
   const path = useMemo(() => learningPath(index, map, level), [index, map, level]);
@@ -47,6 +48,11 @@ function RepoOverview({ index, map, onGo, onDistrict, onTour }: { index: Index; 
       {onTour && (
         <button className="explain-btn tour-start" onClick={onTour} title="A walk through the repo: what it is, its main parts, then how it runs (arrow keys step, Esc ends)">
           <span className="engraved">Take the tour</span>
+        </button>
+      )}
+      {onLesson && (
+        <button className="link small tour-lesson" onClick={onLesson} title="The same story on a plain dark board, drawn one step at a time, with the map put away">
+          or as a lesson, full screen
         </button>
       )}
       {ov.purpose.length > 0 && (
@@ -1048,7 +1054,7 @@ export function ExplanationCard({
   );
 }
 
-export function Details({ index, map, selection, theme, onSelect, showImpact, showTrace, traceStep = null, onTraceStep, tray = [], onTrayAdd, onTour }: Props) {
+export function Details({ index, map, selection, theme, onSelect, showImpact, showTrace, traceStep = null, onTraceStep, tray = [], onTrayAdd, onTour, onLesson }: Props) {
   const level = useLevel();
   const T = THEMES[theme];
   const [breakdown, setBreakdown] = useState<string | null>(null);
@@ -1270,7 +1276,7 @@ export function Details({ index, map, selection, theme, onSelect, showImpact, sh
           {explainButton("repo", "repo")}
         </div>
         <p className="muted mono repo-commit">commit {a.commit_sha.slice(0, 12)}</p>
-        <RepoOverview index={index} map={map} onGo={go} onDistrict={goDistrict} onTour={onTour} />
+        <RepoOverview index={index} map={map} onGo={go} onDistrict={goDistrict} onTour={onTour} onLesson={onLesson} />
         {level !== "simple" && (
         <details className="explain" open={level === "expert"}>
           <summary>In numbers</summary>

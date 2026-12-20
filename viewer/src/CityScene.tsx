@@ -42,6 +42,8 @@ interface Props {
   /** Focus: the sky's decoration (the cloud word, the sun's visits, the rare visitor, the
    *  drifting fog) is put away, so nothing moves or catches the eye but the code. */
   focus?: boolean;
+  /** Something covers the whole map (the lesson): stop drawing until it is gone. */
+  paused?: boolean;
   /** Outside libraries are on the map (the globe always shows them, greyed until this is on). */
   libraries: boolean;
   /** Icons over the places with security findings (red) and likely bugs (orange). */
@@ -293,7 +295,7 @@ interface Lab {
   covered?: boolean;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, focus = false, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin, marked = [], visited = [], atMonitor = false, onLook, screen = undefined, live = null }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, focus = false, paused = false, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin, marked = [], visited = [], atMonitor = false, onLook, screen = undefined, live = null }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
@@ -323,6 +325,8 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
   lessRef.current = less;
   const focusRef = useRef(focus);
   focusRef.current = focus;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const impactRef = useRef(showImpact);
   impactRef.current = showImpact;
   const onPeekRef = useRef(onPeek);
@@ -1876,6 +1880,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const now = performance.now();
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
+      if (pausedRef.current) return;
       if (flight) {
         flight.t = Math.min(1, flight.t + dt / flight.secs);
         const t = flight.t;

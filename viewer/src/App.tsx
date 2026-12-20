@@ -7,6 +7,7 @@ import { TrayPanel } from "./Tray";
 import { Start } from "./Start";
 import { BarSettings, useBarShown } from "./BarSettings";
 import { MonitorScreen, useLiveRun } from "./Monitor";
+import { Lesson } from "./Lesson";
 import { TourCard } from "./Tour";
 import { Radio } from "./front-end/Radio";
 import { Ambient } from "./front-end/ambient";
@@ -121,6 +122,8 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [tourAt, setTourAt] = useState<number | null>(null);
   // a building clicked on the map during the tour: it can answer "where does the work go next?"
   const [tourPick, setTourPick] = useState<{ id: string; n: number } | null>(null);
+  // the lesson: the story on a plain full-screen board, from this stop (null while closed)
+  const [lessonAt, setLessonAt] = useState<number | null>(null);
   const [level, setLevelState] = useState<Level>(savedLevel);
   // Focus: the sky's decoration and background sound put away, the Less view kept (focus.ts)
   const [focusChoice, setFocusChoice] = useState<FocusChoice>(() => readFocusChoice(saved(FOCUS_KEY, "")));
@@ -245,9 +248,9 @@ export function App({ analysis }: { analysis: Analysis }) {
     ambient.current ??= new Ambient();
     const a = ambient.current;
     a.setVolume(volume);
-    if (soundOn && !focus && !musicPlaying) a.start(theme === "dark" ? "night" : "day");
+    if (soundOn && !focus && !musicPlaying && lessonAt === null) a.start(theme === "dark" ? "night" : "day");
     else a.stop();
-  }, [soundOn, focus, musicPlaying, theme]);
+  }, [soundOn, focus, musicPlaying, theme, lessonAt === null]); // eslint-disable-line react-hooks/exhaustive-deps
   const chooseFocus = (on: boolean) => {
     setFocusChoice(on ? "on" : "off");
     save(FOCUS_KEY, on ? "on" : "off");
@@ -380,6 +383,7 @@ export function App({ analysis }: { analysis: Analysis }) {
           shape={shape}
           less={less}
           focus={focus}
+          paused={lessonAt !== null}
           libraries={showExternal}
           showFindings={showFindings}
           showImpact={showImpact}
@@ -529,6 +533,9 @@ export function App({ analysis }: { analysis: Analysis }) {
             {barShown.level && <select className="level" value={level} onChange={(e) => setLevel(e.target.value as Level)} aria-label="How much you know about code" title={LEVELS.find((l) => l.id === level)?.hint}>
               {LEVELS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
             </select>}
+            {barShown.lesson && <button className="tray-btn" onClick={() => setLessonAt(0)} title="A lesson on a plain dark board: the repo's story drawn one idea at a time, with the map put away">
+              Lesson
+            </button>}
             {barShown.focus && <div className="seg" role="group" aria-label="Focus">
               <button
                 className={focus ? "on" : ""}
@@ -646,13 +653,28 @@ export function App({ analysis }: { analysis: Analysis }) {
             <p key={i}>{l}</p>
           ))}
         </div>
-        {tourAt !== null && tour.length > 0 && <TourCard index={index} stops={tour} at={tourAt} onAt={(i) => tourGo(i)} onClose={() => setTourAt(null)} onGo={(id) => select({ kind: "node", id }, true)} mapPick={tourPick} same={(a, b) => a === b || (!!map.buildingOf.get(a) && map.buildingOf.get(a) === map.buildingOf.get(b))} />}
+        {tourAt !== null && tour.length > 0 && <TourCard index={index} stops={tour} at={tourAt} onAt={(i) => tourGo(i)} onClose={() => setTourAt(null)} onGo={(id) => select({ kind: "node", id }, true)} onFullScreen={(i) => {
+          setTourAt(null);
+          setLessonAt(i);
+        }} mapPick={tourPick} same={(a, b) => a === b || (!!map.buildingOf.get(a) && map.buildingOf.get(a) === map.buildingOf.get(b))} />}
         {peek && <MiniMap index={index} id={peek.id} x={peek.x} y={peek.y} theme={theme} />}
         {navOpen && (
           <div className="resizer" style={{ left: navW - 4 }} onPointerDown={dragEdge("nav")} onDoubleClick={() => setNavW(NAV_W)} title="Drag to make the panel wider or narrower (double-click resets)" role="separator" aria-orientation="vertical" aria-label="Resize the system panel" />
         )}
         <div className="resizer" style={{ right: detW - 4 }} onPointerDown={dragEdge("details")} onDoubleClick={() => setDetW(DETAILS_W)} title="Drag to make the panel wider or narrower (double-click resets)" role="separator" aria-orientation="vertical" aria-label="Resize the details panel" />
-        <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} showTrace={showTrace} traceStep={traceStep} onTraceStep={setTraceStep} tray={tray} onTrayAdd={(t) => setTray([...tray, t])} onTour={startTour} />
+        <Details index={index} map={map} selection={selection} theme={theme} onSelect={select} showImpact={showImpact} showTrace={showTrace} traceStep={traceStep} onTraceStep={setTraceStep} tray={tray} onTrayAdd={(t) => setTray([...tray, t])} onTour={startTour} onLesson={() => setLessonAt(0)} />
+        {lessonAt !== null && (
+          <Lesson
+            index={index}
+            map={map}
+            start={lessonAt}
+            onClose={() => setLessonAt(null)}
+            onMap={(i) => {
+              setLessonAt(null);
+              tourGo(i, buildTour(index, map));
+            }}
+          />
+        )}
       </main>
     </div>
     </LevelContext.Provider>
