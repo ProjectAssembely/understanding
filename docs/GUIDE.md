@@ -167,7 +167,7 @@ understanding serve analysis.json --provider hybrid
 
 - **Start screen.** `understanding serve` with no analysis opens a start screen: pick how code is explained (Claude is preselected as the recommended choice; Claude through your plan, the mixed local + Claude option and a local-only model are listed when installed; you can name your own model and paste a key), and type a repository to map (owner/name, a GitHub link or a folder). The **Load** button in the top bar brings it back. The repository is read, never run.
 - **`serve`** opens the map with a small helper on 127.0.0.1. If it finds no credentials it asks for your API key, which stays in the helper's memory and is never written to disk or into the page. A saved HTML file can't connect anywhere.
-- **Claude Code** runs `claude -p` with no tools, no MCP servers and no saved session, so it sees only the facts and the code. It counts against your plan's limits and is meant for your own use.
+- **Claude Code** runs `claude -p` with no tools, no MCP servers, no saved session and no CLAUDE.md (not even your own in your home folder), so it sees only the facts and the code. Thinking is kept as short as with an API key, Claude Code's extra calls (such as naming the session) are off, and the repo outline sits in the cached system prompt, so each request re-reads it at a tenth of the cost. It counts against your plan's limits and is meant for your own use.
 - **Repo text is data.** Code is sent to the model as data, and the model is told never to follow instructions found in it.
 
 **Keeping the cost down**
