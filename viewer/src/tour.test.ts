@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCityMap } from "./city";
 import { buildIndex } from "./model";
-import { buildTour, cleanDoc, runPath, startOf } from "./tour";
+import { buildTour, cleanDoc, guessFor, guessReply, runPath, startOf } from "./tour";
 import type { Analysis, GEdge, GNode } from "./types";
 
 const ev = (line = 1) => ({ path: "a.py", line, snippet: "x", commit_sha: "s" });
@@ -70,5 +70,27 @@ describe("buildTour", () => {
   it("never says the same description twice", () => {
     const all = stops.map((s) => s.text).join("\n");
     expect(all.split("Read the notes.").length - 1).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("guessing where the work goes next", () => {
+  const index = buildIndex(analysis);
+  it("offers the real next place among places the current one calls, in a fixed order", () => {
+    const g = guessFor(index, "main", "run", new Set(["main"]))!;
+    expect(g.options).toContain("run");
+    expect(g.options.length).toBe(3);
+    expect(g.options.every((o) => ["run", "parse", "log"].includes(o))).toBe(true);
+    expect(guessFor(index, "main", "run", new Set(["main"]))!.options).toEqual(g.options);
+  });
+  it("says why, and whether a wrong pick is a side trip or not called at all", () => {
+    const g = guessFor(index, "main", "run", new Set(["main"]))!;
+    expect(guessReply(index, g, "run").right).toBe(true);
+    expect(guessReply(index, g, "log").text).toContain("side trip");
+    expect(guessReply(index, g, "step").text).toContain("doesn't call");
+    expect(guessReply(index, g, null).text).toMatch(/^It's `run`/);
+  });
+  it("asks nothing when there is nothing to choose between", () => {
+    const lone = { ...analysis, nodes: ["a", "b"].map(fn).map((n) => ({ ...n, parent: "m" })), edges: [call("a", "b")] } as unknown as Analysis;
+    expect(guessFor(buildIndex(lone), "a", "b", new Set(["a"]))).toBeUndefined();
   });
 });
