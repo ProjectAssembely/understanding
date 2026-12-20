@@ -581,13 +581,32 @@ def for_reader(prompt: str, audience: str, task: str = "explain") -> str:
     return f"{prompt}\n\n{AUDIENCE[level]}\n{guide}"
 
 
+_NUMBERED = re.compile(r"^ *\d+ ?", re.M)
+
+
+def _words(text: str) -> str:
+    return " ".join(text.split())
+
+
+def doc_block(doc: str | None, code: str) -> list[str]:
+    """The docstring as its own block, unless the code sent with it already holds it word for
+    word (a Python docstring sits inside its function): sending it twice only costs tokens."""
+    if not doc:
+        return []
+    if code and _words(doc) in _words(_NUMBERED.sub("", code)):
+        return []
+    return [f"<docstring>\n{defang_tags(doc)}\n</docstring>"]
+
+
 def build_prompt(f: Facts, nid: str, done: dict[str, dict]) -> str:
     n = f.by_id[nid]
     level = _level(n["kind"])
     parts = [f"Explain this {n['kind']}: {f.label(nid)} (id {nid}).", _GUIDE[level or "function"]]
     parts.append(f"<facts>\n{f.facts(nid)}\n</facts>")
-    if n.get("doc"):
-        parts.append(f"<docstring>\n{defang_tags(n['doc'])}\n</docstring>")
+    code = ""
+    if level != "system":
+        code = f.code(nid, MAX_CODE_LINES if level == "function" else 120)
+    parts += doc_block(n.get("doc"), code)
     kids = [k for k in f.children.get(nid, []) if k in done]
     if kids:
         summaries = "\n".join(
@@ -596,10 +615,8 @@ def build_prompt(f: Facts, nid: str, done: dict[str, dict]) -> str:
         parts.append(
             f"<parts>\nWhat its parts do, from their own explanations:\n{summaries}\n</parts>"
         )
-    if level != "system":
-        code = f.code(nid, MAX_CODE_LINES if level == "function" else 120)
-        if code:
-            parts.append(f"<code>\n{code}\n</code>")
+    if code:
+        parts.append(f"<code>\n{code}\n</code>")
     return "\n\n".join(parts)
 
 
@@ -1177,9 +1194,9 @@ def line_prompt(f: Facts, nid: str, done: dict[str, dict]) -> str:
     ]
     if nid in done:
         parts.append(f"<parts>\nIts summary: {done[nid]['summary']}\n</parts>")
-    if n.get("doc"):
-        parts.append(f"<docstring>\n{defang_tags(n['doc'])}\n</docstring>")
-    parts.append(f"<code>\n{f.code(nid)}\n</code>")
+    code = f.code(nid)
+    parts += doc_block(n.get("doc"), code)
+    parts.append(f"<code>\n{code}\n</code>")
     return "\n\n".join(parts)
 
 
@@ -1383,18 +1400,22 @@ def explain_lines(data: dict, provider: Provider, nid: str, audience: str = "fam
 def range_prompt(f: Facts, nid: str, start: int, end: int) -> str:
     n = f.by_id[nid]
     text = (f.data.get("sources") or {}).get(n.get("path") or "", "").splitlines()
-    chosen = "\n".join(f"{i:>5} {text[i - 1]}" for i in range(start, end + 1) if 0 < i <= len(text))
-    return "\n\n".join(
-        [
-            f"Explain lines {start} to {end} of {f.label(nid)} (id {nid}) together, as one piece.",
-            "summary: what these lines do together, in one or two plain sentences. steps: 1 to 6 "
-            "short steps in the order they run. watch_for: anything easy to miss in them, or an "
-            "empty string.",
-            f"<facts>\n{f.facts(nid)}\n</facts>",
-            f"<code>\n{chosen}\n</code>",
-            f"<code>\n{f.code(nid)}\n</code>",
-        ]
-    )
+    code = f.code(nid)
+    parts = [
+        f"Explain lines {start} to {end} of {f.label(nid)} (id {nid}) together, as one piece.",
+        "summary: what these lines do together, in one or two plain sentences. steps: 1 to 6 "
+        "short steps in the order they run. watch_for: anything easy to miss in them, or an "
+        "empty string.",
+        f"<facts>\n{f.facts(nid)}\n</facts>",
+    ]
+    # the numbered code already shows the picked lines, unless they run past what it shows
+    if not re.search(rf"^ *{end} ", code, re.M):
+        chosen = "\n".join(
+            f"{i:>5} {text[i - 1]}" for i in range(start, end + 1) if 0 < i <= len(text)
+        )
+        parts.append(f"<code>\n{chosen}\n</code>")
+    parts.append(f"<code>\n{code}\n</code>")
+    return "\n\n".join(parts)
 
 
 def explain_range(
@@ -1441,9 +1462,9 @@ def explain_more(data: dict, provider: Provider, nid: str, audience: str = "fami
     ]
     if nid in done:
         parts.append(f"<parts>\nAlready told the reader: {done[nid].get('summary', '')}\n</parts>")
-    if n.get("doc"):
-        parts.append(f"<docstring>\n{defang_tags(n['doc'])}\n</docstring>")
-    parts.append(f"<code>\n{f.code(nid)}\n</code>")
+    code = f.code(nid)
+    parts += doc_block(n.get("doc"), code)
+    parts.append(f"<code>\n{code}\n</code>")
     cached = f"<repo_outline>\n{outline(f)}\n</repo_outline>"
     prompt = for_reader("\n\n".join(parts), audience, "more")
     out = provider.complete(SYSTEM_PROMPT, cached, prompt, MORE_SCHEMA, "more")
