@@ -78,6 +78,25 @@ def test_page_carries_token_and_may_only_reach_itself(running):
     # only Spotify's player may be framed, for the radio
     assert rules["frame-src"] == ["https://open.spotify.com"]
     assert rules["default-src"] == ["'none'"]
+    # workers: the Python one inline, the JavaScript one from the helper itself
+    assert rules["worker-src"] == ["blob:", "'self'"]
+
+
+def test_the_javascript_worker_has_its_own_strict_policy(running):
+    _, base, *_ = running
+    req = urllib.request.Request(base + "/sandbox/node-worker.js")
+    with urllib.request.urlopen(req, timeout=5) as r:
+        body = r.read()
+        csp = r.headers["Content-Security-Policy"]
+        assert r.headers["Content-Type"].startswith("text/javascript")
+    assert b"start-node" in body
+    rules = {p.split()[0]: p.split()[1:] for p in csp.split(";") if p.strip()}
+    # it may compile the program's code and fetch packages, and load no script from anywhere
+    assert rules == {
+        "default-src": ["'none'"],
+        "script-src": ["'unsafe-eval'"],
+        "connect-src": ["'self'", "https://registry.npmjs.org"],
+    }
 
 
 def test_saved_maps_cannot_connect_anywhere():
