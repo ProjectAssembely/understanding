@@ -51,6 +51,8 @@ viewer/                   React + three.js + Vite viewer (TypeScript)
   src/model.ts            pure graph logic (zoom levels, lifted edges)
   src/Details.tsx         right-hand details panel; Breakdown.tsx = Explain overlay
   src/tour.ts Tour.tsx    guided tour; overview.ts first look; theme.ts all scene colours
+  src/looks.ts            the looks (Original, Quiet editorial) from the View menu (ViewMenu.tsx):
+                          scene colours over theme.ts; editorial.css styles the page for a look
   src/lesson.ts Lesson.tsx  full-screen lesson: the tour drawn stroke by stroke on a dark board
   src/sandbox.worker.ts   Python in the browser sandbox (Pyodide); src/node/ = JS sandbox worker
   src/front-end/          decorative only: sky, ambient sound, radio
@@ -90,8 +92,9 @@ tsc, vitest and both vite builds, and fails if `viewer_dist` differs from what i
   (`record`, the sky monitor), and then only in a sandbox.
 - When a call target can't be proved, leave it unnamed rather than guess.
 - New language = one adapter class meeting `adapters/base.py`, plus a benchmark suite.
-- Viewer: red and orange are reserved for findings. Colours come from theme.ts. Muted,
-  not neon. Pure logic goes in plain .ts files with tests; three.js stays in CityScene.tsx.
+- Viewer: red and orange are reserved for findings. Colours come from theme.ts (a look's
+  overrides from looks.ts). Muted, not neon. The Original look is the default; a look's page
+  styles key on `<html data-look>` and must leave the Original untouched. Pure logic goes in plain .ts files with tests; three.js stays in CityScene.tsx.
 - Bundle only fonts and assets whose licence allows redistribution (credits in
   viewer/src/front-end/assets/CREDITS.md).
 

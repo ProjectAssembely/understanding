@@ -6,6 +6,8 @@ import { MiniMap } from "./MiniMap";
 import { TrayPanel } from "./Tray";
 import { Start } from "./Start";
 import { BarSettings, useBarShown } from "./BarSettings";
+import { ViewMenu } from "./ViewMenu";
+import { applyLook, savedLook, sceneLook, type LookName } from "./looks";
 import { MonitorScreen, useLiveRun } from "./Monitor";
 import { Lesson } from "./Lesson";
 import { TourCard } from "./Tour";
@@ -143,6 +145,16 @@ export function App({ analysis }: { analysis: Analysis }) {
   const [theme, setTheme] = useState<ThemeName>(() => (saved("understanding.look", "light") === "dark" ? "dark" : "light"));
   // the map always opens on the flat board; the globe is a switch for this visit only
   const [shape, setShape] = useState<Shape>("flat");
+  // the look (View menu): the original unless the reader chose another in this browser
+  const [look, setLookState] = useState<LookName>(() => {
+    const l = savedLook();
+    document.documentElement.dataset.look = l;
+    return l;
+  });
+  const setLook = (l: LookName) => {
+    applyLook(l);
+    setLookState(l);
+  };
   // Less: tests off the map, only the most-used modules named, and a selection fades the rest
   const [less, setLess] = useState(() => saved("understanding.less", "less") !== "more");
   const [navOpen, setNavOpen] = useState(() => saved("understanding.nav", "closed") === "open");
@@ -289,8 +301,8 @@ export function App({ analysis }: { analysis: Analysis }) {
     const kinds = new Set<EdgeKind>(["calls"]);
     if (showImports) kinds.add("imports");
     // the globe always has room for the outside libraries: greyed out until switched on
-    return buildCityMap(index, { edgeKinds: kinds, showExternal: showExternal || shape === "sphere", wide: shape === "sphere", hideTests: less, keep: showFindings ? flaggedModules : undefined });
-  }, [index, showExternal, showImports, shape, less, showFindings, flaggedModules]);
+    return buildCityMap(index, { edgeKinds: kinds, showExternal: showExternal || shape === "sphere", wide: shape === "sphere", hideTests: less, keep: showFindings ? flaggedModules : undefined, palette: { cities: sceneLook(look, theme).palette, districts: sceneLook(look, theme).districts } });
+  }, [index, showExternal, showImports, shape, less, showFindings, flaggedModules, look, theme]);
   // the sky monitor: a run of the repo in the sandbox, traced live on the board
   const liveRun = useLiveRun(index, map);
   useEffect(() => {
@@ -383,6 +395,7 @@ export function App({ analysis }: { analysis: Analysis }) {
           shape={shape}
           less={less}
           focus={focus}
+          look={look}
           paused={lessonAt !== null}
           libraries={showExternal}
           showFindings={showFindings}
@@ -564,10 +577,7 @@ export function App({ analysis }: { analysis: Analysis }) {
                 {less ? "Less" : "More"}
               </button>
             </div>}
-            {barShown.shape && <div className="seg" role="group" aria-label="Map shape">
-              <button className={shape === "flat" ? "on" : ""} onClick={() => setShape("flat")}>Flat</button>
-              <button className={shape === "sphere" ? "on" : ""} onClick={() => setShape("sphere")}>Sphere</button>
-            </div>}
+            {barShown.shape && <ViewMenu shape={shape} onShape={setShape} look={look} onLook={setLook} />}
             {barShown.camera && <div className="seg" role="group" aria-label="Camera">
               <button onClick={() => flyTo("home")} title="Reset view">Reset</button>
               <button onClick={() => flyTo("top")} title="Look straight down">Top</button>

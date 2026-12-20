@@ -1,7 +1,8 @@
 // Neighbourhood mini-map: resting on a building shows a small map of who calls it (left) and
 // what it calls (right), so you can see how a part talks to the parts around it at a glance.
 import type { Index } from "./model";
-import { THEMES, type ThemeName } from "./theme";
+import { themeFor, type ThemeName } from "./theme";
+import { currentLook } from "./looks";
 
 const MAX = 5;
 const W = 300;
@@ -56,7 +57,7 @@ export function MiniMap({ index, id, x, y, theme }: { index: Index; id: string; 
 export function NeighbourMap({ index, id, theme, onGo }: { index: Index; id: string; theme: ThemeName; onGo?: (id: string) => void }) {
   const node = index.byId.get(id);
   if (!node) return null;
-  const T = THEMES[theme];
+  const T = themeFor(theme, currentLook());
   const nb = neighbours(index, id);
   const rows = Math.max(1, nb.callers.length + (nb.moreCallers ? 1 : 0), nb.callees.length + (nb.moreCallees ? 1 : 0));
   const H = rows * ROW + 30;

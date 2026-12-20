@@ -9,7 +9,8 @@ import { describeDistrict, describeNode, describeSystem, topicGroups, usersOf } 
 import { Breakdown, KeyBox } from "./Breakdown";
 import { highlight } from "./highlight";
 import { ask, isLive, NeedKey } from "./live";
-import { THEMES, type ThemeName } from "./theme";
+import { themeFor, type ThemeName } from "./theme";
+import { currentLook } from "./looks";
 import { impactOf, rangesText } from "./impact";
 import { TracePanel } from "./TracePanel";
 import { createPortal } from "react-dom";
@@ -465,7 +466,7 @@ function ShapeIcon({ kind }: { kind: "slab" | "round" | "test" | "spire" | "pavi
 }
 
 export function Legend({ theme }: { theme: ThemeName }) {
-  const T = THEMES[theme];
+  const T = themeFor(theme, currentLook());
   return (
     <div className="legend">
       <h4>The map, from largest to smallest</h4>
@@ -1056,7 +1057,7 @@ export function ExplanationCard({
 
 export function Details({ index, map, selection, theme, onSelect, showImpact, showTrace, traceStep = null, onTraceStep, tray = [], onTrayAdd, onTour, onLesson }: Props) {
   const level = useLevel();
-  const T = THEMES[theme];
+  const T = themeFor(theme, currentLook());
   const [breakdown, setBreakdown] = useState<string | null>(null);
   const [askAt, setAskAt] = useState(0);
   const names = useMemo(

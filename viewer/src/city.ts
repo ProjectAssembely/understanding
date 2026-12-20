@@ -117,6 +117,8 @@ export interface CityOptions {
   hideTests?: boolean;
   /** Modules that stay on the map even when tests are hidden (those with findings). */
   keep?: ReadonlySet<string>;
+  /** City and district colours for the chosen look (looks.ts); the original palette if left out. */
+  palette?: { cities?: string[]; districts?: string[] };
 }
 
 /**
@@ -322,8 +324,8 @@ const PALETTE = [
 
 /** District colours are kept apart from the first city colours so a plate reads as a group. */
 const DISTRICT_PALETTE = ["#404c24", "#4a5e6e", "#6b4a2e", "#3e5a44", "#5e4a62", "#7a6a34", "#3e4437"];
-export function districtColor(i: number): string {
-  return DISTRICT_PALETTE[i % DISTRICT_PALETTE.length];
+export function districtColor(i: number, palette: string[] = DISTRICT_PALETTE): string {
+  return palette[i % palette.length];
 }
 
 /** Step through darker and lighter versions of a hue so neighbouring cities differ. */
@@ -342,6 +344,7 @@ function shade(hex: string, i: number): string {
 
 export function buildCityMap(index: Index, opts: CityOptions): CityMap {
   const { cityOf, buildingOf } = membership(index);
+  const cityPalette = opts.palette?.cities ?? PALETTE;
 
   // A module with nothing in it and no calls in or out is left off the map.
   const busy = new Set<string>();
@@ -390,7 +393,7 @@ export function buildCityMap(index: Index, opts: CityOptions): CityMap {
       // Every city gets its own colour, and its roads leave in that colour, so one road can
       // be followed back to where it starts. The district's plate and name show the grouping.
       const k = cityCount++;
-      c.color = shade(PALETTE[k % PALETTE.length], Math.floor(k / PALETTE.length));
+      c.color = shade(cityPalette[k % cityPalette.length], Math.floor(k / cityPalette.length));
       internal.push(c);
     });
   });
@@ -567,7 +570,7 @@ export function buildCityMap(index: Index, opts: CityOptions): CityMap {
     const x0 = vAt[0] + vW[0] / 2 - 0.5;
     const x1 = vAt[used] - vW[used] / 2 + 0.5;
     return {
-      id: d, name: d === "scripts" ? "top-level scripts" : d, color: districtColor(i),
+      id: d, name: d === "scripts" ? "top-level scripts" : d, color: districtColor(i, opts.palette?.districts),
       x: x0, z: z0, w: x1 - x0, d: z1 - z0,
       labelZ: hTop[r0] + hW[r0] - DISTRICT_LABEL / 2 - 0.1,
     };

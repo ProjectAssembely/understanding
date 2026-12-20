@@ -16,7 +16,8 @@ import { TessellateModifier } from "three/examples/jsm/modifiers/TessellateModif
 import { CELL, callPath, simplify, type City, type CityMap, type Pt, type Road } from "./city";
 import type { Index } from "./model";
 import type { GEdge } from "./types";
-import { THEMES, type Shape, type ThemeName } from "./theme";
+import { themeFor, type Shape, type ThemeName } from "./theme";
+import { sceneLook, type LookName } from "./looks";
 import { SWIPE, zoneOf } from "./swipe";
 import { isLive } from "./live";
 import { SUN_AT, skyMesh, skySun, skyTitle, skyVisitor, starField } from "./front-end/sky";
@@ -42,6 +43,8 @@ interface Props {
   /** Focus: the sky's decoration (the cloud word, the sun's visits, the rare visitor, the
    *  drifting fog) is put away, so nothing moves or catches the eye but the code. */
   focus?: boolean;
+  /** The chosen look (looks.ts): its colours, surfaces and whether the sky is decorated. */
+  look?: LookName;
   /** Something covers the whole map (the lesson): stop drawing until it is gone. */
   paused?: boolean;
   /** Outside libraries are on the map (the globe always shows them, greyed until this is on). */
@@ -295,7 +298,7 @@ interface Lab {
   covered?: boolean;
 }
 
-export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, focus = false, paused = false, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin, marked = [], visited = [], atMonitor = false, onLook, screen = undefined, live = null }: Props) {
+export function CityScene({ map, index, selection, fly, onSelect, theme, shape, less, libraries, showFindings, focus = false, look: lookName = "original", paused = false, showImpact, showTrace, traceStep, onPeek, insets, startPin = null, onStartPin, marked = [], visited = [], atMonitor = false, onLook, screen = undefined, live = null }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setSelection: (s: Selection) => void;
@@ -346,7 +349,10 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
 
   useEffect(() => {
     const el = box.current!;
-    const T = THEMES[theme];
+    const T = themeFor(theme, lookName);
+    const L = sceneLook(lookName, theme);
+    // a plain sky: Focus puts the decoration away for now, a quiet look leaves it out altogether
+    const quiet = () => focusRef.current || L.plainSky;
     const sphere = shape === "sphere";
     const bg = new THREE.Color(T.fade ?? T.ground); // what dimmed things fade toward
     const ink = (hex: string) =>
@@ -367,7 +373,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     const shine = pmrem.fromScene(studio, 0.03).texture;
     studio.dispose();
     pmrem.dispose();
-    const sky = skyMesh(T.skyTop, T.skyHorizon, !!T.station);
+    const sky = skyMesh(T.skyTop, T.skyHorizon, !!T.station, L.fog?.[theme === "dark" ? "night" : "day"]);
     scene.add(sky.mesh);
     // the tool's name, high in the sky: out of sight until you tilt the view right up
     const skyWord = skyTitle("Understanding", theme === "dark" ? "#c9d6e6" : "#ffffff", theme === "dark" ? 0.5 : 0.9);
@@ -579,9 +585,11 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
     if (sphere) {
       const globe = new THREE.Mesh(
         new THREE.SphereGeometry(R + Y.ground, 128, 96),
-        T.station
-          ? new THREE.MeshBasicMaterial({ color: "#000000" }) // vanta black: no light comes back
-          : glassMaterial(T.ocean),
+        L.board
+          ? new THREE.MeshLambertMaterial({ color: L.board.top }) // a quiet look: plain and matte
+          : T.station
+            ? new THREE.MeshBasicMaterial({ color: "#000000" }) // vanta black: no light comes back
+            : glassMaterial(T.ocean),
       );
       globe.position.copy(centre);
       scene.add(globe);
@@ -608,10 +616,15 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         });
       (board.material as THREE.Material).dispose();
       // at night the base plate is the deepest black; by day see-through sky glass
-      (board as THREE.Mesh<THREE.BufferGeometry, THREE.Material>).material = T.station ? gloss("#000000") : gloss(T.ground, 0.35);
+      // a quiet look's board is flat paper or stone: one even colour, no sheen
+      (board as THREE.Mesh<THREE.BufferGeometry, THREE.Material>).material = L.board
+        ? new THREE.MeshBasicMaterial({ color: L.board.top })
+        : T.station
+          ? gloss("#000000")
+          : gloss(T.ground, 0.35);
       // a little thickness: the slab's edges below the top, a shade deeper than the top
       const THICK = Math.max(0.6, span * 0.035);
-      const edgeMat = T.station ? gloss("#050506") : gloss(new THREE.Color(T.ground).multiplyScalar(0.72), 0.55);
+      const edgeMat = L.board ? new THREE.MeshBasicMaterial({ color: L.board.edge }) : T.station ? gloss("#050506") : gloss(new THREE.Color(T.ground).multiplyScalar(0.72), 0.55);
       const hidden = new THREE.MeshBasicMaterial({ visible: false });
       const slab = new THREE.Mesh(new THREE.BoxGeometry(BW, THICK, BD), [edgeMat, edgeMat, hidden, edgeMat, edgeMat, edgeMat]);
       slab.position.set(-20 + BW / 2, Y.ground - 0.002 - THICK / 2, -4 + BD / 2);
@@ -626,7 +639,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       const [nw, nh] = name.userData.size as [number, number];
       name.position.set(map.width - 6 - nw / 2, Y.ground + 0.004, map.depth + 15 - nh / 2);
       name.renderOrder = -10;
-      scene.add(name);
+      if (!L.plainSky) scene.add(name);
     }
     for (const s of map.streets) {
       const len = s.to - s.from;
@@ -732,7 +745,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         const h = b.h;
         const y0 = Y.base;
         const frame = c.external ? "#9aa5b1" : tint(c.color);
-        const glassC = new THREE.Color(T.glass).lerp(new THREE.Color(tint(c.color)), 0.12);
+        const glassC = new THREE.Color(T.glass).lerp(new THREE.Color(tint(c.color)), L.wallTint);
         const roof = (x: number, y: number, z: number, w: number, d: number, round = false) =>
           add(round ? GEO.cyl : GEO.box, T.roof, x, y + 0.04, z, w, 0.08, d);
         switch (kind) {
@@ -1957,7 +1970,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         // (over the flat board it is a see-through cloud high in the loop, so it may drift over anything)
         const clear = sphere ? THREE.MathUtils.smoothstep(low, floor, floor + 0.12) : 1;
         (skyWord.material as THREE.MeshBasicMaterial).opacity = (skyWord.userData.full as number) * k * clear;
-        skyWord.visible = !focusRef.current;
+        skyWord.visible = !quiet();
 
         if (daySun) {
           // the sun only visits now and then: it fades into the very top right of the view,
@@ -1972,7 +1985,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
             }
           }
           sunFade = THREE.MathUtils.clamp(sunFade + (sunShow > 0 ? dt : -dt) / 6, 0, 1);
-          daySun.visible = sunFade > 0 && !focusRef.current;
+          daySun.visible = sunFade > 0 && !quiet();
           if (daySun.visible) {
             if (sphere) {
               // on the globe: pinned to a spot near the top right corner, far behind everything
@@ -2016,7 +2029,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
         if (!calm) {
           if (!visit) {
             visitIn -= dt;
-            if (visitIn <= 0 && focusRef.current) visitIn = nextVisit();
+            if (visitIn <= 0 && quiet()) visitIn = nextVisit();
             else if (visitIn <= 0) {
               const dir = Math.random() < 0.5 ? 1 : -1;
               visit = { t: 0, dur: 30 + Math.random() * 10, from: yaw - dir * 0.45, dir, el: THREE.MathUtils.degToRad(3 + Math.random() * 5) };
@@ -2024,7 +2037,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
             }
           } else {
             visit.t += dt;
-            if (focusRef.current) visit.t = Math.max(visit.t, visit.dur);
+            if (quiet()) visit.t = Math.max(visit.t, visit.dur);
             const u = visit.t / visit.dur;
             if (u >= 1) {
               visit = null;
@@ -2094,7 +2107,7 @@ export function CityScene({ map, index, selection, fly, onSelect, theme, shape, 
       el.innerHTML = "";
       api.current = null;
     };
-  }, [map, index, theme, shape, libraries, showFindings, startPin]);
+  }, [map, index, theme, lookName, shape, libraries, showFindings, startPin]);
 
   useEffect(() => {
     api.current?.setSelection(selection);
