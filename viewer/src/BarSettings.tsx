@@ -8,6 +8,7 @@ export const BAR_FEATURES = [
   { id: "radio", label: "Radio" },
   { id: "level", label: "Level" },
   { id: "focus", label: "Focus" },
+  { id: "lesson", label: "Lesson" },
   { id: "less", label: "Less / More" },
   { id: "shape", label: "Flat / Sphere" },
   { id: "camera", label: "Reset / Top" },

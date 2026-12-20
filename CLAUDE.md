@@ -51,6 +51,7 @@ viewer/                   React + three.js + Vite viewer (TypeScript)
   src/model.ts            pure graph logic (zoom levels, lifted edges)
   src/Details.tsx         right-hand details panel; Breakdown.tsx = Explain overlay
   src/tour.ts Tour.tsx    guided tour; overview.ts first look; theme.ts all scene colours
+  src/lesson.ts Lesson.tsx  full-screen lesson: the tour drawn stroke by stroke on a dark board
   src/sandbox.worker.ts   Python in the browser sandbox (Pyodide); src/node/ = JS sandbox worker
   src/front-end/          decorative only: sky, ambient sound, radio
   *.test.ts               vitest, next to the code they test

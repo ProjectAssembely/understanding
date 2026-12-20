@@ -223,6 +223,16 @@ const sentences = (text: string, n: number) => {
   return sentence(clip(out.trim(), n + 40));
 };
 
+/** A few words for each kind of outside contact, short enough to write on a drawing. */
+export const EFFECT_SHORT: Record<string, string> = {
+  fs: "files on disk",
+  network: "the network",
+  process: "other programs",
+  env: "settings",
+  input: "what you type",
+  code: "code loaded by name",
+};
+
 const EFFECT: Record<string, string> = {
   fs: "reads or writes files on the disk",
   network: "talks to other computers over the network",
@@ -231,11 +241,16 @@ const EFFECT: Record<string, string> = {
   input: "reads what the person using it types or passes in",
   code: "loads other code by name while it runs",
 };
-const effectWords = (cat: string) => EFFECT[cat] ?? `reaches outside itself (${cat.replace(/_/g, " ")})`;
+export const effectWords = (cat: string) => EFFECT[cat] ?? `reaches outside itself (${cat.replace(/_/g, " ")})`;
 
 // ---- the story --------------------------------------------------------------------------------
 
-export function buildTour(index: Index, map: CityMap): Stop[] {
+/** Where the story is told: on the map beside the city, or on the plain board of the lesson
+ *  (Lesson.tsx), where there is no city to point at and no box to ask questions in. */
+export type Medium = "map" | "board";
+
+export function buildTour(index: Index, map: CityMap, medium: Medium = "map"): Stop[] {
+  const board = medium === "board";
   const ov = overview(index, map);
   const repo = index.analysis.repo;
   const onMap = (id: string) => map.buildingOf.has(id) || map.cityById.has(id);
@@ -287,7 +302,7 @@ export function buildTour(index: Index, map: CityMap): Stop[] {
     text: [
       `${repo} is ${kind}. ${purpose.join(" ")}`.trim(),
       `This tour tells its story in three parts: first how the code is laid out, then one piece of work followed from where it starts to where it finishes, and last a short recap. ` +
-        `Take it at your own pace. Next moves on, Back goes back, and you can ask a question at any stop.`,
+        (board ? "Take it at your own pace: Next moves on and Back goes back." : `Take it at your own pace. Next moves on, Back goes back, and you can ask a question at any stop.`),
     ].join("\n\n"),
     at: "home",
   });
@@ -306,10 +321,10 @@ export function buildTour(index: Index, map: CityMap): Stop[] {
           const doc = cleanDoc(index.byId.get(c.id)?.doc, c.label);
           return doc ? `\`${c.label}\` (${doc.replace(/[.!?]$/, "").replace(/^./, (x) => x.toLowerCase())})` : `\`${c.label}\``;
         });
-      text = `Nearly all the code lives in one neighbourhood, ${d.name}: ${plural(d.modules, "file")} holding ${plural(d.functions, "function")}. Each file is a small city on the map, and each building in it is a function or class. The biggest are ${list(biggest)}.`;
+      text = `Nearly all the code lives in one neighbourhood, ${d.name}: ${plural(d.modules, "file")} holding ${plural(d.functions, "function")}. ${board ? "Each file holds functions and classes: the small named pieces that do the work." : "Each file is a small city on the map, and each building in it is a function or class."} The biggest are ${list(biggest)}.`;
     } else {
       const shown = core.slice(0, 3);
-      text = `The code is split into ${plural(core.length, "neighbourhood")}, each a group of files on the map. The main ones are ${list(shown.map((p) => `${p.name} (${plural(p.modules, "file")})`))}. Each file is a small city, and each building in it is a function or class.`;
+      text = `The code is split into ${plural(core.length, "neighbourhood")}, each a group of files${board ? "" : " on the map"}. The main ones are ${list(shown.map((p) => `${p.name} (${plural(p.modules, "file")})`))}. ${board ? "Each file holds functions and classes: the small named pieces that do the work." : "Each file is a small city, and each building in it is a function or class."}`;
       for (const p of shown) {
         const doc = cleanDoc(p.doc, p.name);
         if (doc) text += ` In its own words, ${p.name} is there to “${doc.replace(/[.!?]$/, "").replace(/^./, (x) => x.toLowerCase())}”.`;
@@ -329,7 +344,7 @@ export function buildTour(index: Index, map: CityMap): Stop[] {
         : start.how === "door"
           ? `It is a front door: one of the things other programs call when they use ${repo}, and more of the code is reached from it than from any other.`
           : `The code doesn't say where it starts running, so the story begins at the part the rest of the code relies on most.`;
-    const paras = [`The story starts at the pin: ${code(start.id)}${inFile}. ${why}`];
+    const paras = [`The story starts ${board ? "at" : "at the pin:"} ${code(start.id)}${inFile}. ${why}`];
     const w = what(start.id);
     if (w) paras.push(`What it does: ${w}`);
     if (path.length > 1) paras.push("Next, let's follow what it does with the work.");
@@ -434,7 +449,9 @@ export function buildTour(index: Index, map: CityMap): Stop[] {
     recap.push(`${s}.`);
   }
   recap.push(
-    "You don't need to hold all of it in your head. Click any building to read its code and have it explained, come back to the pin whenever you want to start again, or ask a question below.",
+    board
+      ? "You don't need to hold all of it in your head. Go back to the map to see every part as a city, and click any building to read its code."
+      : "You don't need to hold all of it in your head. Click any building to read its code and have it explained, come back to the pin whenever you want to start again, or ask a question below.",
   );
   stops.push({ role: "recap", chapter: "Recap", title: repo, text: recap.join("\n\n"), at: "home" });
   return stops;
